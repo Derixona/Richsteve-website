@@ -766,3 +766,59 @@ footer hr {
   font-size: 0.9rem;
   line-height: 1.5;
 }
+.enroll-flex-container {
+  display: flex;
+  justify-content: center;
+  gap: 25px;
+  padding: 50px 0 50px 0;
+  margin: 50px 15px 50px 15px;
+  color: #fff;
+}
+
+.teacher-container {
+  background: linear-gradient(to right, #000022, #fef944);
+  width: 35vw;
+  height: 55vh;
+  padding: 50px;
+  border-top-left-radius: 100px;
+  border-bottom-right-radius: 100px;
+}
+
+/* .enroll-container:hover {
+  background: linear-gradient(to right, #000022, #0099ff);
+  text-align: right;
+} */
+
+.teacher-container h3 {
+  font-size: 5rem;
+}
+.teacher-container a {
+  color: #fff;
+  font-weight: bold;
+  text-decoration: none;
+  text-shadow: 0 0 0 10px #000022;
+}
+
+.student-container {
+  background: linear-gradient(to right, #000022, #fef944);
+  width: 35vw;
+  height: 55vh;
+  padding: 50px;
+  border-top-right-radius: 100px;
+  border-bottom-left-radius: 100px;
+}
+
+.student-container h3 {
+  font-size: 5rem;
+}
+.student-container a {
+  color: #fff;
+  font-weight: bold;
+  text-decoration: none;
+  text-shadow: 0 0 0 10px #000022;
+}
+.motto {
+  font-size: 2rem;
+  text-align: center;
+  color: #000022;
+}
