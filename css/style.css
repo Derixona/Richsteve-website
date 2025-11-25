@@ -134,6 +134,10 @@ video {
     font-size: 0.7rem;
     line-height: 1.4;
   }
+  .enroll-flex-container {
+    width: 100%;
+    height: 50vh;
+  }
 }
 @media screen and (max-width: 360px) {
   header {
@@ -777,8 +781,8 @@ footer hr {
 
 .teacher-container {
   background: linear-gradient(to right, #000022, #fef944);
-  width: 35vw;
-  height: 55vh;
+  width: 45vw;
+  height: 60vh;
   padding: 50px;
   border-top-left-radius: 100px;
   border-bottom-right-radius: 100px;
@@ -798,11 +802,17 @@ footer hr {
   text-decoration: none;
   text-shadow: 0 0 0 10px #000022;
 }
+.teacher-container a:hover {
+  background: #fff;
+  color: #000022;
+  border-radius: 2px;
+  padding: 2px 5px;
+}
 
 .student-container {
   background: linear-gradient(to right, #000022, #fef944);
-  width: 35vw;
-  height: 55vh;
+  width: 45vw;
+  height: 60vh;
   padding: 50px;
   border-top-right-radius: 100px;
   border-bottom-left-radius: 100px;
@@ -817,8 +827,15 @@ footer hr {
   text-decoration: none;
   text-shadow: 0 0 0 10px #000022;
 }
-.motto {
+
+.student-container a:hover {
+  background: #fff;
+  color: #000022;
+  border-radius: 2px;
+  padding: 2px 5px;
+}
+/* .motto {
   font-size: 2rem;
   text-align: center;
   color: #000022;
-}
+} */
