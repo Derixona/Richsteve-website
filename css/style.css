@@ -480,7 +480,8 @@ footer hr {
   max-width: 400px;
   min-height: 250px;
   padding: 30px 20px;
-  border-radius: 20px;
+  border-top-left-radius: 20px;
+  border-bottom-right-radius: 20px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -539,9 +540,14 @@ footer hr {
 
 .gallery-grid {
   display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-direction: row-reverse;
   gap: 30px;
   margin: 40px auto;
   padding: 0 15px;
+  min-height: 400px;
   max-width: 1200px;
 }
 
