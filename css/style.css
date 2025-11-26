@@ -1,14 +1,13 @@
 * {
   box-sizing: border-box;
-  /* max-width: 200vw; */
   padding: 0;
   margin: 0;
 }
+
 body {
   font-family: "Roboto", sans-serif;
   font-size: 1rem;
   padding: 3px;
-  /* border: 1px solid black; */
 }
 
 img,
@@ -18,499 +17,158 @@ video {
   height: auto;
 }
 
-/*MEDIA QUERIES*/
-@media screen and (max-width: 320px) {
-  body {
-    font-size: 0.9rem;
-    padding: 1px;
-  }
-  header {
-    font-size: 10px;
-    padding: 8px;
-  }
-  .period ul li {
-    font-size: 10px;
-  }
-  nav li a {
-    padding: 3px 6px;
-    font-size: 11px;
-  }
-  .hero-box {
-    padding: 70px 5px 40px 5px;
-  }
-  .hero-box h2 {
-    font-size: 0.9rem;
-    line-height: 1.4;
-  }
-  #hero {
-    width: 55%;
-    max-width: 120px;
-  }
-  #about {
-    margin-top: 200px;
-  }
-  .label {
-    font-size: 0.75rem;
-  }
-  .topic {
-    font-size: 1rem;
-    padding: 0 5px;
-  }
-  .block-box {
-    width: 99vw;
-    padding: 8px;
-    margin: 10px auto 30%;
-  }
-  .block-box h2 {
-    font-size: 1.1rem;
-    margin-bottom: 8px;
-  }
-  .block-box p {
-    font-size: 0.9rem;
-    line-height: 1.5;
-  }
-  #block-img {
-    padding: 0.3rem;
-  }
-  .box-container {
-    width: 99vw;
-    padding: 30px 8px 25px 8px;
-  }
-  .btn {
-    padding: 10px 15px;
-    font-size: 0.85rem;
-    width: 95%;
-  }
-  .decorative-hr hr:first-child {
-    min-width: 40px;
-  }
-  .decorative-hr hr:last-child {
-    min-width: 20%;
-  }
-  .news-letter-flex {
-    margin: 15px 8px;
-  }
-  .news-letter-flex input {
-    padding: 8px;
-    font-size: 0.9rem;
-  }
-  .reach-out {
-    margin: 15px 8px;
-    padding: 0 8px;
-  }
-  .reach-out h3 {
-    font-size: 0.95rem;
-  }
-  .reach-out h2 {
-    font-size: 1.2rem;
-  }
-  .reach-out-form {
-    padding: 0 8px;
-  }
-  .form-label {
-    font-size: 13px;
-  }
-  .form-input-filed {
-    padding: 8px;
-    font-size: 0.9rem;
-    line-height: 22px;
-  }
-  .form-mesg textarea {
-    font-size: 0.9rem;
-    padding: 8px;
-  }
-  .form-mesg button {
-    padding: 10px;
-    font-size: 0.9rem;
-  }
-  footer p,
-  a {
-    font-size: 0.8rem;
-  }
-  footer a {
-    padding: 3px;
-  }
-  .copyright {
-    font-size: 0.7rem;
-    line-height: 1.4;
-  }
-}
-@media screen and (max-width: 360px) {
-  header {
-    font-size: 11px;
-    position: fixed;
-    margin-bottom: 50px;
-  }
-  .period ul li {
-    font-size: 11px;
-  }
-
-  nav li a {
-    padding: 7px 14px;
-    font-size: 11px;
-  }
-
-  .hero-box h2 {
-    font-size: 1rem;
-  }
-  #hero {
-    width: 50%;
-    margin: 80px;
-  }
-  .topic {
-    font-size: 1.1rem;
-  }
-  .block-box h2 {
-    font-size: 1.2rem;
-  }
-  .label {
-    font-size: 0.8rem;
-  }
-  .btn {
-    font-size: 0.9rem;
-    padding: 10px 15px;
-  }
-  .reach-out h2 {
-    font-size: 1.3rem;
-  }
-  .copyright {
-    font-size: 0.75rem;
-  }
-}
-
-@media screen and (max-width: 480px) {
-  body {
-    font-size: 0.95rem;
-    padding: 2px;
-  }
-  header {
-    font-size: 12px;
-    padding: 10px;
-  }
-  .period ul {
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-  }
-  .period ul li {
-    font-size: 13px;
-  }
-  nav ul {
-    align-items: start;
-    gap: 8px;
-  }
-  nav li a {
-    padding: 10px 20px;
-    font-size: 14px;
-    width: 100%;
-    text-align: center;
-  }
-  .hero-box {
-    padding: 80px 10px 50px 10px;
-    margin: 10px 0;
-  }
-  .hero-box h2 {
-    font-size: 1.1rem;
-  }
-  #hero {
-    width: 45%;
-    max-width: 150px;
-    margin: 35px auto 15px auto;
-  }
-  #about {
-    margin-top: 180px;
-  }
-  .label {
-    font-size: 0.85rem;
-  }
-  .topic {
-    font-size: 1.3rem;
-  }
-  .block-box {
-    width: 98vw;
-    margin: 10px auto 25%;
-    padding: 10px;
-  }
-  .block-box h2 {
-    font-size: 1.4rem;
-    margin-bottom: 10px;
-  }
-  #block-img {
-    /* float: none; */
-    width: 100%;
-    max-width: 100%;
-    padding: 0.5rem;
-  }
-  .box-container {
-    width: 98vw;
-    padding: 40px 10px 30px 10px;
-    margin-bottom: 20%;
-    align-items: center;
-  }
-  .btn {
-    padding: 12px 20px;
-  }
-}
-@media screen and (max-width: 768px) {
-  header {
-    flex-direction: column;
-    height: auto;
-    min-height: auto;
-    padding: 15px;
-    gap: 15px;
-  }
-
-  .period ul {
-    justify-content: center;
-    width: 100%;
-  }
-
-  nav {
-    width: 100%;
-    justify-content: center;
-  }
-
-  nav ul {
-    justify-content: center;
-  }
-
-  .hero-box {
-    padding: 100px 15px 60px 15px;
-    margin-top: 0;
-  }
-
-  #hero {
-    width: 35%;
-    margin-top: 20px;
-  }
-
-  #about {
-    margin-top: 150px;
-  }
-
-  .block-box {
-    width: 95vw;
-    padding: 15px;
-    margin-bottom: 20%;
-    gap: 5px;
-  }
-
-  .block-box h2 {
-    font-size: 1.7rem;
-  }
-  #block-img {
-    width: 100%;
-    max-width: 400px;
-    margin: 0 auto 20px auto;
-    display: block;
-  }
-
-  /* .block-box p {
-    font-size: 16px;
-  }
-  .block-box span {
-    margin: -5% 0 0 56%;
-    text-align: center;
-  } */
-
-  .block-box p br {
-    display: none;
-  }
-
-  .box-container {
-    width: 95vw;
-    padding: 50px 15px 40px 15px;
-  }
-  .topic {
-    font-size: 1.6rem;
-    padding: 0 10px;
-  }
-  .news-letter-flex {
-    flex-direction: column;
-    margin: 30px 15px;
-  }
-  .news-letter-flex input {
-    max-width: 100%;
-  }
-  .news-letter-flex button {
-    width: 100%;
-    max-width: 300px;
-  }
-  .reach-out {
-    margin: 30px auto 20px auto;
-    width: 100%;
-  }
-  .reach-out-form {
-    margin: 10px auto;
-  }
-  footer {
-    margin: 30px 15px 20px 15px;
-    padding: 15px;
-  }
-}
-
-@media screen and (max-width: 1024px) {
-  header {
-    font-size: 14px;
-  }
-  #hero {
-    width: 25%;
-  }
-
-  #block img {
-    width: 35%;
-  }
-  .box-container {
-    width: 90vw;
-    padding: 60px 20px 40px 20px;
-  }
-  .topic {
-    font-size: 1.8rem;
-  }
-}
-
-@media screen and (max-width: 1200px) {
-  .block-box,
-  .box-container {
-    max-width: 1200px;
-  }
-  .reach-out,
-  .reach-out-form {
-    max-width: 700px;
-  }
-  footer {
-    max-width: 1200px;
-    margin-left: auto;
-    margin-right: auto;
-  }
-}
-
+/*Header section*/
 header {
   width: 100%;
   background-color: #000022;
-  font-size: 15px;
+  font-size: 12px;
   color: #fff;
-  height: 80px;
-  padding: 20px 15px;
-  margin: -10px 0 13px 0;
+  height: auto;
+  min-height: 60px;
+  padding: 10px;
+  margin: 0;
   display: flex;
   position: fixed;
-  justify-content: space-between;
+  flex-direction: column;
+  justify-content: center;
   align-items: center;
-  z-index: 1000;
+  gap: 10px;
+  z-index: 1000px;
   top: 0;
   left: 0;
 }
+header:not(:has(.period)) {
+  flex-direction: row;
+  justify-content: center;
+  padding: 15px 10px;
+  gap: 15px;
+}
+
+header:not(:has(.period))nav {
+  width: 100%;
+}
+header:not(:has(.period))img {
+  display: none;
+}
+/*Contact/period section*/
 .period ul {
   list-style-type: none;
   padding: 0;
   margin: 0;
   display: flex;
+  flex-direction: column;
   flex-wrap: wrap;
-  gap: 15px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
 }
 
 .period ul li {
-  display: inline-block;
+  display: block;
   color: #fff;
-  list-style-type: none;
+  /* list-style-type: none; */
+  font-size: 11px;
+  text-align: center;
 }
-
 .period a {
   color: #fff;
   text-decoration: none;
 }
-
 .period a:hover {
   background: #fff;
   color: #000022;
   border-radius: 2px;
   padding: 2px 5px;
 }
-
+/*Navigation Section*/
 nav {
   display: flex;
-  justify-content: end;
+  justify-content: center;
   align-items: center;
+  width: 100%;
 }
 nav ul {
   list-style-type: none;
-  text-align: right;
+  text-align: center;
   display: flex;
+  flex-direction: column;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   padding: 0;
   margin: 0;
+  width: 100%;
 }
 nav li {
-  display: inline-block;
+  display: block;
+  width: 100%;
 }
-
 nav li a {
-  background: #0099ff;
+  background-color: #0099ff;
   color: #fff;
-  border-radius: 5px;
   text-decoration: none;
-  padding: 0.5rem;
-  display: inline-block;
+  padding: 10px 20px;
+  display: block;
+  width: 100%;
+  text-align: center;
+  font-size: 13px;
 }
-
 nav li a:hover,
 nav li a:focus {
   text-decoration: underline;
 }
 
+/*Hero section*/
 .hero-box {
-  max-height: 100%;
+  max-width: 100%;
   background-image: linear-gradient(#fef944, #fff);
   color: #112a46;
-  margin: 20px 0 20px 0;
-  padding: 25px 15px 100px 15px;
+  margin: 140px 0 20px 0;
+  padding: 60px 10px 40px 10px;
   font-size: 40px;
   font-weight: bold;
   text-align: center;
 }
+
 .hero-box figure {
   margin: 0;
 }
+
 .hero-box figcaption {
   margin-top: 20px;
 }
-.hero-box h2 {
-  font-size: clamp(1.2rem, 4vw, 2.5rem);
-  line-height: 1.3;
-  padding: 0 10px;
-}
+
 #hero {
-  width: 20%;
+  width: 50%;
   min-width: 100px;
-  max-width: 300px;
-  margin: 60px auto 0 auto;
+  max-width: 150px;
+  margin: 20px auto 15px auto;
   display: block;
 }
 
 #about {
-  margin-top: 120px;
+  margin-top: 180px;
   text-align: center;
 }
 
+/*Block section*/
 .block-box {
-  width: 90vw;
+  width: 98vw;
   max-width: 1200px;
-  margin: 10px auto 15%;
+  margin: 10px auto 25%;
   display: flow-root;
-  background-color: white;
-  border-radius: 5px;
-  padding: 20px;
+  background-color: #fff;
+  border: 5px;
+  padding: 10px;
 }
 
 .block-box h2 {
-  font-size: 2.1rem;
-  margin-bottom: 1.5%;
+  font-size: 1.3rem;
+  margin-bottom: 10px;
 }
+
 .block-box hr {
-  width: 10%;
-  min-width: 80px;
+  width: 15%;
+  min-width: 50px;
   border-color: #0099ff;
   border-width: 1.5px;
   margin-bottom: 2%;
@@ -518,11 +176,15 @@ nav li a:focus {
 
 .block-box p {
   width: 100%;
-  font-size: 16px;
+  font-size: 14px;
   text-align: justify;
   line-height: 1.6;
   color: #8f8d8d;
   margin-bottom: 1%;
+}
+
+.block-box p br {
+  display: none;
 }
 
 .block-box span {
@@ -533,30 +195,31 @@ nav li a:focus {
 }
 
 #block-img {
-  width: 25%;
-  min-width: 200px;
+  width: 100%;
+  max-width: 100%;
   height: auto;
-  padding: 1rem;
-  float: right;
+  padding: 0.5rem;
+  float: none;
   display: block;
-  margin-left: 20px;
-  margin-bottom: 20px;
+  margin: 0 auto 15px auto;
 }
 
+/* Box Containers */
 .box-container {
-  width: 85vw;
+  width: 98vw;
   max-width: 1000px;
-  min-height: 400px;
+  min-height: 300px;
   background-color: #fff;
   border-radius: 15px;
-  margin: 0.2em auto 10% auto;
-  padding: 80px 20px 50px 20px;
+  margin: 0.2em auto 20% auto;
+  padding: 40px 10px 30px 10px;
   box-shadow: 0 0 10px 3px #0099ff;
 }
 
+/* Labels and Topics */
 .label {
   text-align: center;
-  font-size: 0.9rem;
+  font-size: 0.8rem;
   color: #8f8d8d;
   font-style: italic;
   margin-bottom: 10px;
@@ -564,28 +227,32 @@ nav li a:focus {
 
 .topic {
   text-align: center;
-  font-size: 2.1rem;
+  font-size: 1.3rem;
   margin: 5px 0;
+  padding: 0 10px;
 }
+
 .decorative-hr {
   margin: 20px 0;
 }
+
 .decorative-hr hr:first-child {
-  width: 10%;
-  min-width: 60px;
+  width: 15%;
+  min-width: 50px;
   margin: 10px auto 0 auto;
   border-color: #0099ff;
   border-width: 1.5px;
 }
 
 .decorative-hr hr:last-child {
-  width: 5%;
-  min-width: 30px;
+  width: 8%;
+  min-width: 25px;
   margin: 10px auto 0 auto;
   border-color: #0099ff;
   border-width: 1.5px;
 }
 
+/* Buttons */
 .btn {
   background-color: #0099ff;
   color: #fff;
@@ -593,40 +260,46 @@ nav li a:focus {
   border-radius: 10px;
   display: block;
   font-weight: bold;
-  padding: 15px 30px;
+  padding: 12px 20px;
   margin: 30px auto 0 auto;
   height: auto;
-  font-size: 1rem;
+  font-size: 0.9rem;
   cursor: pointer;
+  width: 95%;
+  max-width: 300px;
 }
+
 .btn:hover {
   background-color: #001822;
   color: #fff;
 }
 
+/* Gallery Grid */
 .box-gallary-flex {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 20px;
-  margin: 30px 0;
+  gap: 15px;
+  margin: 20px 0;
 }
+
 .box-gallary-flex img {
   width: 100px;
-  max-width: 300px;
+  max-width: 250px;
   min-height: 150px;
   border: 2px solid #000022;
   border-radius: 15px;
 }
 
+/* Newsletter */
 .news-letter-flex {
   display: flex;
   justify-content: center;
   align-items: center;
+  flex-direction: column;
   flex-wrap: wrap;
-  margin: 50px;
-  gap: 15px;
-  margin: 50px 20px;
+  margin: 30px 15px;
+  gap: 12px;
 }
 
 .news-letter-flex input {
@@ -637,7 +310,7 @@ nav li a:focus {
   width: 100%;
   max-width: 300px;
   line-height: 28px;
-  font-size: 1rem;
+  font-size: 0.95rem;
 }
 
 .news-letter-flex button,
@@ -646,10 +319,12 @@ nav li a:focus {
   color: #fff;
   padding: 10px 20px;
   font-weight: bold;
-  font-size: 1rem;
+  font-size: 0.95rem;
   border-radius: 3px;
   cursor: pointer;
   border: none;
+  width: 100%;
+  max-width: 300px;
 }
 
 .news-letter-flex button:hover,
@@ -659,25 +334,30 @@ nav li a:focus {
   text-decoration: underline;
 }
 
+/* Contact Form */
 .reach-out {
-  margin: 50px auto 20px auto;
+  margin: 30px auto 20px auto;
   text-align: center;
   max-width: 600px;
-  padding: 0 20px;
+  padding: 0 15px;
   color: #000022;
 }
+
 .reach-out h3 {
-  font-size: 1.2rem;
+  font-size: 1rem;
   margin-bottom: 10px;
 }
+
 .reach-out h2 {
-  font-size: 2rem;
+  font-size: 1.4rem;
 }
+
 .reach-out-form {
   margin: 10px auto;
   max-width: 600px;
-  padding: 0 20px;
+  padding: 0 15px;
 }
+
 .reach-out-form form {
   width: 100%;
 }
@@ -688,7 +368,7 @@ nav li a:focus {
 
 .form-label {
   font-weight: 500;
-  font-size: 15px;
+  font-size: 13px;
   margin-bottom: 5px;
   color: #000022;
   display: block;
@@ -702,25 +382,28 @@ nav li a:focus {
   border-radius: 5px;
   margin: 5px 0 10px 0;
   line-height: 25px;
-  padding-left: 10px;
-  font-size: 1rem;
+  padding: 10px;
+  font-size: 0.95rem;
 }
 
 .form-mesg {
   color: #000022;
   margin: 10px 0 10px 0;
 }
+
 .form-mesg p {
   text-align: left;
   margin-bottom: 5px;
   font-weight: 500;
+  font-size: 14px;
 }
+
 .form-mesg textarea {
   border: 2px solid #000022;
   border-radius: 5px;
   width: 100%;
   padding: 10px;
-  font-size: 1rem;
+  font-size: 0.95rem;
   font-family: "Roboto", sans-serif;
 }
 
@@ -729,107 +412,101 @@ nav li a:focus {
   color: #fff;
   border: none;
   border-radius: 3px;
-  padding: 12px 30px;
+  padding: 12px 25px;
   margin-top: 10px;
   font-weight: 500;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
 }
+
 .form-mesg button:hover {
   background-color: #0099ff;
   text-decoration: underline;
 }
+
+/* Footer */
 footer {
-  margin: 50px 20px 20px 20px;
-  padding: 20px;
+  margin: 30px 10px 20px 10px;
+  padding: 15px;
 }
+
 footer a {
   color: #000022;
   text-decoration: none;
   padding: 5px;
+  font-size: 0.85rem;
 }
+
 footer a:hover {
   text-decoration: underline;
 }
+
 footer p {
   margin: 10px 0;
   text-align: center;
+  font-size: 0.85rem;
+  line-height: 1.8;
 }
+
 footer hr {
   margin: 15px auto;
   border-color: #000022;
   max-width: 1200px;
 }
+
 .copyright {
   text-align: center;
   margin: 10px 0;
-  font-size: 0.9rem;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
+
+/* Career part*/
 .enroll-flex-container {
   display: flex;
+  flex-direction: column;
   justify-content: center;
-  gap: 25px;
-  padding: 50px 0 50px 0;
-  margin: 50px 15px 50px 15px;
+  align-items: center;
+  gap: 20px;
+  padding: 30px 15px;
+  margin: 20px 10px;
   color: #fff;
 }
 
-.teacher-container {
-  background: linear-gradient(to right, #000022, #fef944);
-  width: 45vw;
-  height: 60vh;
-  padding: 50px;
-  border-top-left-radius: 100px;
-  border-bottom-right-radius: 100px;
-}
-
-/* .enroll-container:hover {
-  background: linear-gradient(to right, #000022, #0099ff);
-  text-align: right;
-} */
-
-.teacher-container h3 {
-  font-size: 5rem;
-}
-.teacher-container a {
-  color: #fff;
-  font-weight: bold;
-  text-decoration: none;
-}
-.teacher-container a:hover {
-  background: #fff;
-  color: #000022;
-  border-radius: 2px;
-  padding: 2px 5px;
-}
-
+.teacher-container,
 .student-container {
   background: linear-gradient(to right, #000022, #fef944);
-  width: 45vw;
-  height: 60vh;
-  padding: 50px;
-  border-top-right-radius: 100px;
-  border-bottom-left-radius: 100px;
+  width: 100%;
+  max-width: 400px;
+  min-height: 250px;
+  padding: 30px 20px;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
 }
 
+.teacher-container h3,
 .student-container h3 {
-  font-size: 5rem;
+  font-size: 2rem;
+  margin-bottom: 20px;
 }
+
+.teacher-container a,
 .student-container a {
   color: #fff;
   font-weight: bold;
   text-decoration: none;
+  font-size: 1rem;
 }
 
+.teacher-container a:hover,
 .student-container a:hover {
   background: #fff;
   color: #000022;
   border-radius: 2px;
   padding: 2px 5px;
 }
-/* .motto {
-  font-size: 2rem;
-  text-align: center;
-  color: #000022;
-} */
+
+/* GALLERY PAGE STYLES */
