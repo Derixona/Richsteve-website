@@ -512,7 +512,7 @@ footer hr {
 /* GALLERY PAGE STYLES */
 .gallery-header {
   text-align: center;
-  margin: 180px auto 30px auto;
+  margin: 250px auto 30px auto;
   padding: 0 15px;
 }
 
@@ -538,13 +538,11 @@ footer hr {
 }
 
 .gallery-grid {
-  display: grid;
-  grid-template-columns: 1fr;
+  display: flex;
   gap: 30px;
   margin: 40px auto;
   padding: 0 15px;
   max-width: 1200px;
-  border: 2px solid red;
 }
 
 .gallery-item {
