@@ -542,8 +542,7 @@ footer hr {
   display: flex;
   justify-content: center;
   align-items: center;
-  flex-wrap: wrap;
-  flex-direction: row-reverse;
+  flex-flow: row-reverse wrap;
   gap: 30px;
   margin: 40px auto;
   padding: 0 15px;
@@ -569,7 +568,7 @@ footer hr {
   height: auto;
   display: block;
 }
-.gallery-item figcaption {
+.gallery-grid figure figcaption {
   padding: 15px;
   text-align: center;
   font-size: 0.9rem;
