@@ -86,6 +86,7 @@ nav {
   justify-content: center;
   align-items: center;
   width: 100%;
+  gap: 5px;
 }
 nav ul {
   list-style-type: none;
@@ -116,14 +117,21 @@ nav li a:hover,
 nav li a:focus {
   text-decoration: underline;
 }
-
+.side-logo {
+  width: auto;
+  /* margin: 10px -20% 10px 0; */
+}
+.side-logo img {
+  width: 75px;
+  height: auto;
+}
 /*Hero section*/
 .hero-box {
-  max-width: 100%;
+  max-width: 320%;
   background-image: linear-gradient(#fef944, #fff);
   color: #112a46;
   margin: 140px 0 20px 0;
-  padding: 60px 10px 40px 10px;
+  padding: 60px 5px 40px 5px;
   font-size: 40px;
   font-weight: bold;
   text-align: center;
@@ -138,7 +146,7 @@ nav li a:focus {
 }
 
 #hero {
-  width: 50%;
+  width: 100%;
   min-width: 100px;
   max-width: 150px;
   margin: 20px auto 15px auto;
@@ -752,7 +760,7 @@ footer hr {
 }
 
 /*Media Queries*/
-@media screen and (min-width: 481px) {
+@media screen and (min-width: 320px) {
   body {
     font-size: 1rem;
     padding: 5px;
@@ -766,6 +774,10 @@ footer hr {
   }
   nav li a {
     font-size: 14px;
+  }
+  .side-logo img {
+    width: 75px;
+    height: auto;
   }
   .hero-box {
     margin-top: 150px;
@@ -818,12 +830,9 @@ footer hr {
     height: 80px;
     min-height: 80px;
   }
-  header:not(:has(.period))nave {
-    width: auto;
-  }
-  header:not(:has(.period)) img {
-    display: block;
-    max-width: 120px;
+
+  .period {
+    width: 100%;
   }
   .period ul {
     flex-direction: row;
@@ -832,7 +841,7 @@ footer hr {
     width: auto;
   }
   .period ul li {
-    font-size: 13px;
+    font-size: 15px;
   }
   nav {
     justify-content: flex-end;
@@ -974,5 +983,142 @@ footer hr {
   .portal-section {
     margin-top: 140px;
     padding: 40px 35px;
+  }
+  .portal-section h2 {
+    font-size: 2rem;
+  }
+  .content-section {
+    margin-top: 140px;
+    padding: 40px 30px;
+  }
+  .content-section h1 {
+    font-size: 2.3rem;
+  }
+  .content-section h2 {
+    font-size: 2rem;
+  }
+  .content-section h3 {
+    font-size: 1.5rem;
+  }
+  .info-cards-container {
+    flex-direction: column;
+    flex-wrap: wrap;
+    gap: 30px;
+  }
+}
+
+/*Desktop*/
+@media screen and (min-width: 1025px) {
+  header {
+    font-size: 15px;
+    padding: 20px 30px;
+  }
+  .period ul {
+    gap: 20px;
+  }
+  .period ul li {
+    font-size: 14px;
+  }
+  nav ul {
+    gap: 15px;
+  }
+
+  nav li a {
+    padding: 12px 20px;
+    font-size: 15px;
+  }
+  .hero-box {
+    padding: 100px 30px 80px 30px;
+  }
+  .hero-box h2 {
+    font-size: 2rem;
+  }
+  #hero {
+    width: 20%;
+    max-width: 250px;
+    margin-top: 40px;
+  }
+  .block-box {
+    width: 85vw;
+    padding: 30px;
+    margin-bottom: 10%;
+  }
+  .block-box h2 {
+    font-size: 2.1rem;
+  }
+  .block-box p {
+    font-size: 15px;
+  }
+  #block-img {
+    width: 28%;
+    min-width: 200px;
+  }
+  .box-container {
+    width: 85vw;
+    padding: 80px 30px 60px 30px;
+  }
+  .topic {
+    font-size: 2.1rem;
+  }
+  .btn {
+    padding: 15px 40px;
+    font-size: 1.1rem;
+  }
+  .news-letter-flex {
+    margin: 50px 30px;
+    gap: 20px;
+  }
+  .news-letter-flex input,
+  .news-letter-flex button {
+    font-size: 1rem;
+  }
+  .reach-out h2 {
+    font-size: 2rem;
+  }
+  .reach-out h3 {
+    font-size: 1.2rem;
+  }
+  .form-label,
+  .form-input-filed,
+  .form-mesg textarea {
+    font-size: 1rem;
+  }
+  .form-mesg button {
+    font-size: 15px;
+    padding: 12px 30px;
+  }
+  footer {
+    margin: 50px 30px 20px 30px;
+  }
+  footer p,
+  footer a {
+    font-size: 1rem;
+  }
+  .copyright {
+    font-size: 0.9rem;
+  }
+
+  /*Career.HTML*/
+  .enroll-flex-container {
+    gap: 30px;
+    padding: 60px 30px;
+    margin: 50px 20px;
+  }
+  .teacher-container,
+  .student-container {
+    min-height: 400px;
+    padding: 50px 40px;
+  }
+  .teacher-container {
+    border-top-left-radius: 100px;
+    border-bottom-right-radius: 100px;
+  }
+  .student-container {
+    border-top-right-radius: 100px;
+    border-bottom-left-radius: 100px;
+  }
+  .teacher-container h3,
+  .student-container h3 {
+    font-size: 4.5rem;
   }
 }
