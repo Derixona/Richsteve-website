@@ -7,6 +7,7 @@
     <meta name="description" content="Richsteve Academy Nur/Pri & Comprehensive College, Utonkon-Management System">
     <title>Richsteve Academy Nur/Pri & Comprehensive College, Utonkon</title>
     <link rel="icon" href="img/Rcculogo.png" type="image/x-icon">
+    <link rel="stylesheet" href="./css/style.css">
 </head>
 
 <body>
@@ -27,36 +28,45 @@
 
             </ul>
         </nav>
-        <img src="img/Rcculogo.png" alt="RCCU Logo" width="200">
-
     </header>
     <main>
-        <section>
+        <div class="hero-box">
+            <figure>
+                <img id="hero" src="img/Rcculogo.png" alt="RCCU Logo" width="200">
+                <!-- <figcaption>
+                    <p class="motto"><em>Motto&colon; <q>To Enhance Human Dignity</q></em></p>
+                </figcaption> -->
+            </figure>
+        </div>
+        <section class="portal-section">
             <h2>Log in </h2>
+            <div class="form-container">
+                <form action="get">
+                    <p>
+                        <label for="Email">Email <span class="asterisk">&ast;</span></label><br>
+                        <input type="email" name="email" id="Email" placeholder="johndoe@gmail.com" required>
+                    </p>
+                    <p>
 
-            <form action="get">
-                <p>
-                    <label for="Email">Email</label><br>
-                    <input type="email" name="email" id="Email" placeholder="johndoe@gmail.com" required>
-                </p>
-                <p>
+                    <p>
+                        <label for="passWord">Password <span class="asterisk">&ast;</span></label><br>
+                        <input type="password" name="passWord" id="passWord" placeholder="********">
+                    </p>
 
-                <p>
-                    <label for="passWord">Password</label><br>
-                    <input type="password" name="passWord" id="passWord" placeholder="********">
-                </p>
-
-            </form><br>
-            <button>Login</button>
+                </form>
+            </div>
+            <p class="form-login-text"> Don't have an account? <a href="career.html">Sign up</a></p>
+            <button class="portal-login-btn">Login</button>
         </section>
     </main>
     <br>
-    <a href="#">Back To Top</a>
-    <footer>
 
+    <footer>
+        <a href="#">Back To Top</a>
         <p>
-            &gt;<a href=""> Home</a> &nbsp;&gt;<a href=""> Our School</a> &nbsp;&gt; <a href="">Carrer</a>
-            &nbsp;&gt; <a href="">Gallery</a> &nbsp;&gt; <a href="">News </a>
+            &gt;<a href="/"> Home</a> &nbsp;&gt;<a href="our.html"> Our School</a> &nbsp;&gt; <a
+                href="career.html">Carrer</a>
+            &nbsp;&gt; <a href="gallary.html">Gallery</a> &nbsp;&gt; <a href="/#news">News </a>
         </p>
         <P>
             Copyright &copy;2025, Richsteve Academy Nur/Pri, &amp; Comprehensive College, Utonkon &#124; powered by

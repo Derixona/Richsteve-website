@@ -576,3 +576,108 @@ footer hr {
   font-weight: 500;
   background: #f5f5f5;
 }
+/*Portal login section*/
+.portal-section {
+  max-width: 500px;
+  margin: 100px auto 50px auto;
+  padding: 30px 25px;
+  background: #fff;
+  border-top-left-radius: 15px;
+  border-bottom-right-radius: 15px;
+  border-top: 2px solid #000022;
+  border-bottom: 2px solid #000022;
+  box-shadow: 0 0 10px 3px rgba(0, 153, 255, 0.2);
+}
+
+.portal-section h2 {
+  font-size: 1.8rem;
+  color: #000022;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.portal-section h3 {
+  font-size: 1.3rem;
+  color: #0099ff;
+  margin-bottom: 15px;
+  text-align: center;
+}
+
+.form-login-text {
+  text-align: center;
+  font-size: 0.9rem;
+  color: #8f8d8d;
+  margin-bottom: 20px;
+}
+
+.form-login-text a {
+  color: #0099ff;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.form-helper-text a:hover {
+  text-decoration: underline;
+}
+
+.form-container {
+  width: 100%;
+}
+.form-container label {
+  display: block;
+  font-weight: 500;
+  font-size: 14px;
+  color: #000022;
+  margin-bottom: 5px;
+  text-align: left;
+}
+
+.form-container input,
+.form-container select {
+  width: 100%;
+  border: 2px solid #000022;
+  border-radius: 5px;
+  padding: 12px;
+  font-size: 0.95rem;
+  margin-bottom: 15px;
+}
+
+.form-container:focus,
+.form-container select:focus {
+  outline: none;
+  border-color: #0099ff;
+}
+
+.form-submit-btn {
+  background-color: #0099ff;
+  color: #fff;
+  border: none;
+  border-radius: 5px;
+  padding: 14px 30px;
+  font-size: 1rem;
+  font-weight: bold;
+  cursor: pointer;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.form-submit-btn:hover {
+  background-color: #000022;
+}
+
+.portal-login-btn {
+  background-color: #0099ff;
+  color: #fff;
+  border: none;
+  border-radius: 5px;
+  padding: 14px 30px;
+  font-size: 1rem;
+  font-weight: bold;
+  cursor: pointer;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.portal-login-btn:hover {
+  background-color: #000022;
+}
