@@ -1,4 +1,4 @@
-/*Media Queries*/
+/*Media Queries */
 @media screen and (min-width: 320px) {
   body {
     font-size: 1rem;
@@ -278,23 +278,21 @@
     margin-top: 40px;
   }
   .block-box {
-    width: 85vw;
-    padding: 30px;
-    margin-bottom: 10%;
-  }
-  .block-box h2 {
-    font-size: 2.1rem;
+    width: 100%;
+    padding: 35px;
+    border-top-left-radius: 5px;
   }
   .block-box p {
-    font-size: 15px;
+    font-size: 23px;
   }
   #block-img {
     width: 28%;
-    min-width: 200px;
+    min-width: 300px;
   }
   .box-container {
-    width: 85vw;
-    padding: 80px 30px 60px 30px;
+    width: 85%;
+
+    padding: 15% 30px 15% 30px;
   }
   .topic {
     font-size: 2.1rem;
@@ -334,7 +332,7 @@
     font-size: 1rem;
   }
   .copyright {
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
 
   /*Career.HTML*/
