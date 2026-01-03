@@ -1,363 +1,78 @@
-/*Media Queries */
-@media screen and (min-width: 320px) {
-  body {
-    font-size: 1rem;
-    padding: 5px;
+/* =====================
+   TABLET
+===================== */
+@media (max-width: 900px) {
+  .about-content {
+    grid-template-columns: 1fr;
   }
-  header {
-    font-size: 13px;
-    padding: 12px;
+
+  .card-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
-  .period ul li {
-    font-size: 12px;
-  }
-  nav li a {
-    font-size: 14px;
-  }
-  .side-logo img {
-    width: 75px;
-    height: auto;
-  }
-  .hero-box {
-    margin-top: 150px;
-    padding: 70px 15px 50px 15px;
-  }
-  .hero-box h2 {
-    font-size: 1.1rem;
-  }
-  #hero {
-    width: 45%;
-    max-width: 180px;
-  }
-  .label {
-    font-size: 0.85rem;
-  }
-  .topic {
-    font-size: 1.5rem;
-  }
-  .block-box h2 {
-    font-size: 1.5rem;
-  }
-  .btn {
-    font-size: 1rem;
-    padding: 13px 25px;
-  }
-  .teacher-container h3,
-  .student-container h3 {
-    font-size: 2.5rem;
-  }
-  .gallery-flex {
-    flex-direction: column;
-    gap: 25px;
-    justify-content: center;
-  }
-  .portal-section,
-  .content-section {
-    padding: 35px 25px;
-  }
-  .info-cards-container {
-    flex-direction: column;
-  }
- 
 }
 
-@media screen and (min-width: 769px) {
-  header {
-    font-size: 14px;
-    flex-direction: row;
-    justify-content: space-between;
-    padding: 15px 20px;
-    height: 80px;
-    min-height: 80px;
+/* =====================
+   MOBILE
+===================== */
+@media (max-width: 600px) {
+
+  .nav-links {
+    display: none;
+    flex-direction: column;
+    background-color: #fff;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: 200px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.1);
   }
 
-  .period {
-    width: 100%;
+  .nav-links.active {
+    display: flex;
   }
-  .period ul {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 15px;
-    width: auto;
-  }
-  .period ul li {
-    font-size: 15px;
-  }
-  nav {
-    justify-content: flex-end;
-    width: 100%;
-  }
-  nav ul {
-    flex-direction: row;
-    gap: 12px;
-    width: auto;
-    flex-wrap: nowrap;
-  }
-  nav li {
-    width: auto;
-  }
-  nav li a {
-    padding: 10px 18px;
-    font-size: 14px;
-    width: auto;
-  }
-  .hero-box {
-    margin-top: 50px;
-    padding: 80px 20px 60px 20px;
-  }
-  .hero-box h2 {
-    font-size: 1.5rem;
-  }
-  #hero {
-    width: 30%;
-    max-width: 200px;
-    margin-top: 30px;
-  }
-  #about {
-    margin-top: 120px;
-  }
-  .block-box {
-    width: 90vw;
-    padding: 20px;
-    margin-bottom: 15%;
-  }
-  .block-box h2 {
-    font-size: 1.9rem;
-  }
-  #block-img {
-    width: 35%;
-    min-width: 250px;
-    max-width: 400px;
-    float: right;
-    margin-left: 20px;
-    margin-bottom: 20px;
-    padding: 1rem;
-  }
-  .block-box p br {
+
+  .menu-toggle {
     display: block;
   }
-  .box-container {
-    width: 90vw;
-    padding: 60px 20px 50px 20px;
-    margin-bottom: 12%;
+
+  .hero-text h1 {
+    font-size: 1.7rem;
   }
-  .label {
-    font-size: 0.95rem;
+
+  .card-grid {
+    grid-template-columns: 1fr;
   }
-  .topic {
-    font-size: 1.9rem;
-    padding: 0 15px;
-  }
-  .btn {
-    width: auto;
-    padding: 15px 35px;
-    font-size: 1.05rem;
-  }
-  .news-letter-flex {
-    flex-direction: row;
-    margin: 40px 20px;
-    gap: 15px;
-  }
-  .news-letter-flex button {
-    width: auto;
-  }
-  .reach-out h2 {
-    font-size: 1.8rem;
-  }
-  .reach-out h3 {
-    font-size: 1.15rem;
-  }
-  footer {
-    margin: 40px 20px 20px 20px;
-    padding: 20px;
-  }
-  footer p,
-  footer a {
-    font-size: 0.95rem;
-  }
-  .copyright {
-    font-size: 0.85rem;
-  }
-  .enroll-flex-container {
-    flex-direction: row;
-    gap: 25px;
-    padding: 50px 20px;
-    margin: 40px 15px;
-  }
-  .teacher-container,
-  .student-container {
-    width: 45%;
-    max-width: none;
-    min-height: 350px;
-    padding: 40px 30px;
-  }
-  .teacher-container {
-    border-top-left-radius: 80px;
-    border-bottom-right-radius: 80px;
-    border-top-right-radius: 20px;
-    border-bottom-left-radius: 20px;
-  }
-  .student-container {
-    border-top-right-radius: 80px;
-    border-bottom-left-radius: 80px;
-    border-top-left-radius: 20px;
-    border-bottom-right-radius: 20px;
-  }
-  .teacher-container h3,
-  .student-container h3 {
-    font-size: 3.5rem;
-  }
-  .teacher-container a,
-  .student-container a {
-    font-size: 1.1rem;
-  }
-  .gallery-flex {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 30px;
-    padding: 0 30px;
-  }
-  .gallery-header {
-    margin-top: 140px;
-  }
-  .portal-section {
-    margin-top: 140px;
-    padding: 40px 35px;
-  }
-  .portal-section h2 {
-    font-size: 2rem;
-  }
-  .content-section {
-    margin-top: 140px;
-    padding: 40px 30px;
-  }
-  .content-section h1 {
-    font-size: 2.3rem;
-  }
-  .content-section h2 {
-    font-size: 2rem;
-  }
-  .content-section h3 {
-    font-size: 1.5rem;
-  }
-  .info-cards-container {
+
+  .newsletter-form {
     flex-direction: column;
-    flex-wrap: wrap;
-    gap: 30px;
-  }
-}
-
-/*Desktop*/
-@media screen and (min-width: 1025px) {
-  header {
-    font-size: 15px;
-    padding: 20px 30px;
-  }
-  .period ul {
-    gap: 20px;
-  }
-  .period ul li {
-    font-size: 16px;
-  }
-  nav ul {
-    gap: 15px;
   }
 
-  nav li a {
-    padding: 12px 20px;
-    font-size: 16px;
-  }
-  .hero-box {
-    padding: 100px 30px 80px 30px;
-  }
-  .hero-box h2 {
-    font-size: 2rem;
-  }
-  #hero {
-    width: 20%;
-    max-width: 250px;
-    margin-top: 40px;
-  }
-  .block-box {
+  .newsletter-form input {
     width: 100%;
-    padding: 35px;
-    border-top-left-radius: 5px;
-  }
-  .block-box p {
-    font-size: 16px;
-    line-height: 2.5;
-  }
-  #block-img {
-    width: 28%;
-    min-width: 300px;
-  }
-  .box-container {
-    width: 85%;
-
-    padding: 15% 30px 15% 30px;
-  }
-  .topic {
-    font-size: 2.1rem;
-  }
-  .btn {
-    padding: 15px 40px;
-    font-size: 1.1rem;
-  }
-  .news-letter-flex {
-    margin: 50px 30px;
-    gap: 20px;
-  }
-  .news-letter-flex input,
-  .news-letter-flex button {
-    font-size: 1rem;
-  }
-  .reach-out h2 {
-    font-size: 2rem;
-  }
-  .reach-out h3 {
-    font-size: 1.2rem;
-  }
-  .form-label,
-  .form-input-filed,
-  .form-mesg textarea {
-    font-size: 1rem;
-  }
-  .form-mesg button {
-    font-size: 15px;
-    padding: 12px 30px;
-  }
-  footer {
-    margin: 50px 30px 20px 30px;
-  }
-  footer p,
-  footer a {
-    font-size: 1rem;
-  }
-  .copyright {
-    font-size: 1rem;
-  }
-
-  /*Career.HTML*/
-  .enroll-flex-container {
-    gap: 30px;
-    padding: 60px 30px;
-    margin: 50px 20px;
-  }
-  .teacher-container,
-  .student-container {
-    min-height: 400px;
-    padding: 50px 40px;
-  }
-  .teacher-container {
-    border-top-left-radius: 100px;
-    border-bottom-right-radius: 100px;
-  }
-  .student-container {
-    border-top-right-radius: 100px;
-    border-bottom-left-radius: 100px;
-  }
-  .teacher-container h3,
-  .student-container h3 {
-    font-size: 4.5rem;
   }
 }
+
+
+
+@media (max-width: 768px) {
+  .dashboard {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid #e5e7eb;
+  }
+}
+
+@media (max-width: 600px) {
+  .page-header h1 {
+    font-size: 1.7rem;
+  }
+
+  .gallery-grid img {
+    height: 180px;
+  }
+}
+

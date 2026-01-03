@@ -1,136 +1,52 @@
 <!DOCTYPE html>
 <html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="author" content="Ogaba Gabriel">
-    <meta name="description" content="Richsteve Academy Nur/Pri & Comprehensive College, Utonkon-Management System">
-    <title>Richsteve Academy Nur/Pri & Comprehensive College, Utonkon</title>
-    <link rel="icon" href="img/Rcculogo.png" type="image/x-icon">
-    <link rel="stylesheet" href="./css/style.css">
-    <link rel="stylesheet" href="./css/media.css">
-</head>
-
-<body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Student Registration | Richsteve Academy</title>
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
     <header>
-        <div class="period">
-            <ul>
-                <li>
-                    Tel:555-555-5555
-                </li>
-                <li>
-                    <a href="mailto:infor@rccu.sch.ng">infor@rccu.sch.ng</a>
-                </li>
-                <li>School Time: 08:00am - 2:00pm</li>
-            </ul>
+      <nav class="main-nav">
+        <div class="logo">
+          <img src="img/Rcculogo.png" alt="RCCU Logo" />
         </div>
-        <nav>
-
-            <ul>
-                <li>
-                    <a href="/">Home</a>
-                </li>
-                <li>
-                    <a href="career.html">Career</a>
-                </li>
-                <li>
-                    <a href="gallary.html">Our Gallery</a>
-                </li>
-
-
-            </ul>
-        </nav>
-
+        <ul class="nav-links">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="our.html">Our School</a></li>
+          <li><a href="career.html">Career</a></li>
+          <li><a href="gallary.html">Gallery</a></li>
+          <li><a href="login.html" class="btn-nav">Student Login</a></li>
+        </ul>
+      </nav>
     </header>
-    <main>
-        <div class="hero-box">
-            <figure>
-                <img id="hero" src="img/Rcculogo.png" alt="RCCU Logo" width="200">
-                <!-- <figcaption>
-                    <p class="motto"><em>Motto&colon; <q>To Enhance Human Dignity</q></em></p>
-                </figcaption> -->
-            </figure>
-        </div>
-        <section class="portal-section">
-            <h2>Student Portal</h2>
-            <h3>Register</h3>
+    <div class="auth-container">
+      <form class="auth-card">
+        <h2>Student Registration</h2>
+        <p class="auth-subtitle">Create a student account</p>
 
-            <p class="form-login-text">Already have an account? <a href="login.html">Log in</a></p>
-            <div class="form-container">
-                <form action="get">
-                    <p>
-                        <label for="surname">Surname <span class="asterisk">&ast;</span></label><br>
-                        <input type="text" name="surname" id="surname" placeholder="Enter your surname" required>
-                    </p>
-                    <p>
-                        <label for="surname">Firstname <span class="asterisk">&ast;</span></label><br>
-                        <input type="text" name="firstname" id="firstname" placeholder="Enter your firstname" required>
-                    </p>
-                    <p>
-                        <label for="othername">Othername</label><br>
-                        <input type="text" name="othername" id="othername" placeholder="Enter othernames">
-                    </p>
-                    <p>
-                        <label for="phone">Phone Number <span class="asterisk">&ast;</span></label><br>
-                        <input type="tel" name="phone" id="phone" pattern="[0-9]{11}" placeholder="09032215385"
-                            required>
-                    </p>
-                    <p>
-                        <label for="email">Email <span class="asterisk">&ast;</span></label><br>
-                        <input type="email" name="email" id="email" placeholder="johndoe@gmail.com" required>
-                    </p>
-                    <p>
-                        <label for="gender">Gender <span class="asterisk">&ast;</span></label><br>
-                        <input type="text" name="gender" id="gender" list="gender-list" required>
-                        <datalist id="gender-list">
-                            <option value="Male"></option>
-                            <option value="Female"></option>
-                        </datalist>
-                    </p>
-                    <p>
-                        <label for="dateOfBirth">Date of Birth <span class="asterisk">&ast;</span></label><br>
-                        <input type="date" name="dateOfBirth" id="dateOfBirth" required>
-                    </p>
-                    <p>
-                    <p>
-                        <label for="class">Class <span class="asterisk">&ast;</span></label><br>
-                        <input type="text" name="class" id="class" list="class-list" required>
-                        <select>
-                            <option value="JSS 1"></option>
-                            <option value="JSS 2"></option>
-                            <option value="JSS 3"></option>
-                            <option value="SSS 1"></option>
-                            <option value="SSS 2"></option>
-                            <option value="SSS 3"></option>
-                        </select>
-                    </p>
-                    <p>
-                        <label for="security">Password <span class="asterisk">&ast;</span></label><br>
-                        <input type="password" name="passWord" id="security" placeholder="********" minlength="4"
-                            maxlength="8">
-                    </p>
-                    <label for="confirm-security">Confirm Password <span class="asterisk">&ast;</span></label><br>
-                    <input type="password" name="passWord" id="confirm-security" placeholder="********">
-                </form>
-            </div>
+        <input type="text" placeholder="Full Name" required />
+        <input type="email" placeholder="Email Address" required />
+        <input type="tel" placeholder="Phone Number" required />
 
-            <button class="form-submit-btn">Register</button>
-        </section>
-    </main>
-    <br>
+        <select required>
+          <option value="">Select Class</option>
+          <option>Nursery</option>
+          <option>Primary</option>
+          <option>Junior Secondary</option>
+          <option>Senior Secondary</option>
+        </select>
 
-    <footer>
-        <a href="#">Back To Top</a>
-        <p>
-            &gt;<a href="/"> Home</a> &nbsp;&gt;<a href="our.html"> Our School</a> &nbsp;&gt; <a
-                href="career.html">Carrer</a>
-            &nbsp;&gt; <a href="gallary.html">Gallery</a> &nbsp;&gt; <a href="/#news">News </a>
+        <input type="password" placeholder="Create Password" required />
+        <input type="password" placeholder="Confirm Password" required />
+
+        <button type="submit">Register</button>
+
+        <p class="auth-link">
+          Already registered? <a href="login.html">Login</a>
         </p>
-        <P>
-            Copyright &copy;2025, Richsteve Academy Nur/Pri, &amp; Comprehensive College, Utonkon &#124; powered by
-            <abbr title="Richsteve Academy Nur/Pri & Comprehensive College, Utonkon">RCCU</abbr>
-        </P>
-    </footer>
-</body>
-
+      </form>
+    </div>
+  </body>
 </html>
