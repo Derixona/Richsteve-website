@@ -89,7 +89,7 @@ h1, h2, h3 {
 }
 
 .logo img {
-  width: 60px;
+  width: 100px;
 }
 
 .nav-links {
@@ -123,6 +123,7 @@ h1, h2, h3 {
   position: relative;
   height: 75vh;
   overflow: hidden;
+  margin-top: -10px;
 }
 
 .slideshow {
