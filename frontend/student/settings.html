@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800;900&family=Lora:wght@500;600;700&display=swap"
+    rel="stylesheet" />
+  <link rel="shortcut icon" href="../assets/img/Rcculogo.png" type="image/x-icon">
+  <link rel="stylesheet" href="../assets/css/global.css" />
+  <link rel="stylesheet" href="../assets/css/page.css" />
+  <link rel="stylesheet" href="../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../assets/css/media.css" />
+  <title>Settings — RCCU Student Portal</title>
+</head>
+
+<body>
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-name">RCCU</div>
+      <div class="sidebar-logo-sub">Student Portal</div>
+    </div>
+    <div class="admin-profile">
+      <div class="admin-img">
+
+      </div>
+      <div class="sidebar-admin-name">John Doe</div>
+      <div class="sidebar-admin-role">JSS 1</div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="sidebar-nav-label">Menu</div>
+      <a href="dashboard.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span>Dashboard</a>
+      <a href="result.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span>My Results</a>
+      <a href="payment.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span>Make Payment</a>
+      <a href="payment-history.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span> Payment History</a>
+      <a href="timetables.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span> Timetable</a>
+
+      <!-- Added Settings Link -->
+      <div class="sidebar-nav-label" style="margin-top: 20px">Account</div>
+      <a href="settings.html" class="sidebar-nav-link active"><span class="sidebar-nav-icon"></span> Settings</a>
+    </nav>
+    <div class="sidebar-logout"><a href="../login.html">Logout</a></div>
+  </aside>
+
+  <main class="main-content">
+    <div class="topbar">
+      <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+      <div class="topbar-title">Account Settings</div>
+      <div class="topbar-date">Manage your profile</div>
+    </div>
+
+    <div class="page-body">
+      <div class="reg-container">
+        <!-- LEFT COLUMN: Profile Settings -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Profile Information</div>
+          </div>
+
+          <!-- Avatar Upload Section -->
+          <div class="avatar-upload-container">
+            <div class="avatar-preview"></div>
+            <label class="upload-btn">
+              Change Photo
+              <input type="file" id="avatar-upload" accept="image/*" style="display: none"
+                onchange="previewAvatar(this)" />
+            </label>
+          </div>
+
+          <form class="reg-form">
+            <label>Full Name</label>
+            <input type="text" value="John Doe" readonly style="background-color: var(--bg-color)" />
+
+            <label>Registration Number</label>
+            <input type="text" value="RCCU/2025/001" readonly style="background-color: var(--bg-color)" />
+
+            <label>Email Address</label>
+            <input type="email" value="johndoe@gmail.com" />
+
+            <label>Phone Number</label>
+            <input type="tel" value="0803-221-5385" />
+
+            <button type="submit" class="btn-submit">Save Changes</button>
+          </form>
+        </div>
+
+        <!-- RIGHT COLUMN: Security Settings -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Security</div>
+          </div>
+
+          <div class="notice-item" style="
+                margin-bottom: 20px;
+                border-left-color: var(--danger-color);
+              ">
+            <h4>Important</h4>
+            <p>
+              Changing your password will log you out of all other devices.
+            </p>
+          </div>
+
+          <form class="reg-form">
+            <label>Current Password</label>
+            <input type="password" placeholder="Enter current password" />
+
+            <label>New Password</label>
+            <input type="password" placeholder="Enter new password" />
+
+            <label>Confirm New Password</label>
+            <input type="password" placeholder="Confirm new password" />
+
+            <button type="submit" class="btn-submit" style="background-color: var(--primary-color)">
+              Update Password
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    /* 1. Hamburger Menu */
+    document
+      .querySelector(".hamburger")
+      .addEventListener("click", function () {
+        document.querySelector(".sidebar").classList.toggle("active");
+      });
+
+    /* 2. Avatar Preview Logic */
+    function previewAvatar(input) {
+      if (input.files && input.files[0]) {
+        var reader = new FileReader();
+        reader.onload = function (e) {
+          document.getElementById("avatar-preview-img").src = e.target.result;
+          // Optional: Also update sidebar avatar
+          document.querySelector(".admin-img img").src = e.target.result;
+        };
+        reader.readAsDataURL(input.files[0]);
+      }
+    }
+  </script>
+</body>
+
+</html>

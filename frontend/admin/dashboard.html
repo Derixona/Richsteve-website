@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800;900&family=Lora:wght@500;600;700&display=swap"
+    rel="stylesheet" />
+  <link rel="shortcut icon" href="../assets/img/Rcculogo.png" type="image/x-icon">
+  <link rel="stylesheet" href="../assets/css/global.css" />
+  <link rel="stylesheet" href="../assets/css/page.css" />
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <link rel="stylesheet" href="../assets/css/media.css">
+  <title>Admin Dashboard — Richsteve Academy</title>
+</head>
+
+<body>
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-name">RCCU</div>
+      <div class="sidebar-logo-sub">Admin Portal</div>
+    </div>
+    <div class="admin-profile">
+      <div class="admin-img">
+        <input type="file" id="avatar-upload" accept="image/*" style="display: none" />
+      </div>
+      <div class="sidebar-admin-name">Admin User</div>
+      <div class="sidebar-admin-role">Administrator</div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="sidebar-nav-label">Main Menu</div>
+      <a href="dashboard.html" class="sidebar-nav-link active">
+        <span class="sidebar-nav-icon"></span>Dashboard</a>
+      <a href="registration.html" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Registration</a>
+      <a href="students.html" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Students</a>
+      <a href="teachers.html" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Teachers</a>
+      <a href="emails.html" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span> Send Emails</a>
+      <a href="dashboard.html" class="sidebar-nav-link ">
+        <div class="sidebar-nav-label">Reports</div>
+      </a>
+      <a href="#" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Payments
+      </a>
+      <a href="#" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Results
+      </a>
+
+    </nav>
+    <div class="sidebar-logout">
+      <a href="../login.html"> <span></span>Logout </a>
+    </div>
+  </aside>
+  <!--TopBar Contents-->
+  <main class="main-content">
+    <div class="topbar">
+      <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+      <div class="topbar-title">Dashboard Overview</div>
+      <div class="topbar-date">Monday, June 2025</div>
+    </div>
+    <div class="page-body">
+      <div class="stats-grid">
+        <div class="stat-card navy">
+          <div class="stat-label">Total Students</div>
+          <div class="stat-number">0</div>
+          <div class="stat-sub">Across all classes</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-label">Teacher Present</div>
+          <div class="stat-number">0</div>
+          <div class="stat-sub">Out of 22 today</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">New Registrations</div>
+          <div class="stat-number">0</div>
+          <div class="stat-sub">This Week</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-label">Pending Payments</div>
+          <div class="stat-number">0</div>
+          <div class="stat-sub">Student Outstanding</div>
+        </div>
+      </div>
+
+      <!-- TWO COLUMN ROW -->
+      <div class="dashboard-row">
+        <!--Recent Registration Table-->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Recent Registration</div>
+            <a href="registration.html" class="card-link">View All &rarr;&rarr;</a>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Reg Number</th>
+                <th>Student Name</th>
+                <th>Class</th>
+                <th>Payments</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>RCCU/2025/001</td>
+                <td>Ameh John</td>
+                <td>JSS 1</td>
+                <td><span class="badge badge-paid">Paid</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <!--Quick Action Left Menu-->
+        <div class="card-title">Quick Action</div>
+        <button class="action-btn" onclick="location.href='registration.html'">
+          <span class="action-icon amber"></span>
+          <span>
+            <span class="action-text-label">Register Student</span>
+            <span class="action-text-sub">Issue reg number + receipt</span>
+          </span>
+        </button>
+        <button class="action-btn" onclick="location.href='teachers.html'">
+          <div class="action-icon green"></div>
+          <span>
+            <span class="action-text-label">Mark Attendance</span>
+            <span class="action-text-sub">Track teachers presence</span>
+          </span>
+        </button>
+        <button class="action-btn" onclick="location.href='emails.html'">
+          <div class="action-icon navy"></div>
+          <span>
+            <span class="action-text-label">Send Emails</span>
+            <span class="action-text-sub">Message students or teachers</span>
+          </span>
+        </button>
+        <button class="action-btn" onclick="location.href='students.html'">
+          <div class="action-icon red"></div>
+          <span>
+            <span class="action-text-label">View by Class</span>
+            <span class="action-text-sub">Student per class</span>
+          </span>
+        </button>
+      </div>
+      <!--Teachers Attendance Card-->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Today's Teacher Attendance</div>
+          <a href="teachers.html" class="card-link">Full List &rarr;</a>
+        </div>
+
+        <div class="attendance-row">
+          <div class="attendance-teacher">
+            <div class="attendance-avatar"></div>
+          </div>
+          <div class="attendance-name">Mr. Ogaba Emmanuel</div>
+          <div class="attendance-subject">English</div>
+
+          <label for="toggle" class="toggle">
+            <input type="checkbox" checked />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script>
+    /* Unified Hamburger Toggle */
+    document.querySelector(".hamburger").addEventListener("click", function () {
+      // Toggle Dashboard Sidebar
+      const sidebar = document.querySelector(".sidebar");
+      if (sidebar) {
+        sidebar.classList.toggle("active");
+      }
+
+      // Toggle Home Page Nav
+      const navList = document.querySelector(".main-header nav ul");
+      if (navList) {
+        navList.classList.toggle("active");
+      }
+    });
+  </script>
+</body>
+
+</html>

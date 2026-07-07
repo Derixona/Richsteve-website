@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="author" content="Ogaba Gabriel Eko">
+  <title>Student — RCCU</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800;900&family=Lora:wght@500;600;700&display=swap"
+    rel="stylesheet" />
+  <link rel="shortcut icon" href="../assets/img/Rcculogo.png" type="image/x-icon">
+  <link rel="stylesheet" href="../assets/css/global.css" />
+  <link rel="stylesheet" href="../assets/css/page.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <link rel="stylesheet" href="../assets/css/media.css">
+
+</head>
+
+<body>
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-name">RCCU</div>
+      <div class="sidebar-logo-sub">Admin Portal</div>
+    </div>
+    <div class="admin-profile">
+      <div class="admin-img">
+        <input type="file" alt="Admin Profile picture" />
+      </div>
+      <div class="sidebar-admin-name">Admin User</div>
+      <div class="sidebar-admin-role">Administrator</div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="sidebar-nav-label">Main Menu</div>
+      <a href="../admin/dashboard.html" class="sidebar-nav-link ">
+        <span class="sidebar-nav-icon"></span>Dashboard</a>
+      <a href="../admin/registration.html" class="sidebar-nav-link ">
+        <span class="sidebar-nav-icon"></span>Registration</a>
+      <a href="../admin/students.html" class="sidebar-nav-link active">
+        <span class="sidebar-nav-icon"></span>Students</a>
+      <a href="../admin/teachers.html" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Teachers</a>
+      <a href="../admin/emails.html" class="sidebar-nav-link ">
+        <span class="sidebar-nav-icon"></span> Send Emails</a>
+      <a href="dashboard.html" class="sidebar-nav-link ">
+        <div class="sidebar-nav-label">Reports</div>
+      </a>
+      <a href="#" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Payments
+      </a>
+      <a href="#" class="sidebar-nav-link">
+        <span class="sidebar-nav-icon"></span>Results
+      </a>
+    </nav>
+    <div class="sidebar-logout">
+      <a href="../login.html"> <span></span>Logout </a>
+    </div>
+  </aside>
+  <main class="main-content">
+    <!-- Top Bar -->
+    <div class="topbar">
+      <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+      <div class="topbar-title">All Students</div>
+      <div class="topbar-count">Showing 42 students</div>
+    </div>
+
+    <div class="page-body">
+
+      <!-- Filter Toolbar -->
+      <div class="filter-toolbar">
+        <div class="filter-group">
+          <select name="filter-class" id="filter-class">
+            <option value="">All Classes</option>
+            <optgroup label="Primary">
+              <option value="primary-1">Primary 1</option>
+              <option value="primary-2">Primary 2</option>
+              <option value="primary-3">Primary 3</option>
+              <option value="primary-4">Primary 4</option>
+              <option value="primary-5">Primary 5</option>
+              <option value="primary-6">Primary 6</option>
+            </optgroup>
+            <optgroup label="Basic (JSS)">
+              <option value="jss-1">JSS 1</option>
+              <option value="jss-2">JSS 2</option>
+              <option value="jss-3">JSS 3</option>
+            </optgroup>
+            <optgroup label="Senior Secondary">
+              <option value="ss-1">SS 1</option>
+              <option value="ss-2">SS 2</option>
+              <option value="ss-3">SS 3</option>
+            </optgroup>
+          </select>
+
+          <select name="filter-session" id="filter-session">
+            <option value="">All Sessions</option>
+            <option value="2025-2026" selected>2025/2026</option>
+            <option value="2024-2025">2024/2025</option>
+          </select>
+        </div>
+
+        <div class="search-group">
+          <input type="search" placeholder="Search by name or reg number..." id="search-student">
+        </div>
+      </div>
+
+      <!-- Students Table -->
+      <div class="card">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Reg Number</th>
+              <th>Full Name</th>
+              <th>Class</th>
+              <th>Session</th>
+              <th>Payment Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- Row 1 -->
+            <tr>
+              <td>RCCU/2025/001</td>
+              <td>Ameh John</td>
+              <td>JSS 1</td>
+              <td>2025/2026</td>
+              <td><span class="badge badge-paid">Paid</span></td>
+              <td class="action-cell">
+                <button class="btn-sm btn-view">View</button>
+                <button class="btn-sm btn-print">Print</button>
+              </td>
+            </tr>
+
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Pagination -->
+      <div class="pagination">
+        <button class="page-btn" disabled>&laquo; Prev</button>
+        <button class="page-btn active">1</button>
+        <button class="page-btn">2</button>
+        <button class="page-btn">3</button>
+        <button class="page-btn">Next &raquo;</button>
+      </div>
+
+    </div>
+  </main>
+  <script>
+    /* Unified Hamburger Toggle */
+    document.querySelector(".hamburger").addEventListener("click", function () {
+      const sidebar = document.querySelector(".sidebar");
+      if (sidebar) {
+        sidebar.classList.toggle("active");
+      }
+    });
+  </script>
+</body>
+
+</html>

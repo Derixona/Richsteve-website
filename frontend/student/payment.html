@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800;900&family=Lora:wght@500;600;700&display=swap"
+    rel="stylesheet" />
+  <link rel="shortcut icon" href="../assets/img/Rcculogo.png" type="image/x-icon">
+  <link rel="stylesheet" href="../assets/css/global.css" />
+  <link rel="stylesheet" href="../assets/css/page.css" />
+  <link rel="stylesheet" href="../assets/css/dashboard.css" />
+  <link rel="stylesheet" href="../assets/css/media.css" />
+  <title>Make Payment — RCCU Student Portal</title>
+</head>
+
+<body>
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-name">RCCU</div>
+      <div class="sidebar-logo-sub">Student Portal</div>
+    </div>
+    <div class="admin-profile">
+      <div class="admin-img">
+
+      </div>
+      <div class="sidebar-admin-name">John Doe</div>
+      <div class="sidebar-admin-role">JSS 1</div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="sidebar-nav-label">Menu</div>
+      <a href="dashboard.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span>Dashboard</a>
+      <a href="result.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span>My Results</a>
+      <a href="payment.html" class="sidebar-nav-link active"><span class="sidebar-nav-icon"></span>Make Payment</a>
+      <a href="payment-history.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span> Payment History</a>
+      <a href="timetables.html" class="sidebar-nav-link"><span class="sidebar-nav-icon"></span> Timetable</a>
+      <div class="sidebar-nav-label" style="margin-top: 20px">Account</div>
+      <a href="settings.html" class="sidebar-nav-link "><span class="sidebar-nav-icon"></span> Settings</a>
+    </nav>
+    <div class="sidebar-logout"><a href="../login.html">Logout</a></div>
+  </aside>
+
+  <main class="main-content">
+    <div class="topbar">
+      <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+      <div class="topbar-title">Make Payment</div>
+      <div class="topbar-date">John Doe</div>
+    </div>
+
+    <div class="page-body">
+      <div class="reg-container" style="max-width: 800px; margin: 0 auto">
+        <!-- Left Column: Payment Form -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Pay School Fees</div>
+          </div>
+          <form class="reg-form">
+            <label>Student Name</label>
+            <input type="text" value="John Doe" readonly style="background-color: var(--bg-color)" />
+
+            <label>Student Class</label>
+            <input type="text" value="JSS 1" readonly style="background-color: var(--bg-color)" />
+
+            <label>Payment For</label>
+            <select required>
+              <option value="">-- Select Purpose --</option>
+              <option value="tuition">School Fees (Tuition)</option>
+              <option value="uniform">School Uniform</option>
+              <option value="books">Text Books</option>
+              <option value="pta">PTA Levy</option>
+            </select>
+
+            <label>Amount (₦)</label>
+            <input type="number" placeholder="Enter Amount" required />
+
+            <label>Payment Method</label>
+            <select required>
+              <option value="">-- Select Method --</option>
+              <option value="transfer">Bank Transfer (Auto-Verify)</option>
+              <option value="card">Debit Card (Paystack)</option>
+            </select>
+
+            <button type="submit" class="btn-submit">Proceed to Pay</button>
+          </form>
+        </div>
+
+        <!-- Right Column: Info/Summary -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Fee Summary</div>
+          </div>
+          <div style="padding: 10px">
+            <div class="notice-item">
+              <h4>Current Balance</h4>
+              <p style="
+                    font-size: 24px;
+                    color: var(--primary-color);
+                    font-weight: 800;
+                  ">
+                ₦15,000.00
+              </p>
+              <span class="notice-date">Due Date: July 15, 2025</span>
+            </div>
+
+            <div class="notice-item" style="margin-top: 20px; border-left-color: var(--muted-color)">
+              <h4>Bank Details</h4>
+              <p><strong>Bank:</strong> First Bank PLC</p>
+              <p><strong>Account:</strong> 0123456789</p>
+              <p><strong>Name:</strong> Richsteve Academy</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script>
+    document
+      .querySelector(".hamburger")
+      .addEventListener("click", function () {
+        document.querySelector(".sidebar").classList.toggle("active");
+      });
+  </script>
+</body>
+
+</html>
