@@ -1,0 +1,71 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    const requiredRole = "student";
+
+    if (!token || role !== requiredRole) {
+      window.location.href = "/login";
+      return;
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Make Payment</div>
+    <div class="topbar-date">Student Portal</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Student finance</div>
+        <h2>Keep your account up to date.</h2>
+        <p>Make a secure payment toward tuition and school fees.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">Due July 15</span>
+      </div>
+    </section>
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Balance Due</div>
+        <div class="stat-number">₦15,000</div>
+        <div class="stat-sub">Current term</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Paid This Term</div>
+        <div class="stat-number">₦45,000</div>
+        <div class="stat-sub">Up to date</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Last Payment</div>
+        <div class="stat-number">Mar 10</div>
+        <div class="stat-sub">2025</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Payment Status</div>
+        <div class="stat-number">Pending</div>
+        <div class="stat-sub">One balance open</div>
+      </div>
+    </div>
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title">Payment Details</div>
+      </div>
+      <form class="student-form">
+        <input type="text" placeholder="Name" />
+        <input type="text" placeholder="Reg Number" value="{{ .RegNumber }}" />
+        <input type="text" placeholder="Amount" />
+        <select>
+          <option>Tuition Fee</option>
+          <option>Development Levy</option>
+          <option>School Transport</option>
+        </select>
+        <button type="submit" class="login-btn">Pay Now</button>
+      </form>
+    </section>
+  </div>
+</main>
+{{ end }}

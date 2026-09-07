@@ -1,0 +1,34 @@
+@media (max-width: 720px) {
+  .top-nav ul {
+    gap: 0.35rem 0.8rem;
+    font-size: 0.72rem;
+  }
+
+  #current-date,
+  #current-time {
+    display: block;
+    margin-left: 0;
+    text-align: center;
+  }
+
+  .main-header {
+    padding-inline: 1rem;
+  }
+
+  .hero {
+    min-height: 420px;
+  }
+
+  .about,
+  .news,
+  .testify,
+  .new-letter,
+  .cont-form,
+  .gallery-section {
+    padding: 56px 0;
+  }
+
+  .sch-logo span {
+    font-size: 1rem;
+  }
+}

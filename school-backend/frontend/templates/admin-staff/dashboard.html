@@ -1,0 +1,83 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
+    <div class="topbar-title">Admin Staff Dashboard</div>
+    <div class="topbar-date">Operations overview</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Staff operations</div>
+        <h2>Manage student and result workflows.</h2>
+        <p>Use the staff panel to record students, parents, and academic results responsibly.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">Authorized staff</span>
+      </div>
+    </section>
+
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Student Records</div>
+        <div class="stat-number">{{ .TotalStudents }}</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Parents</div>
+        <div class="stat-number">{{ .TotalParents }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Results Ready</div>
+        <div class="stat-number">{{ .ReadyResults }}</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Pending Review</div>
+        <div class="stat-number">{{ .PendingReview }}</div>
+      </div>
+    </div>
+
+    <div class="dashboard-grid">
+      <div class="card action-card">
+        <div class="card-title">Quick Actions</div>
+        <button class="action-btn" onclick="location.href='/admin-staff/add-student'">
+          <span class="action-icon amber"></span>
+          <span><span class="action-text-label">Add Student</span></span>
+        </button>
+        <button class="action-btn" onclick="location.href='/admin-staff/add-parent'">
+          <div class="action-icon green"></div>
+          <span><span class="action-text-label">Add Parent</span></span>
+        </button>
+        <button class="action-btn" onclick="location.href='/admin-staff/result-entry'">
+          <div class="action-icon navy"></div>
+          <span><span class="action-text-label">Result Entry</span></span>
+        </button>
+        <button class="action-btn" onclick="location.href='/admin/teachers'">
+          <div class="action-icon red"></div>
+          <span><span class="action-text-label">Teacher Attendance</span></span>
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Operational Summary</div>
+        </div>
+        <div class="notice-list">
+          <div class="notice-item">
+            <h4>Student accounts</h4>
+            <p>{{ .TotalStudents }} active student records are available in the system.</p>
+          </div>
+          <div class="notice-item">
+            <h4>Parent accounts</h4>
+            <p>{{ .TotalParents }} parent profiles are linked to school records.</p>
+          </div>
+          <div class="notice-item">
+            <h4>Result workflow</h4>
+            <p>{{ .ReadyResults }} result sets are ready for review or publication.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{{ end }}

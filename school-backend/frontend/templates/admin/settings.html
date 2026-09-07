@@ -1,0 +1,225 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">
+      &#9776;
+    </button>
+    <div class="topbar-title">Admin Settings</div>
+    <div class="topbar-date">Account & Security</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Account settings</div>
+        <h2>Update profile information securely.</h2>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">Profile active</span>
+      </div>
+    </section>
+
+    <section class="card" style="max-width: 980px; margin: 0 auto">
+      <div class="card-header">
+        <div class="card-title">Profile</div>
+      </div>
+
+      <div
+        class="settings-grid"
+        style="
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+          gap: 24px;
+          align-items: start;
+        "
+      >
+        <div class="settings-panel">
+          <div
+            class="profile-avatar-card"
+            style="
+              text-align: center;
+              padding: 20px;
+              border: 1px solid rgba(0, 32, 69, 0.08);
+              border-radius: 16px;
+              background: #f8f9ff;
+            "
+          >
+            <img
+              src="/static/assets/img/proprietor.jpg"
+              alt="Admin avatar"
+              style="
+                width: 120px;
+                height: 120px;
+                border-radius: 50%;
+                object-fit: cover;
+                margin: 0 auto 16px;
+                border: 3px solid rgba(0, 32, 69, 0.08);
+              "
+            />
+            <div style="font-weight: 700; color: var(--primary-color)">
+              {{ if .UserName }}{{ .UserName }}{{ else }}Admin User{{ end }}
+            </div>
+            <div
+              style="
+                font-size: 0.8rem;
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: var(--muted-color);
+              "
+            >
+              Admin
+            </div>
+          </div>
+
+          <form id="adminAvatarForm" style="margin-top: 20px">
+            <div class="field-wrap">
+              <label for="adminAvatarFile">Choose new avatar</label>
+              <input id="adminAvatarFile" type="file" accept="image/*" />
+            </div>
+            <button type="submit" class="login-btn">Upload Avatar</button>
+          </form>
+        </div>
+
+        <div class="settings-panel">
+          <form id="adminPasswordForm" class="student-form">
+            <div class="field-wrap">
+              <label for="currentPassword">Current password</label>
+              <input
+                id="currentPassword"
+                type="password"
+                placeholder="Current password"
+                required
+              />
+            </div>
+            <div class="field-wrap">
+              <label for="newPassword">New password</label>
+              <input
+                id="newPassword"
+                type="password"
+                placeholder="New password"
+                required
+              />
+            </div>
+            <div class="field-wrap">
+              <label for="confirmPassword">Confirm new password</label>
+              <input
+                id="confirmPassword"
+                type="password"
+                placeholder="Confirm new password"
+                required
+              />
+            </div>
+            <div
+              id="passwordStatus"
+              class="form-status"
+              role="status"
+              aria-live="polite"
+            ></div>
+            <button type="submit" class="login-btn">Update Password</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+  (function () {
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (!token || role !== "admin") {
+      window.location.href = "/login";
+      return;
+    }
+
+    const passwordStatus = document.getElementById("passwordStatus");
+
+    document
+      .getElementById("adminPasswordForm")
+      .addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const currentPassword = document
+          .getElementById("currentPassword")
+          .value.trim();
+        const newPassword = document.getElementById("newPassword").value.trim();
+        const confirmPassword = document
+          .getElementById("confirmPassword")
+          .value.trim();
+
+        if (!currentPassword || !newPassword || !confirmPassword) {
+          passwordStatus.textContent = "Please complete all password fields.";
+          passwordStatus.className = "form-status error";
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          passwordStatus.textContent =
+            "New password and confirmation do not match.";
+          passwordStatus.className = "form-status error";
+          return;
+        }
+
+        try {
+          const response = await fetch("/change-password", {
+            method: "PUT",
+            headers: {
+              Authorization: "Bearer " + token,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              current_password: currentPassword,
+              new_password: newPassword,
+              confirm_password: confirmPassword,
+            }),
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            passwordStatus.textContent =
+              result.error || "Unable to update password.";
+            passwordStatus.className = "form-status error";
+            return;
+          }
+          passwordStatus.textContent =
+            result.message || "Password changed successfully.";
+          passwordStatus.className = "form-status success";
+          this.reset();
+        } catch (error) {
+          passwordStatus.textContent =
+            "Unable to update password at the moment.";
+          passwordStatus.className = "form-status error";
+        }
+      });
+
+    document
+      .getElementById("adminAvatarForm")
+      .addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const fileInput = document.getElementById("adminAvatarFile");
+        const file = fileInput.files[0];
+        if (!file) {
+          alert("Please choose an image file.");
+          return;
+        }
+        const formData = new FormData();
+        formData.append("avatar", file);
+
+        try {
+          const response = await fetch("/admin/avatar", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + token },
+            body: formData,
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            alert(result.error || "Failed to upload avatar.");
+            return;
+          }
+          alert(result.message || "Avatar updated successfully.");
+          window.location.reload();
+        } catch (error) {
+          alert("Unable to update avatar.");
+        }
+      });
+  })();
+</script>
+{{ end }}

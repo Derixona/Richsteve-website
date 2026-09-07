@@ -1,0 +1,99 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Teacher Settings</div>
+    <div class="topbar-date">{{ .Teacher.EmployeeNumber }}</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Account</div>
+        <h2>Manage your account</h2>
+        <p>Update your profile picture and password.</p>
+      </div>
+    </section>
+    <div class="dashboard-grid">
+      <div class="card">
+        <div class="card-title">Profile picture</div>
+        <img
+          id="avatarPreview"
+          src="{{ if .Teacher.AvatarPath }}{{ .Teacher.AvatarPath }}{{ else }}/static/assets/img/proprietor.jpg{{ end }}"
+          alt="Profile preview"
+          style="
+            width: 96px;
+            height: 96px;
+            border-radius: 50%;
+            object-fit: cover;
+            margin: 18px 0;
+          "
+        />
+        <form id="avatarForm" enctype="multipart/form-data">
+          <input
+            id="avatar"
+            name="avatar"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            required
+          />
+          <button class="login-btn" type="submit">Upload avatar</button>
+        </form>
+        <p id="avatarStatus" class="form-status" role="status"></p>
+      </div>
+      <div class="card">
+        <div class="card-title">Change password</div>
+        <form id="passwordForm">
+          <div class="field-wrap">
+            <label for="oldPassword">Current password</label
+            ><input id="oldPassword" type="password" required />
+          </div>
+          <div class="field-wrap">
+            <label for="newPassword">New password</label
+            ><input id="newPassword" type="password" minlength="6" required />
+          </div>
+          <button class="login-btn" type="submit">Change password</button>
+        </form>
+        <p id="passwordStatus" class="form-status" role="status"></p>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+  const authHeaders = {
+    Authorization: "Bearer " + localStorage.getItem("token"),
+  };
+  document
+    .getElementById("avatarForm")
+    .addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const response = await fetch("/teacher/avatar", {
+        method: "POST",
+        headers: authHeaders,
+        body: new FormData(event.target),
+      });
+      const result = await response.json();
+      const status = document.getElementById("avatarStatus");
+      status.textContent =
+        result.avatar_path || result.error || "Avatar upload failed";
+      if (response.ok)
+        document.getElementById("avatarPreview").src = result.avatar_path;
+    });
+  document
+    .getElementById("passwordForm")
+    .addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const response = await fetch("/change-password", {
+        method: "PUT",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          old_password: document.getElementById("oldPassword").value,
+          new_password: document.getElementById("newPassword").value,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      document.getElementById("passwordStatus").textContent =
+        result.message || result.error || "Password update failed";
+      if (response.ok) event.target.reset();
+    });
+</script>
+{{ end }}

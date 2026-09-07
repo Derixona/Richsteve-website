@@ -1,0 +1,133 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
+    <div class="topbar-title">Add Student</div>
+    <div class="topbar-date">Student registration</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Admission</div>
+        <h2>Register a student</h2>
+        <p>Create a student account and assign them to the correct class.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">Authorized staff</span>
+      </div>
+    </section>
+
+    <section class="card" style="max-width:980px; margin:0 auto;">
+      <form id="staffStudentForm" class="student-form">
+        <div class="field-row">
+          <div class="field-wrap">
+            <label for="fullName">Full name</label>
+            <input id="fullName" name="full_name" type="text" required />
+          </div>
+          <div class="field-wrap">
+            <label for="email">Email address</label>
+            <input id="email" name="email" type="email" required />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field-wrap">
+            <label for="phoneNumber">Phone number</label>
+            <input id="phoneNumber" name="phone_number" type="tel" />
+          </div>
+          <div class="field-wrap">
+            <label for="userName">Username</label>
+            <input id="userName" name="user_name" type="text" />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field-wrap">
+            <label for="studentClass">Class</label>
+            <select id="studentClass" name="class" required>
+              <option value="">Select class</option>
+              <option>Primary 1</option>
+              <option>Primary 2</option>
+              <option>Primary 3</option>
+              <option>Primary 4</option>
+              <option>Primary 5</option>
+              <option>Primary 6</option>
+              <option>JSS 1</option>
+              <option>JSS 2</option>
+              <option>JSS 3</option>
+              <option>SS 1</option>
+              <option>SS 2</option>
+              <option>SS 3</option>
+            </select>
+          </div>
+          <div class="field-wrap">
+            <label for="session">Academic session</label>
+            <input id="session" name="session" type="text" placeholder="2026/2027" required />
+          </div>
+        </div>
+
+        <div class="field-wrap">
+          <label for="password">Temporary password</label>
+          <input id="password" name="password" type="password" required />
+        </div>
+
+        <div id="studentStatus" class="form-status" role="status" aria-live="polite"></div>
+
+        <div class="form-actions">
+          <button type="reset" class="small-btn secondary">Clear</button>
+          <button type="submit" class="login-btn">Save Student</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</main>
+
+<script>
+  (function () {
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const role = localStorage.getItem('role') || sessionStorage.getItem('role');
+    if (!token || (role !== 'admin' && role !== 'staff')) {
+      window.location.href = '/login';
+      return;
+    }
+
+    const statusBox = document.getElementById('studentStatus');
+    document.getElementById('staffStudentForm').addEventListener('submit', async function (event) {
+      event.preventDefault();
+      statusBox.textContent = 'Saving student...';
+      statusBox.className = 'form-status';
+
+      const payload = {
+        full_name: document.getElementById('fullName').value.trim(),
+        email: document.getElementById('email').value.trim(),
+        phone_number: document.getElementById('phoneNumber').value.trim(),
+        user_name: document.getElementById('userName').value.trim(),
+        class: document.getElementById('studentClass').value,
+        session: document.getElementById('session').value.trim(),
+        password: document.getElementById('password').value.trim()
+      };
+
+      try {
+        const response = await fetch('/student/register', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          statusBox.textContent = result.error || 'Unable to create student.';
+          statusBox.className = 'form-status error';
+          return;
+        }
+        statusBox.textContent = result.message || 'Student created successfully.';
+        statusBox.className = 'form-status success';
+        this.reset();
+      } catch (error) {
+        statusBox.textContent = 'Unable to save the student record.';
+        statusBox.className = 'form-status error';
+      }
+    });
+  })();
+</script>
+{{ end }}

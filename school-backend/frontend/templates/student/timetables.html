@@ -1,0 +1,43 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    const requiredRole = "student";
+
+    if (!token || role !== requiredRole) {
+      window.location.href = "/login";
+      return;
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Timetable</div>
+    <div class="topbar-date">{{ .StudentName }}</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Academic planning</div>
+        <h2>Plan your week with confidence.</h2>
+        <p>Use your weekly timetable to stay prepared for every lesson.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">JSS 1</span>
+      </div>
+    </section>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Weekly Schedule</div>
+      </div>
+      <img
+        src="/static/assets/img/timetable.jpg"
+        alt="Class timetable"
+        class="timetable-image"
+      />
+    </div>
+  </div>
+</main>
+{{ end }}

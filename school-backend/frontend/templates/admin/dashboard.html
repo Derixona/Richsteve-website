@@ -1,0 +1,221 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Dashboard Overview</div>
+    <div class="topbar-date">
+      <span id="current-date">Monday, June 2025</span>
+      <span id="current-time"></span>
+    </div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Operations overview</div>
+        <h2>Welcome back, admin.</h2>
+        <p>
+          Monitor enrollment, attendance, and school communications from one
+          polished dashboard.
+        </p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip">Live updates</span>
+        <span class="page-chip accent"
+          >Today: {{ .NewRegistrations }} new entries</span
+        >
+      </div>
+    </section>
+
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Total Students</div>
+        <div class="stat-number">{{ .TotalStudents }}</div>
+        <div class="stat-sub">Across all classes</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Teacher Present</div>
+        <div class="stat-number">{{ .TeachersPresent }}</div>
+        <div class="stat-sub">Out of 22 today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">New Registrations</div>
+        <div class="stat-number">{{ .NewRegistrations }}</div>
+        <div class="stat-sub">This Week</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Pending Payments</div>
+        <div class="stat-number">{{ .PendingPayments }}</div>
+        <div class="stat-sub">Student Outstanding</div>
+        <a href="/admin/payments" class="card-link">Review Payments</a>
+      </div>
+    </div>
+
+    <div class="dashboard-grid">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Recent Registration</div>
+          <a href="/admin/registration" class="card-link">View All →</a>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Reg Number</th>
+              <th>Student Name</th>
+              <th>Class</th>
+              <th>Payments</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ range .RecentStudents }}
+            <tr>
+              <td>{{ .RegNumber }}</td>
+              <td>{{ .FullName }}</td>
+              <td>{{ .Role }}</td>
+              <td>
+                <span class="badge badge-paid">Active</span>
+              </td>
+            </tr>
+            {{ else }}
+            <tr>
+              <td colspan="4" style="text-align: center">
+                No students registered yet
+              </td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card action-card">
+        <div class="card-title">Quick Action</div>
+        <button
+          class="action-btn"
+          onclick="location.href = '/admin/registration'"
+        >
+          <span class="action-icon amber"></span>
+          <span>
+            <span class="action-text-label">Register Student</span>
+            <span class="action-text-sub">Issue reg number + receipt</span>
+          </span>
+        </button>
+        <button class="action-btn" onclick="location.href = '/admin/teachers'">
+          <div class="action-icon green"></div>
+          <span>
+            <span class="action-text-label">Mark Attendance</span>
+            <span class="action-text-sub">Track teachers presence</span>
+          </span>
+        </button>
+        <button class="action-btn" onclick="location.href = '/admin/emails'">
+          <div class="action-icon navy"></div>
+          <span>
+            <span class="action-text-label">Send Emails</span>
+            <span class="action-text-sub">Message students or teachers</span>
+          </span>
+        </button>
+        <button class="action-btn" onclick="location.href = '/admin/students'">
+          <div class="action-icon red"></div>
+          <span>
+            <span class="action-text-label">View by Class</span>
+            <span class="action-text-sub">Student per class</span>
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Today's Teacher Attendance</div>
+        <a href="/admin/teachers" class="card-link">Full List →</a>
+      </div>
+
+      {{ range .Teachers }}
+      <div class="attendance-row" id="teacher-{{ .ID }}">
+        <div class="attendance-avatar"></div>
+        <div class="attendance-name">{{ .FullName }}</div>
+        <div class="attendance-subject">{{ .Subject }}</div>
+        <label class="toggle">
+          <input
+            type="checkbox"
+            {{
+            if
+            .IsPresent
+            }}checked{{
+            end
+            }}
+            data-teacher-id="{{ .ID }}"
+            onchange="markAttendance(this.dataset.teacherId, this.checked)"
+          />
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      {{ else }}
+      <p>No teachers found</p>
+      {{ end }}
+    </div>
+  </div>
+</main>
+
+<script>
+  (function () {
+    // Auth check
+    (function () {
+      const token = localStorage.getItem("token");
+      const role = localStorage.getItem("role");
+      if (!token || role !== "admin") {
+        window.location.href = "/login";
+        return;
+      }
+    })();
+
+    const token = localStorage.getItem("token");
+    const headers = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+
+    // Mark teacher attendance
+    window.markAttendance = async function (teacherID, isPresent) {
+      try {
+        const response = await fetch(`/teacher/${teacherID}/attendance`, {
+          method: "PUT",
+          headers: headers,
+          body: JSON.stringify({ is_present: isPresent }),
+        });
+        if (!response.ok) {
+          alert("Failed to update attendance");
+        }
+      } catch (error) {
+        alert("Error: " + error.message);
+      }
+    };
+
+    function updateCurrentDateTime() {
+      const now = new Date();
+      const dateOptions = {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "Africa/Lagos",
+      };
+      const timeOptions = {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+        timeZone: "Africa/Lagos",
+      };
+
+      document.getElementById("current-date").textContent =
+        new Intl.DateTimeFormat("en-US", dateOptions).format(now);
+      document.getElementById("current-time").textContent =
+        new Intl.DateTimeFormat("en-US", timeOptions).format(now);
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+      updateCurrentDateTime();
+      window.setInterval(updateCurrentDateTime, 1000);
+    });
+  })();
+</script>
+{{ end }}

@@ -1,0 +1,170 @@
+{{ define "content" }}
+<main class="home-page">
+  <section class="hero">
+    <div class="hero-text container">
+      <span class="welcome-tag">Enhancing Human Dignity</span>
+      <h1>Quality Education for <span>Your Children</span></h1>
+      <p>
+        Building strong academic and moral foundations for tomorrow's leaders in
+        Utonkon and beyond.
+      </p>
+      <div class="hero-actions">
+        <a class="cta-btn" href="/login">Apply Now</a>
+        <a class="secondary-btn" href="/#about">Learn More</a>
+      </div>
+      <div class="stat-strip">
+        <div>
+          <strong>1,200+</strong>
+          <span>Students</span>
+        </div>
+        <div>
+          <strong>65+</strong>
+          <span>Dedicated staff</span>
+        </div>
+        <div>
+          <strong>98%</strong>
+          <span>Parents satisfied</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="about" id="about">
+    <div class="container">
+      <div class="eyebrow">About us</div>
+      <h2 class="section-title">Welcome to Richsteve School</h2>
+      <p class="section-copy">
+        A caring learning community where academic brilliance, discipline, and
+        leadership development work together.
+      </p>
+      <div
+        class="about-grid"
+        style="
+          display: grid;
+          gap: 2rem;
+          align-items: center;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          margin-top: 2rem;
+          text-align: left;
+        "
+      >
+        <img
+          class="about-img"
+          src="/static/assets/img/proprietor.jpg"
+          alt="Proprietor of RCCU"
+        />
+        <div class="about-text">
+          <h3>A welcome address from the proprietor</h3>
+          <p>
+            On behalf of the management, staff, and students of
+            <strong
+              >Richsteve Academy Nur/Pri & Comprehensive College,
+              Utonkon</strong
+            >, I warmly welcome you to our official website.
+          </p>
+          <p>
+            We are committed to the academic, social, and psychological
+            development of every child, preparing them to become responsible and
+            impact-driven members of society.
+          </p>
+          <p>
+            Our motto — <em>"To Enhance Human Dignity"</em> — guides everything
+            we do at RCCU.
+          </p>
+          <span class="signature">— Proprietor, Richsteve Academy</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="news">
+    <div class="container">
+      <div class="eyebrow">Latest news</div>
+      <h2 class="section-title">We keep you in the know</h2>
+      <div class="news-grid">
+        <section class="news-card">
+          <span class="news-date">June 2025</span>
+          <h3>Career Pathways Programs Expand</h3>
+          <p>
+            Schools are developing career-focused programs that combine
+            academics with real-world skills and practical experience.
+          </p>
+        </section>
+        <section class="news-card">
+          <span class="news-date">June 2025</span>
+          <h3>Innovative Reading Programs</h3>
+          <p>
+            Targeted literacy programs are improving reading outcomes through
+            structured and engaging learning methods.
+          </p>
+        </section>
+        <section class="news-card">
+          <span class="news-date">June 2025</span>
+          <h3>Student Attendance Improves</h3>
+          <p>
+            Attendance rates are rising as schools implement better family
+            engagement and student support systems.
+          </p>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="testify">
+    <div class="container">
+      <div class="eyebrow">Parent testimonials</div>
+      <h2 class="section-title">Words from parents</h2>
+      <div class="card-grid">
+        <div class="card">
+          <p>
+            "The teachers truly care about each child's growth and confidence."
+          </p>
+          <em>— Parent of Primary Student</em>
+        </div>
+        <div class="card">
+          <p>
+            "Strong academics combined with character development set this
+            school apart."
+          </p>
+          <em>— Parent of Middle School Students</em>
+        </div>
+        <div class="card">
+          <p>
+            "This school feels like a family. Communication and support are
+            excellent."
+          </p>
+          <em>— Parent</em>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="new-letter">
+    <div class="container">
+      <div class="eyebrow">Stay connected</div>
+      <h2 class="section-title">Be the first to know</h2>
+      <p class="section-copy">
+        Subscribe to our newsletter for school news and updates.
+      </p>
+      <form class="nl-form">
+        <input type="email" placeholder="johndoe@gmail.com" required />
+        <button type="submit">Subscribe</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="cont-form" id="contact">
+    <div class="container">
+      <div class="eyebrow">Get in touch</div>
+      <h2 class="section-title">Contact us</h2>
+      <form class="contact-form">
+        <input type="text" placeholder="Full Name" required />
+        <input type="email" placeholder="Email Address" required />
+        <input type="tel" placeholder="Phone Number" required />
+        <textarea placeholder="Your Message" required></textarea>
+        <button type="submit" class="cont-btn">Send Message</button>
+      </form>
+    </div>
+  </section>
+</main>
+{{ end }}

@@ -1,0 +1,214 @@
+{{ define "dashboard-layout" }}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800;900&family=Lora:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="shortcut icon"
+      href="/static/assets/img/Rcculogo.png"
+      type="image/x-icon"
+    />
+    <link rel="stylesheet" href="/static/assets/css/global.css" />
+    <link rel="stylesheet" href="/static/assets/css/page.css" />
+    <link rel="stylesheet" href="/static/assets/css/dashboard.css" />
+    <link rel="stylesheet" href="/static/assets/css/media.css" />
+    <title>{{ .Title }}</title>
+  </head>
+
+  <body>
+    <aside class="sidebar collapsed" id="sidebar">
+      <div class="sidebar-logo">
+        <div class="sidebar-logo-name">RCCU</div>
+        <div class="sidebar-logo-sub">
+          {{ if eq .Role "admin" }}Admin Portal{{ else if eq .Role "staff"
+          }}Staff Portal{{ else if eq .Role "student"
+          }}Student Portal{{ else if eq .Role "parent" }}Parent Portal{{ end }}
+        </div>
+      </div>
+
+      {{ if eq .Role "admin" }}
+      <div class="admin-profile">
+        <div class="admin-img">
+          <img src="/static/assets/img/proprietor.jpg" alt="Admin avatar" />
+        </div>
+        <div class="sidebar-admin-name">
+          {{ if .UserName }}{{ .UserName }}{{ else }}Admin User{{ end }}
+        </div>
+        <div class="sidebar-admin-role">Administrator</div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="sidebar-nav-label">Main Menu</div>
+        <a href="/admin/dashboard" class="sidebar-nav-link active">Dashboard</a>
+        <a href="/admin/registration" class="sidebar-nav-link">Registration</a>
+        <a href="/admin/students" class="sidebar-nav-link">Students</a>
+        <a href="/admin/parents" class="sidebar-nav-link">Parents</a>
+        <a href="/admin/teachers" class="sidebar-nav-link">Teachers</a>
+        <a href="/admin/payments" class="sidebar-nav-link">Payments</a>
+        <a href="/admin/results" class="sidebar-nav-link">Results</a>
+        <a href="/admin/settings" class="sidebar-nav-link">Settings</a>
+      </nav>
+      {{ else if eq .Role "staff" }}
+      <div class="admin-profile">
+        <div class="admin-img">
+          <img
+            src="/static/assets/img/proprietor.jpg"
+            alt="Admin Staff avatar"
+          />
+        </div>
+        <div class="sidebar-admin-name">
+          {{ if .UserName }}{{ .UserName }}{{ else }}Admin Staff{{ end }}
+        </div>
+        <div class="sidebar-admin-role">Admin Staff</div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="sidebar-nav-label">Main Menu</div>
+        <a href="/admin-staff/dashboard" class="sidebar-nav-link active"
+          >Dashboard</a
+        >
+        <a href="/admin-staff/add-student" class="sidebar-nav-link"
+          >Add Student</a
+        >
+        <a href="/admin-staff/add-parent" class="sidebar-nav-link"
+          >Add Parent</a
+        >
+        <a href="/admin-staff/result-entry" class="sidebar-nav-link"
+          >Result Entry</a
+        >
+        <a href="/admin-staff/result-compilation" class="sidebar-nav-link"
+          >Compile Results</a
+        >
+        <a href="/admin-staff/results" class="sidebar-nav-link">Results</a>
+      </nav>
+      {{ else if eq .Role "student" }}
+      <div class="admin-profile">
+        <div class="admin-img">
+          <img
+            src="/static/assets/img/student_background.jpg"
+            alt="Student avatar"
+          />
+        </div>
+        <div class="sidebar-admin-name">{{ .RegNumber }}</div>
+        <div class="sidebar-admin-role">Student</div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="sidebar-nav-label">Main Menu</div>
+        <a href="/student/dashboard" class="sidebar-nav-link active"
+          >Dashboard</a
+        >
+        <a href="/student/result" class="sidebar-nav-link">My Results</a>
+        <a href="/student/payment" class="sidebar-nav-link">Make Payment</a>
+        <a href="/student/payment-history" class="sidebar-nav-link"
+          >Payment History</a
+        >
+        <a href="/student/timetable" class="sidebar-nav-link">Timetable</a>
+        <div class="sidebar-nav-label" style="margin-top: 20px">Account</div>
+        <a href="/student/settings" class="sidebar-nav-link">Settings</a>
+      </nav>
+      {{ else if eq .Role "teacher" }}
+      <div class="admin-profile">
+        <div class="admin-img">
+          <img
+            src="{{ if .Teacher.AvatarPath }}{{ .Teacher.AvatarPath }}{{ else }}/static/assets/img/proprietor.jpg{{ end }}"
+            alt="Teacher avatar"
+          />
+        </div>
+        <div class="sidebar-admin-name">{{ .Teacher.FullName }}</div>
+        <div class="sidebar-admin-role">Teacher</div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="sidebar-nav-label">Main Menu</div>
+        <a href="/teacher/dashboard" class="sidebar-nav-link active"
+          >Dashboard</a
+        >
+        <a href="/teacher/settings" class="sidebar-nav-link">Settings</a>
+      </nav>
+      {{ else if eq .Role "parent" }}
+      <div class="admin-profile">
+        <div class="admin-img">
+          <img src="/static/assets/img/proprietor.jpg" alt="Parent avatar" />
+        </div>
+        <div class="sidebar-admin-name">
+          {{ if .ParentName }}{{ .ParentName }}{{ else }}Parent{{ end }}
+        </div>
+        <div class="sidebar-admin-role">Parent</div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="sidebar-nav-label">Main Menu</div>
+        <a href="/parent/dashboard" class="sidebar-nav-link active"
+          >Dashboard</a
+        >
+        <a href="/parent/children" class="sidebar-nav-link">My Children</a>
+        <a href="/parent/result" class="sidebar-nav-link">Child Results</a>
+        <a href="/parent/news" class="sidebar-nav-link">School News</a>
+      </nav>
+      {{ end }}
+
+      <div class="sidebar-logout">
+        <a href="#" id="logoutBtn">Logout</a>
+      </div>
+    </aside>
+
+    {{ block "content" . }}{{ end }}
+
+    <script src="/static/js/dashboard.js"></script>
+    <script>
+      document
+        .getElementById("logoutBtn")
+        ?.addEventListener("click", async function (event) {
+          event.preventDefault();
+          const logoutToken =
+            localStorage.getItem("token") || sessionStorage.getItem("token");
+          if (!logoutToken) {
+            localStorage.removeItem("role");
+            window.location.href = "/login";
+            return;
+          }
+
+          try {
+            const response = await fetch("/logout", {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + logoutToken,
+                "Content-Type": "application/json",
+              },
+            });
+
+            if (response.ok) {
+              localStorage.removeItem("token");
+              localStorage.removeItem("role");
+              sessionStorage.removeItem("token");
+              sessionStorage.removeItem("role");
+              window.location.href = "/login";
+              return;
+            }
+
+            localStorage.removeItem("token");
+            localStorage.removeItem("role");
+            sessionStorage.removeItem("token");
+            sessionStorage.removeItem("role");
+            window.location.href = "/login";
+          } catch (error) {
+            localStorage.removeItem("token");
+            localStorage.removeItem("role");
+            sessionStorage.removeItem("token");
+            sessionStorage.removeItem("role");
+            window.location.href = "/login";
+          }
+        });
+
+      const layoutToken =
+        localStorage.getItem("token") || sessionStorage.getItem("token");
+      if (!layoutToken) {
+        window.location.href = "/login";
+      }
+    </script>
+  </body>
+</html>
+{{ end }}

@@ -1,0 +1,47 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    const requiredRole = "student";
+
+    if (!token || role !== requiredRole) {
+      window.location.href = "/login";
+      return;
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Settings</div>
+    <div class="topbar-date">Account</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Account settings</div>
+        <h2>Keep your profile current.</h2>
+        <p>Update your contact details and protect your account.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">Profile active</span>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title">Account Settings</div>
+      </div>
+      <form class="student-form">
+        <input type="text" placeholder="Full Name" value="{{ .StudentName }}" />
+        <input type="email" placeholder="Email Address" />
+        <input type="tel" placeholder="Phone Number" />
+        <input type="password" placeholder="New Password" />
+        <div class="form-actions">
+          <button type="submit" class="login-btn">Save Changes</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</main>
+{{ end }}

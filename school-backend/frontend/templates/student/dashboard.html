@@ -1,0 +1,198 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    const requiredRole = "student";
+
+    if (!token || role !== requiredRole) {
+      window.location.href = "/login";
+      return;
+    }
+  })();
+</script>
+<script>
+  const token = localStorage.getItem("token");
+  const role = localStorage.getItem("role");
+
+  if (!token) {
+    window.location.href = "/login";
+  }
+
+  // Send token with every API fetch request
+  const headers = {
+    Authorization: "Bearer " + token,
+    "Content-Type": "application/json",
+  };
+
+  async function loadPaymentStatus() {
+    try {
+      const response = await fetch("/payment/all", { headers });
+      if (!response.ok) return;
+      const payments = await response.json();
+      const pending = payments.some((payment) => !payment.payment_succeed);
+      document.getElementById("payment-status").textContent = pending
+        ? "Pending"
+        : "Paid";
+    } catch (error) {
+      console.error("Error loading payments:", error);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", loadPaymentStatus);
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Dashboard Overview</div>
+    <div class="topbar-date">{{ .StudentName }} | Monday, June 2025</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Student portal</div>
+        <h2>Your academic summary is ready.</h2>
+        <p>
+          Track your results, payments, and timetable updates in one calm view.
+        </p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip">{{ .Term }}</span>
+        <span class="page-chip accent">Next payment due July 15</span>
+      </div>
+    </section>
+
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Current Class</div>
+        <div class="stat-number">{{ .Class }}</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Current Term</div>
+        <div class="stat-number">{{ .Term }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Next Payment Due</div>
+        <div class="stat-number">₦15,000</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Payment Status</div>
+        <div
+          class="stat-number"
+          id="payment-status"
+          style="color: var(--success-color)"
+        >
+          Loading...
+        </div>
+      </div>
+    </div>
+
+    <div class="summary-grid">
+      <div class="summary-card">
+        <h4>Attendance</h4>
+        <strong>94%</strong>
+        <div class="student-insight-sub">
+          Consistent participation this term
+        </div>
+      </div>
+      <div class="summary-card accent">
+        <h4>Average Grade</h4>
+        <strong>B+</strong>
+        <div class="student-insight-sub">
+          Strong improvement in core subjects
+        </div>
+      </div>
+      <div class="summary-card">
+        <h4>Assignments</h4>
+        <strong>3 pending</strong>
+        <div class="student-insight-sub">
+          Due before the next academic review
+        </div>
+      </div>
+    </div>
+
+    <div class="dashboard-grid">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Latest Results</div>
+          <a href="/student/result" class="card-link">View All →</a>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>Score</th>
+              <th>Grade</th>
+              <th>Term</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Mathematics</td>
+              <td>85</td>
+              <td><span class="badge badge-paid">A</span></td>
+              <td>2nd</td>
+            </tr>
+            <tr>
+              <td>English</td>
+              <td>78</td>
+              <td><span class="badge badge-pending">B</span></td>
+              <td>2nd</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card action-card">
+        <div class="card-title">Quick Actions</div>
+        <button class="action-btn" onclick="location.href = '/student/result'">
+          <span class="action-icon amber"></span>
+          <span><span class="action-text-label">View Full Results</span></span>
+        </button>
+        <button class="action-btn" onclick="location.href = '/student/payment'">
+          <div class="action-icon green"></div>
+          <span><span class="action-text-label">Make Payment</span></span>
+        </button>
+        <button
+          class="action-btn"
+          onclick="location.href = '/student/timetable'"
+        >
+          <div class="action-icon navy"></div>
+          <span><span class="action-text-label">View Timetables</span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">School Notice Board</div>
+      </div>
+      <div class="student-insight-card">
+        <div class="student-insight-icon">✦</div>
+        <div>
+          <div class="student-insight-title">This week</div>
+          <div class="student-insight-value">Academic Excellence Week</div>
+          <div class="student-insight-sub">
+            Special guest sessions and project showcases begin Friday.
+          </div>
+        </div>
+      </div>
+      <div class="notice-list">
+        <div class="notice-item">
+          <h4>Mid-Term Break Announcement</h4>
+          <p>
+            Students are to proceed on mid-term break from Thursday 20th to
+            Monday 24th.
+          </p>
+          <span class="notice-date">Posted: June 15, 2025</span>
+        </div>
+        <div class="notice-item">
+          <h4>Inter-House Sports</h4>
+          <p>The competition will hold on July 15th. Parents are invited.</p>
+          <span class="notice-date">Posted: June 5, 2025</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{{ end }}

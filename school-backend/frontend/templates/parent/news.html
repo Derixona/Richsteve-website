@@ -1,0 +1,59 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    const requiredRole = "parent";
+
+    if (!token || role !== requiredRole) {
+      window.location.href = "/login";
+      return;
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">School News</div>
+    <div class="topbar-date">Parent Portal</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Parent portal</div>
+        <h2>School news, in one place.</h2>
+        <p>
+          Stay close to the events and announcements shaping your child's term.
+        </p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">2 new updates</span>
+      </div>
+    </section>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Latest Updates</div>
+      </div>
+      <div class="notice-list">
+        <div class="notice-item">
+          <h4>Mid-Term Break Announcement</h4>
+          <p>
+            Students are to proceed on mid-term break from Thursday 20th to
+            Monday 24th.
+          </p>
+          <span class="notice-date">Posted: June 15, 2025</span>
+        </div>
+        <div class="notice-item">
+          <h4>PTA Meeting Scheduled</h4>
+          <p>
+            Parents are invited to the General PTA meeting holding on Saturday,
+            June 25th at 10:00 AM.
+          </p>
+          <span class="notice-date">Posted: June 10, 2025</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{{ end }}

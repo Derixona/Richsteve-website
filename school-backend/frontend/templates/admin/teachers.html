@@ -1,0 +1,158 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    const requiredRole = "admin";
+
+    if (!token || role !== requiredRole) {
+      window.location.href = "/login";
+      return;
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Teachers</div>
+    <div class="topbar-date">Attendance and records</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Staff management</div>
+        <h2>Teacher directory</h2>
+        <p>Review staff records and update today's attendance.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">{{ len .Teachers }} staff records</span>
+      </div>
+    </section>
+
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Total Teachers</div>
+        <div class="stat-number">{{ len .Teachers }}</div>
+        <div class="stat-sub">Registered staff</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Present</div>
+        <div class="stat-number" id="presentCount">0</div>
+        <div class="stat-sub">Confirmed today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Directory</div>
+        <div class="stat-number">{{ len .Teachers }}</div>
+        <div class="stat-sub">Staff records</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Attendance</div>
+        <div class="stat-number">Live</div>
+        <div class="stat-sub">Update each staff member</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Today's Teacher Attendance</div>
+        <input
+          class="table-search"
+          id="teacherSearch"
+          type="search"
+          placeholder="Search teacher or subject"
+        />
+      </div>
+
+      {{ range .Teachers }}
+      <div
+        class="attendance-row"
+        data-teacher-row
+        data-search="{{ .FullName }} {{ .Subject }} {{ .Email }}"
+      >
+        <div class="attendance-avatar"></div>
+        <div>
+          <div class="attendance-name">{{ .FullName }}</div>
+          <div class="attendance-subject">{{ .Email }}</div>
+        </div>
+        <div class="attendance-subject">{{ .Subject }}</div>
+        <div class="attendance-subject">{{ .EmployeeRole }}</div>
+        <label class="toggle">
+          <input
+            type="checkbox"
+            data-teacher-id="{{ .ID }}"
+            {{
+            if
+            .IsPresent
+            }}checked{{
+            end
+            }}
+          />
+          <span class="toggle-slider"></span>
+        </label>
+        <button
+          class="small-btn secondary"
+          type="button"
+          onclick="deleteTeacher({{ .ID }})"
+        >
+          Delete
+        </button>
+      </div>
+      {{ else }}
+      <p class="empty-state">No teacher records found.</p>
+      {{ end }}
+    </div>
+  </div>
+</main>
+<script>
+  const teacherToken =
+    localStorage.getItem("token") || sessionStorage.getItem("token");
+  const teacherSearch = document.getElementById("teacherSearch");
+  const presentCount = document.getElementById("presentCount");
+  const teacherHeaders = {
+    Authorization: "Bearer " + teacherToken,
+    "Content-Type": "application/json",
+  };
+
+  async function deleteTeacher(teacherID) {
+    if (!confirm("Delete this teacher?")) return;
+    const response = await fetch("/teacher/" + teacherID, {
+      method: "DELETE",
+      headers: teacherHeaders,
+    });
+    if (response.ok) window.location.reload();
+    else alert("Failed to delete teacher");
+  }
+
+  function updatePresentCount() {
+    presentCount.textContent = document.querySelectorAll(
+      "[data-teacher-row] input:checked",
+    ).length;
+  }
+
+  document
+    .querySelectorAll("[data-teacher-row] input")
+    .forEach(function (toggle) {
+      toggle.addEventListener("change", async function () {
+        const response = await fetch(
+          "/teacher/" + this.dataset.teacherId + "/attendance",
+          {
+            method: "PUT",
+            headers: teacherHeaders,
+            body: JSON.stringify({ is_present: this.checked }),
+          },
+        );
+        if (!response.ok) this.checked = !this.checked;
+        updatePresentCount();
+      });
+    });
+
+  teacherSearch.addEventListener("input", function () {
+    const searchTerm = this.value.toLowerCase().trim();
+    document.querySelectorAll("[data-teacher-row]").forEach(function (row) {
+      row.hidden = !row.dataset.search.toLowerCase().includes(searchTerm);
+    });
+  });
+  updatePresentCount();
+</script>
+{{ end }}

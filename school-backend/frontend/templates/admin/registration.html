@@ -1,0 +1,430 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Registration</div>
+    <div class="topbar-date">Admission Office</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Admissions</div>
+        <h2>New student admission</h2>
+        <p>
+          Create a student account and issue login details for the new school
+          record.
+        </p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">2025 / 2026 intake</span>
+      </div>
+    </section>
+
+    <section class="registration-shell">
+      <div class="registration-form-card card">
+        <div class="card-header registration-header">
+          <div>
+            <div class="card-title">Registration information</div>
+            <p class="form-helper">Fields marked with * are required.</p>
+          </div>
+          <span class="form-step">Step 1 of 1</span>
+        </div>
+        <form class="student-form" id="registrationForm">
+          <div class="form-section">
+            <div class="field-wrap">
+              <label for="reg-category">Registration Category *</label>
+              <select id="reg-category" name="category" required>
+                <option value="">-- Select Category --</option>
+                <option value="student">Student</option>
+                <option value="teacher">Teacher</option>
+                <option value="parent">Parent</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-title">Personal details</div>
+            <div class="field-row">
+              <div class="field-wrap">
+                <label for="fullName">Full name *</label>
+                <input
+                  id="fullName"
+                  name="full_name"
+                  type="text"
+                  placeholder="e.g. Adaeze Okafor"
+                  autocomplete="name"
+                  required
+                />
+              </div>
+              <div class="field-wrap">
+                <label for="email">Email address *</label>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  placeholder="person@example.com"
+                  autocomplete="email"
+                  required
+                />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-wrap">
+                <label for="phoneNumber">Phone number *</label>
+                <input
+                  id="phoneNumber"
+                  name="phone_number"
+                  type="tel"
+                  placeholder="080 0000 0000"
+                  autocomplete="tel"
+                  required
+                />
+              </div>
+              <div class="field-wrap">
+                <label for="username">Username *</label>
+                <input
+                  id="username"
+                  name="user_name"
+                  type="text"
+                  placeholder="Choose a username"
+                  autocomplete="username"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section" id="student-fields" style="display: none">
+            <div class="form-section-title">Student details</div>
+            <div class="field-row">
+              <div class="field-wrap">
+                <label for="student-class">Class</label>
+                <select id="student-class" name="student_class">
+                  <option value="">-- Select Class --</option>
+                  <option>Primary 1</option>
+                  <option>Primary 2</option>
+                  <option>Primary 3</option>
+                  <option>Primary 4</option>
+                  <option>Primary 5</option>
+                  <option>Primary 6</option>
+                  <option>JSS 1</option>
+                  <option>JSS 2</option>
+                  <option>JSS 3</option>
+                  <option>SS 1</option>
+                  <option>SS 2</option>
+                  <option>SS 3</option>
+                </select>
+              </div>
+              <div class="field-wrap">
+                <label for="session">Session</label>
+                <select id="session" name="session">
+                  <option value="">-- Select Session --</option>
+                  <option>2025 / 2026</option>
+                  <option>2026 / 2027</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section" id="teacher-fields" style="display: none">
+            <div class="form-section-title">Teacher details</div>
+            <div class="field-row">
+              <div class="field-wrap">
+                <label for="subject">Subject taught *</label>
+                <input
+                  id="subject"
+                  name="subject"
+                  type="text"
+                  placeholder="e.g. Mathematics"
+                />
+              </div>
+              <div class="field-wrap">
+                <label for="employee-role">Employee role</label>
+                <select id="employee-role" name="employee_role">
+                  <option value="">-- Select Role --</option>
+                  <option>Class Teacher</option>
+                  <option>Subject Teacher</option>
+                  <option id="admin-staff">Admin Staff</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section" id="parent-fields" style="display: none">
+            <div class="form-section-title">Parent details</div>
+            <div class="field-row single-field-row">
+              <div class="field-wrap">
+                <label for="child-reg-number"
+                  >Child registration number *</label
+                >
+                <input
+                  id="child-reg-number"
+                  name="child_reg_number"
+                  type="text"
+                  placeholder="e.g. STU-2025-001"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section" id="password-field">
+            <div class="form-section-title">Account access</div>
+            <div class="field-row single-field-row">
+              <div class="field-wrap">
+                <label for="password">Temporary password *</label>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  placeholder="Create a temporary password"
+                  autocomplete="new-password"
+                  minlength="6"
+                  required
+                />
+                <span class="field-note"
+                  >The user should change this after the first login.</span
+                >
+              </div>
+            </div>
+          </div>
+
+          <div
+            id="registrationStatus"
+            class="form-status"
+            role="status"
+            aria-live="polite"
+          ></div>
+          <div class="form-actions">
+            <button type="reset" class="small-btn secondary">Clear form</button>
+            <button type="submit" class="login-btn" id="submitRegistration">
+              Register
+            </button>
+          </div>
+        </form>
+      </div>
+      <aside class="registration-sidecard">
+        <div class="sidecard-kicker">Before you submit</div>
+        <h3>Check the record carefully</h3>
+        <p>
+          Registration saves the selected account type and sends the relevant
+          login details by email.
+        </p>
+        <ul class="check-list">
+          <li>Use the registrant's full legal name.</li>
+          <li>Confirm the email address is active.</li>
+          <li>Confirm the selected registration category.</li>
+        </ul>
+        <div class="sidecard-contact">
+          <span class="sidecard-contact-label">Need help?</span>
+          <strong>Contact the school office</strong>
+        </div>
+      </aside>
+    </section>
+  </div>
+</main>
+<script>
+  const token = localStorage.getItem("token");
+  const role = localStorage.getItem("role");
+  const headers = {
+    Authorization: "Bearer " + token,
+    "Content-Type": "application/json",
+  };
+
+  if (!token || role !== "admin") {
+    window.location.href = "/login";
+  }
+
+  function updateFormFields() {
+    const category = document.getElementById("reg-category")?.value || "";
+    const studentFields = document.getElementById("student-fields");
+    const teacherFields = document.getElementById("teacher-fields");
+    const parentFields = document.getElementById("parent-fields");
+    const passwordField = document.getElementById("password-field");
+    const passwordInput = document.getElementById("password");
+    const subjectInput = document.getElementById("subject");
+    const childInput = document.getElementById("child-reg-number");
+    if (
+      !studentFields ||
+      !teacherFields ||
+      !parentFields ||
+      !passwordField ||
+      !passwordInput ||
+      !subjectInput ||
+      !childInput
+    ) {
+      console.error("Registration sections or fields not found");
+      return;
+    }
+    studentFields.style.display = category === "student" ? "block" : "none";
+    teacherFields.style.display = category === "teacher" ? "block" : "none";
+    parentFields.style.display = category === "parent" ? "block" : "none";
+    passwordField.style.display = category === "teacher" ? "none" : "block";
+    passwordInput.required = category !== "teacher";
+    subjectInput.required = category === "teacher";
+    childInput.required = category === "parent";
+  }
+
+  async function logout() {
+    try {
+      await fetch("/logout", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      });
+    } finally {
+      localStorage.removeItem("token");
+      localStorage.removeItem("role");
+      window.location.href = "/login";
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    const registrationForm = document.getElementById("registrationForm");
+    const registrationStatus = document.getElementById("registrationStatus");
+    const submitRegistration = document.getElementById("submitRegistration");
+    const logoutLink = document.querySelector(".sidebar-logout a");
+
+    if (logoutLink) {
+      logoutLink.addEventListener("click", function (event) {
+        event.preventDefault();
+        logout();
+      });
+    }
+
+    document
+      .getElementById("reg-category")
+      .addEventListener("change", updateFormFields);
+
+    registrationForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (!token) {
+        alert("Session expired. Please login again.");
+        window.location.href = "/login";
+        return;
+      }
+      const category = document.getElementById("reg-category")?.value?.trim();
+      if (!category) {
+        registrationStatus.className = "form-status error";
+        registrationStatus.textContent =
+          "Please select a registration category.";
+        return;
+      }
+
+      const fullName = document.getElementById("fullName")?.value?.trim();
+      const email = document.getElementById("email")?.value?.trim();
+      const phone = document.getElementById("phoneNumber")?.value?.trim();
+      const username = document.getElementById("username")?.value?.trim();
+      const password = document.getElementById("password")?.value?.trim();
+      const studentClass = document
+        .getElementById("student-class")
+        ?.value?.trim();
+      const session = document.getElementById("session")?.value?.trim();
+      const subject = document.getElementById("subject")?.value?.trim();
+      const employeeRole = document
+        .getElementById("employee-role")
+        ?.value?.trim();
+      const childRegNumber = document
+        .getElementById("child-reg-number")
+        ?.value?.trim();
+
+      console.log("Form values:", {
+        category,
+        fullName,
+        email,
+        password,
+        childRegNumber,
+      });
+      if (
+        !fullName ||
+        !phone ||
+        !email ||
+        (category !== "teacher" && !password)
+      ) {
+        registrationStatus.className = "form-status error";
+        registrationStatus.textContent = "Please fill in all required fields.";
+        return;
+      }
+
+      let endpoint;
+      let payload;
+      if (category === "student") {
+        endpoint = "/student/register";
+        payload = {
+          full_name: fullName,
+          phone_number: phone,
+          email,
+          user_name: username || email,
+          password: password,
+          class: studentClass,
+          session: session,
+        };
+      } else if (category === "teacher") {
+        endpoint = "/teacher/register";
+        payload = {
+          full_name: fullName,
+          phone_number: phone,
+          email,
+          subject,
+          employee_role: employeeRole,
+          user_name: username || email,
+        };
+        if (!subject) {
+          registrationStatus.className = "form-status error";
+          registrationStatus.textContent = "Please enter the subject taught.";
+          return;
+        }
+      } else {
+        endpoint = "/parent/register";
+        payload = {
+          full_name: fullName,
+          phone_number: phone,
+          email,
+          user_name: username || email,
+          password: password,
+          child_reg_number: childRegNumber,
+        };
+        if (!childRegNumber) {
+          registrationStatus.className = "form-status error";
+          registrationStatus.textContent =
+            "Please enter the child registration number.";
+          return;
+        }
+      }
+
+      registrationStatus.className = "form-status";
+      registrationStatus.textContent = "Registering...";
+      submitRegistration.disabled = true;
+
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.error || result.message || "Registration failed.",
+          );
+        }
+
+        registrationStatus.className = "form-status success";
+        registrationStatus.textContent =
+          category === "student"
+            ? "Student registered. Registration number: " + result.reg_number
+            : category === "teacher"
+              ? "Teacher registered. One-time password sent by email."
+              : "Parent registered successfully.";
+        registrationForm.reset();
+        updateFormFields();
+      } catch (error) {
+        registrationStatus.className = "form-status error";
+        registrationStatus.textContent = error.message;
+      } finally {
+        submitRegistration.disabled = false;
+        submitRegistration.textContent = "Register";
+      }
+    });
+  });
+</script>
+{{ end }}
