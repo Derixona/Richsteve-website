@@ -1,0 +1,76 @@
+package models
+
+import "time"
+
+// AcademicSession represents a school year (e.g., 2026/2027)
+type AcademicSession struct {
+	ID        int       `json:"id" db:"id"`
+	Name      string    `json:"name" db:"name"`
+	Status    string    `json:"status" db:"status"` // active, inactive
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+// Term represents a school term (First Term, Second Term, Third Term)
+type Term struct {
+	ID        int       `json:"id" db:"id"`
+	Name      string    `json:"name" db:"name"`
+	SessionID int       `json:"session_id" db:"session_id"`
+	Status    string    `json:"status" db:"status"` // draft, active, closed
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+// Class represents an official school class
+type Class struct {
+	ID        int       `json:"id" db:"id"`
+	Name      string    `json:"name" db:"name"` // Primary 1-6, JSS 1-3, SS 1-3
+	Arm       *string   `json:"arm" db:"arm"`   // Optional: A, B, C for streams
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+// Subject represents a school subject
+type Subject struct {
+	ID        int       `json:"id" db:"id"`
+	Name      string    `json:"name" db:"name"`
+	Code      *string   `json:"code" db:"code"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+// ClassSubject represents the relationship between classes and subjects
+type ClassSubject struct {
+	ID        int       `json:"id" db:"id"`
+	ClassID   int       `json:"class_id" db:"class_id"`
+	SubjectID int       `json:"subject_id" db:"subject_id"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+// ResultPublication tracks when results are published for a class
+type ResultPublication struct {
+	ID          int        `json:"id" db:"id"`
+	ClassID     int        `json:"class_id" db:"class_id"`
+	SessionID   int        `json:"session_id" db:"session_id"`
+	TermID      int        `json:"term_id" db:"term_id"`
+	Status      string     `json:"status" db:"status"` // draft, compiled, published
+	PublishedAt *time.Time `json:"published_at" db:"published_at"`
+	PublishedBy *string    `json:"published_by" db:"published_by"`
+	CreatedAt   time.Time  `json:"created_at" db:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at" db:"updated_at"`
+}
+
+// ResultAuditLog tracks all changes to results
+type ResultAuditLog struct {
+	ID        int         `json:"id" db:"id"`
+	ResultID  int         `json:"result_id" db:"result_id"`
+	Action    string      `json:"action" db:"action"` // created, updated, published
+	ChangedBy *string     `json:"changed_by" db:"changed_by"`
+	OldValues interface{} `json:"old_values" db:"old_values"` // JSON
+	NewValues interface{} `json:"new_values" db:"new_values"` // JSON
+	ChangedAt time.Time   `json:"changed_at" db:"changed_at"`
+}
+
+// ParentChild represents the relationship between parents and students
+type ParentChild struct {
+	ID        int       `json:"id" db:"id"`
+	ParentID  int       `json:"parent_id" db:"parent_id"`
+	StudentID int       `json:"student_id" db:"student_id"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}

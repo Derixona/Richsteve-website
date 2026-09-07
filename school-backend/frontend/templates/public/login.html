@@ -1,0 +1,267 @@
+{{ define "login" }}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="shortcut icon"
+      href="/static/assets/img/Rcculogo.png"
+      type="image/x-icon"
+    />
+    <link rel="stylesheet" href="/static/assets/css/global.css" />
+    <link rel="stylesheet" href="/static/assets/css/page.css" />
+    <link rel="stylesheet" href="/static/assets/css/media.css" />
+  </head>
+
+  <body>
+    <div class="login-page">
+      <div class="login-logo">
+        <a href="/">
+          <img src="/static/assets/img/Rcculogo.png" alt="School logo"
+        /></a>
+        <span class="login-school-name">RCCU</span>
+        <p class="login-school-full">Ado L.G.A Benue State.</p>
+      </div>
+
+      <form id="loginForm">
+        <div class="login-container">
+          <div class="login-tabs" aria-label="Access mode">
+            <button class="active" type="button">Login</button>
+          </div>
+
+          <div
+            class="login-role-group"
+            style="
+              display: grid;
+              grid-template-columns: repeat(5, minmax(0, 1fr));
+              gap: 8px;
+              margin-bottom: 20px;
+            "
+          >
+            <!--<span class="login-role-label">Access Role</span>-->
+            <button
+              class="login-role active"
+              type="button"
+              data-role="student"
+              aria-pressed="true"
+            >
+              Student
+            </button>
+            <button
+              class="login-role"
+              type="button"
+              data-role="teacher"
+              aria-pressed="false"
+            >
+              Teacher
+            </button>
+            <button
+              class="login-role"
+              type="button"
+              data-role="parent"
+              aria-pressed="false"
+            >
+              Parent
+            </button>
+            <button
+              class="login-role"
+              type="button"
+              data-role="admin"
+              aria-pressed="false"
+            >
+              Admin
+            </button>
+            <button
+              class="login-role"
+              type="button"
+              data-role="admin_staff"
+              aria-pressed="false"
+            >
+              Admin Staff
+            </button>
+          </div>
+
+          <div class="field-wrap">
+            <label for="reg-number" id="identityLabel">Student ID</label>
+            <input
+              type="text"
+              id="reg-number"
+              name="reg-number"
+              placeholder="RCCU/2026/001"
+              required
+            />
+            <span class="field-icon">🔒</span>
+          </div>
+
+          <div class="field-wrap">
+            <label for="password">Password</label>
+            <input
+              type="password"
+              name="password"
+              id="password"
+              placeholder="Enter your Password"
+              required
+            />
+            <button class="field-icon" type="button" aria-label="Show password">
+              👁
+            </button>
+          </div>
+
+          <div class="options-row">
+            <label class="check-wrap">
+              <input type="checkbox" />
+              <span>Remember me</span>
+            </label>
+            <a href="#" class="forgot-password">Forgot password?</a>
+          </div>
+
+          <p
+            id="loginError"
+            class="login-error"
+            style="
+              display: none;
+              color: #ba1a1a;
+              margin: 0 0 14px;
+              font-weight: 600;
+            "
+          ></p>
+          <button type="submit" class="login-btn" id="loginButton">
+            Secure Login
+          </button>
+
+          <div class="login-meta">
+            <a href="#">Terms</a>
+            <a href="#">Privacy</a>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <script>
+      const form = document.getElementById("loginForm");
+      const errorBox = document.getElementById("loginError");
+      const passwordInput = document.getElementById("password");
+      const identityLabel = document.getElementById("identityLabel");
+      const loginButton = document.getElementById("loginButton");
+      const showToggle = document.querySelector(".field-icon");
+      const roleLabels = {
+        student: "Student",
+        teacher: "Teacher",
+        parent: "Parent",
+        admin: "Admin",
+        admin_staff: "Admin Staff",
+      };
+      let selectedRole = "student";
+
+      document.querySelectorAll(".login-role").forEach(function (roleButton) {
+        roleButton.addEventListener("click", function () {
+          selectedRole = roleButton.dataset.role;
+          document.querySelectorAll(".login-role").forEach(function (button) {
+            const isActive = button === roleButton;
+            button.classList.toggle("active", isActive);
+            button.setAttribute("aria-pressed", String(isActive));
+          });
+          identityLabel.textContent = roleLabels[selectedRole] + " ID";
+          document.getElementById("reg-number").placeholder =
+            "Enter your " + roleLabels[selectedRole] + " ID";
+        });
+      });
+
+      showToggle.addEventListener("click", function () {
+        const isPassword = passwordInput.type === "password";
+        passwordInput.type = isPassword ? "text" : "password";
+        showToggle.setAttribute(
+          "aria-label",
+          isPassword ? "Hide password" : "Show password",
+        );
+      });
+
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        errorBox.style.display = "none";
+
+        const identity = document.getElementById("reg-number").value.trim();
+        const password = passwordInput.value;
+
+        if (!identity || !password) {
+          errorBox.textContent =
+            "Please enter your " +
+            roleLabels[selectedRole] +
+            " ID and password.";
+          errorBox.style.display = "block";
+          return;
+        }
+
+        loginButton.disabled = true;
+        loginButton.textContent = "Signing In...";
+
+        try {
+          const response = await fetch("/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: identity,
+              password: password,
+              role: selectedRole,
+            }),
+          });
+          const responseText = await response.text();
+          let data = {};
+
+          try {
+            data = responseText ? JSON.parse(responseText) : {};
+          } catch (parseError) {
+            data = {};
+          }
+
+          if (!response.ok) {
+            throw new Error(
+              data.error ||
+                responseText ||
+                "Login failed. Please check your credentials.",
+            );
+          }
+
+          const token = data.token;
+          const actualRole = String(data.role || "")
+            .trim()
+            .toLowerCase();
+          const redirectPaths = {
+            student: "/student/dashboard",
+            teacher: "/teacher/dashboard",
+            parent: "/parent/dashboard",
+            admin: "/admin/dashboard",
+            staff: "/admin-staff/dashboard",
+          };
+
+          if (!token || !redirectPaths[actualRole]) {
+            throw new Error(
+              "The server returned an incomplete login response.",
+            );
+          }
+
+          // Always save to localStorage regardless of checkbox
+          localStorage.setItem("token", token);
+          localStorage.setItem("role", actualRole);
+          window.location.href = redirectPaths[actualRole];
+        } catch (error) {
+          errorBox.textContent =
+            error.message ||
+            "Unable to connect to the server. Please try again.";
+          errorBox.style.display = "block";
+          loginButton.disabled = false;
+          loginButton.textContent = "Secure Login";
+        }
+      });
+    </script>
+  </body>
+</html>
+{{ end }}

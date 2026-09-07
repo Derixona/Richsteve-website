@@ -1,0 +1,121 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    if (!token || role !== "admin") {
+      window.location.href = "/login";
+    }
+  })();
+
+  const paymentToken = localStorage.getItem("token");
+  const paymentHeaders = {
+    Authorization: "Bearer " + paymentToken,
+    "Content-Type": "application/json",
+  };
+
+  async function updatePayment(paymentID, approved) {
+    const action = approved ? "Approve" : "Reject";
+    if (!confirm(action + " this payment?")) return;
+    try {
+      const response = await fetch("/payment/" + paymentID + "/update", {
+        method: "PUT",
+        headers: paymentHeaders,
+        body: JSON.stringify({ payment_succeed: approved }),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(
+          result.error || result.message || "Payment update failed.",
+        );
+      alert(
+        approved ? "Payment approved and receipts sent." : "Payment rejected.",
+      );
+      window.location.reload();
+    } catch (error) {
+      alert("Error: " + error.message);
+    }
+  }
+</script>
+
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Payments</div>
+    <div class="topbar-count">{{ .PendingCount }} pending</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Payment management</div>
+        <h2>Review and approve student payments.</h2>
+        <p>
+          Pending payments require admin approval. Receipts are sent on
+          approval.
+        </p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">{{ .PendingCount }} pending</span>
+      </div>
+    </section>
+
+    <div class="card">
+      <div class="card-header"><div class="card-title">All Payments</div></div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Student Name</th>
+            <th>Reg Number</th>
+            <th>Class</th>
+            <th>Amount</th>
+            <th>Method</th>
+            <th>Date</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .Payments }}
+          <tr>
+            <td>{{ .StudentName }}</td>
+            <td>{{ .StudentRegNumber }}</td>
+            <td>{{ .StudentClass }}</td>
+            <td>NGN {{ printf "%.2f" .AmountPaid }}</td>
+            <td>{{ .PaymentMethod }}</td>
+            <td>{{ .DatePaid }}</td>
+            <td>
+              {{ if .PaymentSucceed }}<span class="badge badge-paid"
+                >Approved</span
+              >{{ else }}<span class="badge badge-pending">Pending</span>{{ end
+              }}
+            </td>
+            <td class="action-cell">
+              {{ if not .PaymentSucceed }}
+              <button
+                class="btn-submit"
+                type="button"
+                onclick="updatePayment({{ .ID }}, true)"
+              >
+                Approve
+              </button>
+              <button
+                class="small-btn secondary"
+                type="button"
+                onclick="updatePayment({{ .ID }}, false)"
+              >
+                Reject
+              </button>
+              {{ else }}<span class="badge badge-paid">Done</span>{{ end }}
+            </td>
+          </tr>
+          {{ else }}
+          <tr>
+            <td colspan="8" style="text-align: center">No payments found</td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{{ end }}

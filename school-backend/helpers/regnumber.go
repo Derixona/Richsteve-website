@@ -7,8 +7,9 @@ import (
 )
 
 var (
-	mu      sync.Mutex
-	counter int
+	mu         sync.Mutex
+	counter    int
+	empCounter int
 )
 
 func GenerateRegNumber() string {
@@ -16,6 +17,15 @@ func GenerateRegNumber() string {
 	defer mu.Unlock()
 	counter++
 	currentDate := time.Now().Year()
-	regNumber := fmt.Sprintf("STU-%d-%05d", currentDate, counter)
+	regNumber := fmt.Sprintf("RCCU/%d/%05d", currentDate, counter)
 	return regNumber
+}
+
+func GenerateEmployeeNumber() string {
+	mu.Lock()
+	defer mu.Unlock()
+	empCounter++
+	currentDate := time.Now().Year()
+	empNumber := fmt.Sprintf("EMP-%d-%05d", currentDate, empCounter)
+	return empNumber
 }

@@ -1,0 +1,296 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
+    <div class="topbar-title">Result Entry</div>
+    <div class="topbar-date">Subject scoring</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Academic records</div>
+        <h2>Enter subject results</h2>
+        <p>Select the academic session, term, class, and subject before entering marks.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">Authorized staff</span>
+      </div>
+    </section>
+
+    <section class="card" style="max-width: 980px; margin: 0 auto;">
+      <div class="field-row">
+        <div class="field-wrap">
+          <label for="resultSession">Academic Session</label>
+          <select id="resultSession">
+            <option value="">Select Session</option>
+          </select>
+        </div>
+        <div class="field-wrap">
+          <label for="resultTerm">Term</label>
+          <select id="resultTerm">
+            <option value="">Select Term</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field-wrap">
+          <label for="resultClass">Class</label>
+          <select id="resultClass">
+            <option value="">Select Class</option>
+            <option>Primary 1</option>
+            <option>Primary 2</option>
+            <option>Primary 3</option>
+            <option>Primary 4</option>
+            <option>Primary 5</option>
+            <option>Primary 6</option>
+            <option>JSS 1</option>
+            <option>JSS 2</option>
+            <option>JSS 3</option>
+            <option>SS 1</option>
+            <option>SS 2</option>
+            <option>SS 3</option>
+          </select>
+        </div>
+        <div class="field-wrap">
+          <label for="resultSubject">Subject</label>
+          <select id="resultSubject" disabled>
+            <option value="">Select Subject</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="resultStatus" class="form-status" role="status" aria-live="polite"></div>
+
+      <div id="studentResultTableWrapper" style="display:none; margin-top:20px; overflow-x:auto;">
+        <table class="data-table" style="min-width: 720px;">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Admission No.</th>
+              <th>CA</th>
+              <th>Exam</th>
+              <th>Total</th>
+              <th>Grade</th>
+              <th>Remark</th>
+            </tr>
+          </thead>
+          <tbody id="studentResultTableBody"></tbody>
+        </table>
+        <div class="form-actions" style="margin-top:18px;">
+          <button type="button" id="saveResultBtn" class="login-btn">Save Subject Results</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+  (function () {
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    const role = localStorage.getItem('role') || sessionStorage.getItem('role');
+    if (!token || (role !== 'admin' && role !== 'staff')) {
+      window.location.href = '/login';
+      return;
+    }
+
+    const sessionSelect = document.getElementById('resultSession');
+    const termSelect = document.getElementById('resultTerm');
+    const classSelect = document.getElementById('resultClass');
+    const subjectSelect = document.getElementById('resultSubject');
+    const statusBox = document.getElementById('resultStatus');
+    const wrapper = document.getElementById('studentResultTableWrapper');
+    const tbody = document.getElementById('studentResultTableBody');
+    const saveButton = document.getElementById('saveResultBtn');
+    let currentSubjectName = '';
+
+    function setStatus(message, kind) {
+      statusBox.textContent = message || '';
+      statusBox.className = 'form-status' + (kind ? ' ' + kind : '');
+    }
+
+    async function loadSessions() {
+      try {
+        const response = await fetch('/result/sessions', { headers: { Authorization: 'Bearer ' + token } });
+        const sessions = await response.json();
+        if (!Array.isArray(sessions)) return;
+        sessionSelect.innerHTML = '<option value="">Select Session</option>' + sessions.map(function (s) {
+          return '<option value="' + s.id + '">' + s.name + '</option>';
+        }).join('');
+      } catch (error) {
+        console.error('Failed to load sessions', error);
+      }
+    }
+
+    async function loadTerms() {
+      const sessionId = sessionSelect.value;
+      if (!sessionId) {
+        termSelect.innerHTML = '<option value="">Select Term</option>';
+        return;
+      }
+      try {
+        const response = await fetch('/result/terms?session_id=' + sessionId, { headers: { Authorization: 'Bearer ' + token } });
+        const terms = await response.json();
+        if (!Array.isArray(terms)) return;
+        termSelect.innerHTML = '<option value="">Select Term</option>' + terms.map(function (t) {
+          return '<option value="' + t.id + '">' + t.name + '</option>';
+        }).join('');
+      } catch (error) {
+        console.error('Failed to load terms', error);
+      }
+    }
+
+    async function loadSubjects() {
+      const className = classSelect.value;
+      if (!className) {
+        subjectSelect.innerHTML = '<option value="">Select Subject</option>';
+        subjectSelect.disabled = true;
+        return;
+      }
+      try {
+        const response = await fetch('/result/classes', { headers: { Authorization: 'Bearer ' + token } });
+        const classes = await response.json();
+        const selectedClass = Array.isArray(classes) ? classes.find(function (item) { return item.name === className; }) : null;
+        if (!selectedClass) {
+          subjectSelect.disabled = true;
+          return;
+        }
+        const subjectsResponse = await fetch('/result/subjects-for-class?class_id=' + selectedClass.id, { headers: { Authorization: 'Bearer ' + token } });
+        const subjects = await subjectsResponse.json();
+        if (!Array.isArray(subjects) || subjects.length === 0) {
+          subjectSelect.innerHTML = '<option value="">No subject assigned</option>';
+          subjectSelect.disabled = true;
+          setStatus('No subjects are assigned to this class yet.', 'error');
+          return;
+        }
+        subjectSelect.innerHTML = '<option value="">Select Subject</option>' + subjects.map(function (subject) {
+          return '<option value="' + subject.id + '">' + subject.name + '</option>';
+        }).join('');
+        subjectSelect.disabled = false;
+        setStatus('', '');
+      } catch (error) {
+        console.error('Failed to load subjects', error);
+        setStatus('Unable to load the class subjects.', 'error');
+      }
+    }
+
+    async function loadStudents() {
+      const className = classSelect.value;
+      const subjectId = subjectSelect.value;
+      const sessionId = sessionSelect.value;
+      const termId = termSelect.value;
+
+      if (!className || !subjectId || !sessionId || !termId) {
+        wrapper.style.display = 'none';
+        return;
+      }
+
+      setStatus('Loading students...', '');
+      try {
+        const response = await fetch('/result/students-for-class?class=' + encodeURIComponent(className) + '&subject_id=' + subjectId + '&session_id=' + sessionId + '&term_id=' + termId, {
+          headers: { Authorization: 'Bearer ' + token }
+        });
+        const students = await response.json();
+        if (!Array.isArray(students)) {
+          wrapper.style.display = 'none';
+          setStatus('Unable to load students for this selection.', 'error');
+          return;
+        }
+        if (!students.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="empty-table">No students found in this class.</td></tr>';
+          wrapper.style.display = 'block';
+          setStatus('No students are available for this class.', 'error');
+          return;
+        }
+
+        currentSubjectName = subjectSelect.options[subjectSelect.selectedIndex]?.text || '';
+        tbody.innerHTML = students.map(function (student) {
+          const total = Number(student.ca_score || 0) + Number(student.exam_score || 0);
+          const grade = total >= 75 ? 'A' : total >= 65 ? 'B' : total >= 55 ? 'C' : total >= 40 ? 'D' : 'E';
+          const remark = grade === 'A' ? 'Excellent' : grade === 'B' ? 'Good' : grade === 'C' ? 'Satisfactory' : grade === 'D' ? 'Fair' : 'Poor';
+          return '<tr>' +
+            '<td>' + (student.name || '-') + '</td>' +
+            '<td>' + (student.reg_number || '-') + '</td>' +
+            '<td><input type="number" min="0" max="40" step="0.5" value="' + Number(student.ca_score || 0) + '" data-student-id="' + student.id + '" data-field="ca_score" style="width:70px;" /></td>' +
+            '<td><input type="number" min="0" max="60" step="0.5" value="' + Number(student.exam_score || 0) + '" data-student-id="' + student.id + '" data-field="exam_score" style="width:70px;" /></td>' +
+            '<td>' + total + '</td>' +
+            '<td>' + grade + '</td>' +
+            '<td>' + remark + '</td>' +
+            '</tr>';
+        }).join('');
+
+        wrapper.style.display = 'block';
+        setStatus('Students loaded. Enter scores and save the subject results.', 'success');
+      } catch (error) {
+        wrapper.style.display = 'none';
+        setStatus('Failed to load students.', 'error');
+      }
+    }
+
+    saveButton.addEventListener('click', async function () {
+      const className = classSelect.value;
+      const classId = Array.isArray(window.__classes) ? window.__classes.find(function (item) { return item.name === className; })?.id : null;
+      const subjectId = subjectSelect.value;
+      const sessionId = sessionSelect.value;
+      const termId = termSelect.value;
+
+      if (!classId || !subjectId || !sessionId || !termId) {
+        setStatus('Please choose a session, term, class, and subject first.', 'error');
+        return;
+      }
+
+      const rows = Array.from(document.querySelectorAll('[data-field="ca_score"]')).map(function (input) {
+        const studentId = Number(input.dataset.studentId);
+        const examInput = document.querySelector('[data-student-id="' + studentId + '"][data-field="exam_score"]');
+        return {
+          student_id: studentId,
+          ca_score: Number(input.value || 0),
+          exam_score: Number(examInput ? examInput.value || 0 : 0)
+        };
+      });
+
+      setStatus('Saving subject results...', '');
+      try {
+        const response = await fetch('/result/save', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ class_id: classId, session_id: Number(sessionId), term_id: Number(termId), subject_id: Number(subjectId), results: rows })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          setStatus(result.error || 'Failed to save subject results.', 'error');
+          return;
+        }
+        setStatus(result.message || 'Results saved successfully.', 'success');
+      } catch (error) {
+        setStatus('Unable to save results.', 'error');
+      }
+    });
+
+    sessionSelect.addEventListener('change', function () {
+      loadTerms();
+    });
+    termSelect.addEventListener('change', function () {
+      if (classSelect.value && subjectSelect.value) loadStudents();
+    });
+    classSelect.addEventListener('change', function () {
+      loadSubjects();
+      wrapper.style.display = 'none';
+    });
+    subjectSelect.addEventListener('change', function () {
+      loadStudents();
+    });
+
+    fetch('/result/classes', { headers: { Authorization: 'Bearer ' + token } }).then(function (response) {
+      return response.json();
+    }).then(function (classes) {
+      window.__classes = classes || [];
+    }).catch(function () {
+      window.__classes = [];
+    });
+
+    loadSessions();
+  })();
+</script>
+{{ end }}

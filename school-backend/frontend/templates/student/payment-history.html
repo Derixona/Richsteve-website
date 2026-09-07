@@ -1,0 +1,84 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    const requiredRole = "student";
+
+    if (!token || role !== requiredRole) {
+      window.location.href = "/login";
+      return;
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Payment History</div>
+    <div class="topbar-date">{{ .StudentName }}</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Student finance</div>
+        <h2>Your payment record.</h2>
+        <p>Review completed payments and download-ready transaction details.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">2 receipts</span>
+      </div>
+    </section>
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Total Paid</div>
+        <div class="stat-number">₦60,000</div>
+        <div class="stat-sub">This academic year</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Successful</div>
+        <div class="stat-number">2</div>
+        <div class="stat-sub">Transactions</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Outstanding</div>
+        <div class="stat-number">₦15,000</div>
+        <div class="stat-sub">Current balance</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Next Due</div>
+        <div class="stat-number">Jul 15</div>
+        <div class="stat-sub">2025</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Recent Payments</div>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Amount</th>
+            <th>Reference</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Jan 15, 2025</td>
+            <td>₦45,000</td>
+            <td>RCCU-00115</td>
+            <td><span class="badge badge-paid">Paid</span></td>
+          </tr>
+          <tr>
+            <td>Mar 10, 2025</td>
+            <td>₦15,000</td>
+            <td>RCCU-00247</td>
+            <td><span class="badge badge-paid">Paid</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{{ end }}

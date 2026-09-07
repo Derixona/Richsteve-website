@@ -1,1 +1,286 @@
 package handlers
+
+import (
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"school-backend/helpers"
+	"school-backend/middleware"
+	"school-backend/models"
+	"strconv"
+	"strings"
+	//"unicode"
+)
+
+type AuthHandler struct {
+	DB *sql.DB
+}
+
+type LoginRequest struct {
+	Role     string `json:"role"`
+	ID       string `json:"id"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func writeJSONError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+// Login authenticates a student, teacher, parent, or admin account and returns a session token.
+// It receives the login request body, checks the matching user record, validates the password,
+// creates a token, and sets it as an HTTP-only cookie for later requests.
+func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	var creds LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&creds); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	creds.Role = strings.ToLower(strings.TrimSpace(creds.Role))
+	creds.ID = strings.TrimSpace(creds.ID)
+	creds.Email = strings.TrimSpace(creds.Email)
+	creds.Password = strings.TrimSpace(creds.Password)
+	identifier := creds.Email
+	if identifier == "" {
+		identifier = creds.ID
+	}
+	if creds.Password == "" || identifier == "" {
+		writeJSONError(w, http.StatusBadRequest, "Email or ID and password are required")
+		return
+	}
+
+	if creds.Role == "" {
+		creds.Role = "student"
+	}
+
+	var userID string
+	var authenticatedRole string
+	var err error
+
+	switch creds.Role {
+	case "student":
+		var student models.Student
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM students WHERE email = ? OR reg_number = ?", identifier, identifier).Scan(&student.ID, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		if strings.ToLower(strings.TrimSpace(student.Role)) != "student" && strings.ToLower(strings.TrimSpace(student.Role)) != "admin" {
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		userID = strconv.Itoa(student.ID)
+		authenticatedRole = strings.ToLower(strings.TrimSpace(student.Role))
+	case "teacher":
+		var teacher models.Teacher
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM teachers WHERE email = ? OR employee_number = ?", identifier, identifier).Scan(&teacher.ID, &teacher.PasswordHashed, &teacher.Role); err != nil {
+			log.Printf("teacher login lookup failed for %q: %v", identifier, err)
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		if !helpers.CheckPasswordMatch(teacher.PasswordHashed, creds.Password) {
+			log.Printf("teacher login password mismatch for %q", identifier)
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		if strings.ToLower(strings.TrimSpace(teacher.Role)) != "teacher" {
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		userID = strconv.Itoa(teacher.ID)
+		authenticatedRole = "teacher"
+	case "parent":
+		var parent models.Parent
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM parents WHERE email = ? OR user_name = ?", identifier, identifier).Scan(&parent.ID, &parent.PasswordHashed, &parent.Role); err != nil || !helpers.CheckPasswordMatch(parent.PasswordHashed, creds.Password) {
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		if strings.ToLower(strings.TrimSpace(parent.Role)) != "parent" {
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		userID = strconv.Itoa(parent.ID)
+		authenticatedRole = "parent"
+
+	case "admin":
+		adminID := strings.TrimSpace(os.Getenv("ADMIN_ID"))
+		adminPasswordHash := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH"))
+		if adminPasswordHash == "" {
+			adminPasswordHash = strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH_B64"))
+			if adminPasswordHash != "" {
+				if decoded, err := base64.StdEncoding.DecodeString(adminPasswordHash); err == nil {
+					adminPasswordHash = strings.TrimSpace(string(decoded))
+				}
+			}
+		}
+		if adminID == "" || adminPasswordHash == "" {
+			writeJSONError(w, http.StatusUnauthorized, "Admin account is not configured")
+			return
+		}
+		idMatches := creds.ID == adminID || creds.Email == adminID
+		passwordMatches := helpers.CheckPasswordMatch(adminPasswordHash, creds.Password)
+
+		if !idMatches || !passwordMatches {
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+
+		userID = "admin"
+		authenticatedRole = "admin"
+	case "admin_staff":
+		adminStaffID := strings.TrimSpace(os.Getenv("ADMIN_STAFF_ID"))
+		adminStaffHash := strings.TrimSpace(os.Getenv("ADMIN_STAFF_PASSWORD_HASH"))
+		if adminStaffHash == "" {
+			adminStaffHash = strings.TrimSpace(os.Getenv("ADMIN_STAFF_PASSWORD_HASH_B64"))
+			if adminStaffHash != "" {
+				if decoded, err := base64.StdEncoding.DecodeString(adminStaffHash); err == nil {
+					adminStaffHash = strings.TrimSpace(string(decoded))
+				}
+			}
+		}
+		if adminStaffID == "" || adminStaffHash == "" {
+			writeJSONError(w, http.StatusUnauthorized, "Admin staff account is not configured")
+			return
+		}
+		idMatches := creds.ID == adminStaffID || creds.Email == adminStaffID
+		passwordMatches := helpers.CheckPasswordMatch(adminStaffHash, creds.Password)
+		if !idMatches || !passwordMatches {
+			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		userID = "admin_staff"
+		authenticatedRole = "staff"
+	default:
+		writeJSONError(w, http.StatusBadRequest, "Unsupported role")
+		return
+	}
+
+	token, err := helpers.GenerateToken(userID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to generate token")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "auth_token",
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(struct {
+		Token string `json:"token"`
+		Role  string `json:"role"`
+	}{token, authenticatedRole})
+}
+
+// Logout removes the user's token from the active token store and clears the auth cookie.
+// It receives the request and deletes the current bearer token or cookie value if it is present.
+func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
+
+	header := strings.TrimSpace(r.Header.Get("Authorization"))
+	var token string
+	if strings.HasPrefix(header, "Bearer ") {
+		token = strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+	} else if authCookie, err := r.Cookie("auth_token"); err == nil {
+		token = strings.TrimSpace(authCookie.Value)
+	}
+	if token == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	helpers.DeleteToken(token)
+	http.SetCookie(w, &http.Cookie{Name: "auth_token", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(struct {
+		Message string `json:"message"`
+	}{Message: "Logged out successfully"})
+
+}
+
+// ChangePassword lets a logged-in user update their password after validating the old one.
+// It receives the current user ID from the request context and the old/new password values,
+// verifies the current hash, stores the new bcrypt hash, and marks the first-login flag as false.
+func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+
+	var req struct {
+		OldPassword string `json:"old_password"`
+		NewPassword string `json:"new_password"`
+	}
+
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if userID == "admin" {
+		http.Error(w, "Admin password changes are not yet configured", http.StatusNotImplemented)
+		return
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.OldPassword) == "" || strings.TrimSpace(req.NewPassword) == "" {
+		http.Error(w, "Old and new passwords are required", http.StatusBadRequest)
+		return
+	}
+
+	var passwordHash, role string
+	if err := h.DB.QueryRow("SELECT password_hashed, role FROM students WHERE id = ?", userID).Scan(&passwordHash, &role); err != nil {
+		if err := h.DB.QueryRow("SELECT password_hashed, role FROM teachers WHERE id = ?", userID).Scan(&passwordHash, &role); err != nil {
+			if err := h.DB.QueryRow("SELECT password_hashed, role FROM parents WHERE id = ?", userID).Scan(&passwordHash, &role); err != nil {
+				http.Error(w, "User not found", http.StatusUnauthorized)
+				return
+			}
+		}
+	}
+	role = strings.ToLower(strings.TrimSpace(role))
+	if role != "student" && role != "teacher" && role != "parent" {
+		http.Error(w, "User not found", http.StatusUnauthorized)
+		return
+	}
+
+	if !helpers.CheckPasswordMatch(passwordHash, req.OldPassword) {
+		http.Error(w, "Old password is incorrect", http.StatusUnauthorized)
+		return
+	}
+	newHash, err := helpers.HashPassword(req.NewPassword)
+	if err != nil {
+		http.Error(w, "Failed to hash password", http.StatusInternalServerError)
+		return
+	}
+
+	tableName := role + "s"
+	result, err := h.DB.Exec("UPDATE "+tableName+" SET password_hashed = ?, is_first_login = ? WHERE id = ?", newHash, false, userID)
+	if err != nil {
+		http.Error(w, "Failed to update password", http.StatusInternalServerError)
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+		http.Error(w, "User not found", http.StatusUnauthorized)
+		return
+	}
+	if role == "student" {
+		var student models.Student
+		if err := h.DB.QueryRow("SELECT id, full_name, email, reg_number FROM students WHERE id = ?", userID).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber); err == nil {
+			body := fmt.Sprintf("Dear %s,\n\nYour password has been changed.\nIf you did not make this change please contact the school immediately.\n\nRegards,\nRichsteve Academy", student.FullName)
+			if err := helpers.NotifyStudentAndParent(h.DB, student, "Password Changed", body); err != nil {
+				log.Printf("Warning: password notification failed: %v", err)
+			}
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(struct {
+		Message string `json:"message"`
+	}{Message: "Password Updated Successfully"})
+}

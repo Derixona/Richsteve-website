@@ -1,0 +1,116 @@
+{{ define "layout" }}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="author" content="Ogaba Gabriel Eko" />
+    <meta
+      name="description"
+      content="School Management Website for Richsteve Academy Nur/Pri & Comprehensive College, Utonkon"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800;900&family=Lora:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="shortcut icon"
+      href="/static/assets/img/Rcculogo.png"
+      type="image/x-icon"
+    />
+    <link rel="stylesheet" href="/static/assets/css/global.css" />
+    <link rel="stylesheet" href="/static/assets/css/page.css" />
+    <link rel="stylesheet" href="/static/assets/css/media.css" />
+    <title>{{ block "title" . }}{{ .Title }}{{ end }}</title>
+  </head>
+
+  <body>
+    <header class="top-nav">
+      <ul>
+        <li><span>Utonkon, Benue State, Nigeria</span></li>
+        <li><a href="tel:+2348065599250">+234-806-559-9250</a></li>
+        <li>
+          <span
+            ><a href="mailto:richsteve503@gmail.com"
+              >richsteve503@gmail.com</a
+            ></span
+          >
+        </li>
+        <li>
+          <span>
+            <span id="current-date">Loading date...</span>
+            <span id="current-time">Loading time...</span>
+          </span>
+        </li>
+      </ul>
+    </header>
+    <header class="main-header">
+      <div class="sch-logo">
+        <img src="/static/assets/img/Rcculogo.png" alt="RCCU Logo" />
+        <span>
+          <abbr
+            title="Richsteve Academy Nur/Pri & Comprehensive College, Utonkon."
+            >RCCU</abbr
+          >
+        </span>
+      </div>
+      <nav>
+        <ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/#about">About</a></li>
+          <li><a href="/#contact">Contact Us</a></li>
+          <li><a href="/gallery">Gallery</a></li>
+          <li><a href="/login">Login</a></li>
+        </ul>
+        <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+      </nav>
+    </header>
+
+    {{ block "content" . }}{{ end }}
+
+    <footer>
+      &copy; Richsteve Comprehensive College, Utonkon All Rights Reserved
+      <span class="ftr-text">Designed By: Ogaba Gabriel Eko</span>
+    </footer>
+    <script>
+      function toggleMenu() {
+        const nav = document.querySelector(".main-header nav ul");
+        nav.style.display = nav.style.display === "flex" ? "none" : "flex";
+      }
+      document
+        .querySelector(".hamburger")
+        ?.addEventListener("click", toggleMenu);
+
+      function updateCurrentDateTime() {
+        const now = new Date();
+        const dateOptions = {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+          timeZone: "Africa/Lagos",
+        };
+        const timeOptions = {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+          timeZone: "Africa/Lagos",
+        };
+
+        document.getElementById("current-date").textContent =
+          new Intl.DateTimeFormat("en-US", dateOptions).format(now);
+        document.getElementById("current-time").textContent =
+          new Intl.DateTimeFormat("en-US", timeOptions).format(now);
+      }
+
+      document.addEventListener("DOMContentLoaded", function () {
+        updateCurrentDateTime();
+        window.setInterval(updateCurrentDateTime, 1000);
+      });
+    </script>
+  </body>
+</html>
+{{ end }}

@@ -1,0 +1,68 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
+    <div class="topbar-title">Parents</div>
+    <div class="topbar-date">Parent management</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Parent records</div>
+        <h2>Linked parent profiles</h2>
+        <p>Review registered parents and their linked children.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">Parent records</span>
+      </div>
+    </section>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Parents</div>
+        <a class="small-btn secondary" href="/admin-staff/add-parent">Add Parent</a>
+      </div>
+      <div class="filter-row">
+        <input type="text" class="table-search" id="parentSearch" placeholder="Search parent name or email" />
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Children</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .Parents }}
+          <tr data-parent-row data-search="{{ .FullName }} {{ .Email }}">
+            <td>{{ .FullName }}</td>
+            <td>{{ .Email }}</td>
+            <td>{{ .PhoneNumber }}</td>
+            <td>{{ .ChildrenCount }}</td>
+            <td><button type="button" class="small-btn" onclick="alert('Parent detail view is available from the API layer.');">View</button></td>
+          </tr>
+          {{ else }}
+          <tr><td colspan="5" class="empty-table">No parents found.</td></tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script>
+  const searchInput = document.getElementById('parentSearch');
+  if (searchInput) {
+    searchInput.addEventListener('input', function () {
+      const query = this.value.toLowerCase().trim();
+      document.querySelectorAll('[data-parent-row]').forEach(function (row) {
+        row.hidden = !row.dataset.search.toLowerCase().includes(query);
+      });
+    });
+  }
+</script>
+{{ end }}

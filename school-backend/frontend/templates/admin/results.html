@@ -1,0 +1,282 @@
+{{ define "content" }}
+<script>
+  const resultToken =
+    localStorage.getItem("token") || sessionStorage.getItem("token");
+  const resultRole =
+    localStorage.getItem("role") || sessionStorage.getItem("role");
+  if (!resultToken || !["admin", "staff"].includes(resultRole))
+    window.location.href = "/login";
+  const resultHeaders = {
+    Authorization: "Bearer " + resultToken,
+    "Content-Type": "application/json",
+  };
+  let selectedClass;
+  let selectedSession;
+  let selectedTerm;
+  let selectedSubjects = [];
+  let selectedStudents = [];
+
+  async function getJSON(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Request failed");
+    return data;
+  }
+
+  async function loadSessions() {
+    const sessions = await getJSON("/result/sessions", {
+      headers: resultHeaders,
+    });
+    const select = document.getElementById("sessionSelect");
+    select.innerHTML = sessions
+      .map((s) => `<option value="${s.id}">${s.name}</option>`)
+      .join("");
+    selectedSession = select.value;
+    await loadTerms();
+  }
+
+  async function loadTerms() {
+    selectedSession = document.getElementById("sessionSelect").value;
+    const terms = await getJSON(`/result/terms?session_id=${selectedSession}`, {
+      headers: resultHeaders,
+    });
+    const select = document.getElementById("termSelect");
+    select.innerHTML = terms
+      .map((t) => `<option value="${t.id}">${t.name}</option>`)
+      .join("");
+    selectedTerm = select.value;
+  }
+
+  async function loadClasses() {
+    const classes = await getJSON("/result/classes", {
+      headers: resultHeaders,
+    });
+    const grid = document.getElementById("classGrid");
+    grid.innerHTML = classes
+      .map(
+        (c) =>
+          `<button type="button" class="small-btn" onclick="loadClass(${c.id}, '${String(c.name).replace(/'/g, "\\'")}')">${c.name}</button>`,
+      )
+      .join("");
+  }
+
+  async function loadClass(classID, className) {
+    selectedClass = { id: classID, name: className };
+    selectedSession = document.getElementById("sessionSelect").value;
+    selectedTerm = document.getElementById("termSelect").value;
+    const subjects = await getJSON(
+      `/result/subjects-for-class?class_id=${classID}`,
+      { headers: resultHeaders },
+    );
+    selectedSubjects = subjects;
+    const studentLists = await Promise.all(
+      subjects.map((subject) =>
+        getJSON(
+          `/result/students-for-class?class=${encodeURIComponent(className)}&subject_id=${subject.id}&session_id=${selectedSession}&term_id=${selectedTerm}`,
+          { headers: resultHeaders },
+        ),
+      ),
+    );
+    const byID = new Map();
+    studentLists[0]?.forEach((student) =>
+      byID.set(student.id, {
+        id: student.id,
+        name: student.name,
+        reg_number: student.reg_number,
+        scores: {},
+      }),
+    );
+    studentLists.forEach((students, subjectIndex) =>
+      students.forEach((student) => {
+        if (!byID.has(student.id))
+          byID.set(student.id, {
+            id: student.id,
+            name: student.name,
+            reg_number: student.reg_number,
+            scores: {},
+          });
+        byID.get(student.id).scores[selectedSubjects[subjectIndex].id] =
+          student;
+      }),
+    );
+    selectedStudents = [...byID.values()];
+    document.getElementById("classSection").hidden = true;
+    document.getElementById("entrySection").hidden = false;
+    document.getElementById("selectedClass").textContent = className;
+    renderResults();
+  }
+
+  function renderResults() {
+    const head = selectedSubjects
+      .map((s) => `<th>${s.name}<br><small>CA / 30 | Exam / 70</small></th>`)
+      .join("");
+    const rows = selectedStudents
+      .map(
+        (student) =>
+          `<tr><td>${student.name}<br><small>${student.reg_number}</small></td>${selectedSubjects
+            .map((subject) => {
+              const score = student.scores[subject.id] || {};
+              return `<td><input class="result-score" data-student="${student.id}" data-subject="${subject.id}" data-field="ca_score" type="number" min="0" max="30" step="0.5" value="${score.ca_score || ""}"><input class="result-score" data-student="${student.id}" data-subject="${subject.id}" data-field="exam_score" type="number" min="0" max="70" step="0.5" value="${score.exam_score || ""}"><output data-total="${student.id}-${subject.id}">${score.total_score || "-"}</output></td>`;
+            })
+            .join("")}</tr>`,
+      )
+      .join("");
+    document.getElementById("resultTable").innerHTML =
+      `<table class="data-table"><thead><tr><th>Student</th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+    document
+      .querySelectorAll(".result-score")
+      .forEach((input) => input.addEventListener("input", updateTotals));
+  }
+
+  function updateTotals(event) {
+    const input = event.target;
+    const ca =
+      document.querySelector(
+        `[data-student="${input.dataset.student}"][data-subject="${input.dataset.subject}"][data-field="ca_score"]`,
+      ).value || 0;
+    const exam =
+      document.querySelector(
+        `[data-student="${input.dataset.student}"][data-subject="${input.dataset.subject}"][data-field="exam_score"]`,
+      ).value || 0;
+    document.querySelector(
+      `[data-total="${input.dataset.student}-${input.dataset.subject}"]`,
+    ).value = Number(ca) + Number(exam);
+  }
+
+  async function saveResults() {
+    for (const subject of selectedSubjects) {
+      const results = selectedStudents.map((student) => ({
+        student_id: student.id,
+        ca_score: Number(
+          document.querySelector(
+            `[data-student="${student.id}"][data-subject="${subject.id}"][data-field="ca_score"]`,
+          ).value || 0,
+        ),
+        exam_score: Number(
+          document.querySelector(
+            `[data-student="${student.id}"][data-subject="${subject.id}"][data-field="exam_score"]`,
+          ).value || 0,
+        ),
+      }));
+      await getJSON("/result/save", {
+        method: "POST",
+        headers: resultHeaders,
+        body: JSON.stringify({
+          class_id: selectedClass.id,
+          session_id: Number(selectedSession),
+          term_id: Number(selectedTerm),
+          subject_id: subject.id,
+          results,
+        }),
+      });
+    }
+    document.getElementById("resultsStatus").textContent =
+      "Results saved successfully.";
+  }
+
+  async function publishResults() {
+    await getJSON("/result/publish", {
+      method: "POST",
+      headers: resultHeaders,
+      body: JSON.stringify({
+        class_id: selectedClass.id,
+        session_id: Number(selectedSession),
+        term_id: Number(selectedTerm),
+      }),
+    });
+    document.getElementById("resultsStatus").textContent =
+      "Results published to students.";
+  }
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    try {
+      await loadSessions();
+      await loadClasses();
+    } catch (error) {
+      document.getElementById("resultsStatus").textContent = error.message;
+    }
+    document
+      .getElementById("sessionSelect")
+      .addEventListener("change", loadTerms);
+  });
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Results</div>
+    <div class="topbar-date">Academic records</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Academic records</div>
+        <h2>Results workspace</h2>
+        <p>Find a student record and prepare term results for review.</p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent">No results loaded</span>
+      </div>
+    </section>
+
+    <section class="results-toolbar card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Find a student</div>
+          <p class="form-helper">
+            Search by registration number or student name.
+          </p>
+        </div>
+      </div>
+      <form class="filter-row" onsubmit="return false;">
+        <select
+          id="sessionSelect"
+          class="class-filter"
+          aria-label="Academic session"
+        ></select>
+        <select
+          id="termSelect"
+          class="class-filter"
+          aria-label="Academic term"
+        ></select>
+      </form>
+      <div
+        id="resultsStatus"
+        class="form-status"
+        role="status"
+        aria-live="polite"
+      >
+        Select a class to enter CA and examination scores.
+      </div>
+    </section>
+
+    <section id="classSection" class="card">
+      <div class="card-header"><div class="card-title">Select class</div></div>
+      <div id="classGrid" class="filter-row"></div>
+    </section>
+
+    <section id="entrySection" class="card" hidden>
+      <div class="card-header">
+        <div class="card-title">Results: <span id="selectedClass"></span></div>
+        <button
+          type="button"
+          class="small-btn"
+          onclick="
+            document.getElementById('entrySection').hidden = true;
+            document.getElementById('classSection').hidden = false;
+          "
+        >
+          Back
+        </button>
+      </div>
+      <div id="resultTable" style="overflow-x: auto"></div>
+      <div class="filter-row">
+        <button type="button" class="small-btn" onclick="saveResults()">
+          Save Progress</button
+        ><button type="button" class="small-btn" onclick="publishResults()">
+          Publish Results
+        </button>
+      </div>
+    </section>
+  </div>
+</main>
+{{ end }}

@@ -1,0 +1,61 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token");
+    const role = localStorage.getItem("role");
+    if (!token || role !== "teacher") {
+      window.location.href = "/login";
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Teacher Dashboard</div>
+    <div class="topbar-date">{{ .Teacher.EmployeeNumber }}</div>
+  </div>
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Teacher portal</div>
+        <h2>Welcome, {{ .Teacher.FullName }}.</h2>
+        <p>Your teaching account is ready.</p>
+      </div>
+    </section>
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Subject</div>
+        <div class="stat-number">{{ .Teacher.Subject }}</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Role</div>
+        <div class="stat-number">{{ .Teacher.EmployeeRole }}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Days Present</div>
+        <div class="stat-number">{{ .DaysPresent }}</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Today</div>
+        <div class="stat-number">
+          {{ if .Teacher.IsPresent }}Present{{ else }}Not marked{{ end }}
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Attendance dates</div>
+      </div>
+      {{ if .AttendanceDates }}
+      <ul>
+        {{ range .AttendanceDates }}
+        <li>{{ . }}</li>
+        {{ end }}
+      </ul>
+      {{ else }}
+      <p>No attendance has been recorded yet.</p>
+      {{ end }}
+    </div>
+  </div>
+</main>
+{{ end }}
