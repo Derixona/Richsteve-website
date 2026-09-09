@@ -7,3 +7,7 @@ richsteve-server
 
 # User-uploaded files should not be committed to source control.
 frontend/static/uploads/
+
+# Local, throwaway PostgreSQL instance used only for manual validation --
+# never part of the source tree.
+/pgruntime/
