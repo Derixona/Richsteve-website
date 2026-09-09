@@ -1,11 +1,9 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
-    const requiredRole = "student";
-
-    if (!token || role !== requiredRole) {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (!token || (role !== "student" && role !== "parent")) {
       window.location.href = "/login";
       return;
     }
@@ -14,71 +12,181 @@
 <main class="main-content">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">My Results</div>
-    <div class="topbar-date">{{ .StudentName }}</div>
+    <div class="topbar-title">{{ if eq .Role "parent" }}Child Results{{ else }}My Results{{ end }}</div>
+    <div class="topbar-date">{{ .UserName }}</div>
   </div>
   <div class="page-body">
     <section class="page-intro">
       <div>
         <div class="page-pill">Academic record</div>
-        <h2>Results that show your progress.</h2>
-        <p>Review your subject scores and keep building on your strengths.</p>
+        <h2>Results that show progress.</h2>
+        <p>Only published results are shown here.</p>
       </div>
       <div class="page-intro-meta">
-        <span class="page-chip accent">2nd term</span>
+        <span class="page-chip accent" id="resultMetaChip">Loading...</span>
       </div>
     </section>
+
+    {{ if eq .Role "parent" }}
+    <section class="card" id="childPickerCard">
+      <div class="card-header"><div class="card-title">Select a child</div></div>
+      <div id="childPicker" class="filter-row">
+        {{ if .Children }}
+          {{ range $index, $child := .Children }}
+          <button type="button" class="small-btn{{ if ne $index 0 }} secondary{{ end }}" data-child-id="{{ $child.ID }}">{{ $child.FullName }} ({{ $child.Class }})</button>
+          {{ end }}
+        {{ else }}
+          <p>No children linked to your account yet.</p>
+        {{ end }}
+      </div>
+    </section>
+    {{ end }}
+
     <div class="stats-grid">
       <div class="stat-card navy">
         <div class="stat-label">Average Score</div>
-        <div class="stat-number">81.5%</div>
-        <div class="stat-sub">Current term</div>
+        <div class="stat-number" id="statAverage">-</div>
+        <div class="stat-sub">Across published results</div>
       </div>
       <div class="stat-card green">
         <div class="stat-label">Best Grade</div>
-        <div class="stat-number">A</div>
-        <div class="stat-sub">Mathematics</div>
+        <div class="stat-number" id="statBestGrade">-</div>
+        <div class="stat-sub" id="statBestSubject">-</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Subjects</div>
-        <div class="stat-number">8</div>
+        <div class="stat-number" id="statSubjectCount">0</div>
         <div class="stat-sub">Assessed</div>
       </div>
       <div class="stat-card red">
         <div class="stat-label">Class Position</div>
-        <div class="stat-number">04</div>
-        <div class="stat-sub">Out of 42</div>
+        <div class="stat-number" id="statPosition">-</div>
+        <div class="stat-sub">Latest published term</div>
       </div>
     </div>
     <div class="card">
       <div class="card-header">
         <div class="card-title">Academic Results</div>
       </div>
-      <table class="data-table">
+      <div id="resultsStatus" class="form-status" role="status" aria-live="polite">Loading results...</div>
+      <table class="data-table" id="resultsTable" style="display:none;">
         <thead>
           <tr>
             <th>Subject</th>
-            <th>Score</th>
+            <th>CA</th>
+            <th>Exam</th>
+            <th>Total</th>
             <th>Grade</th>
+            <th>Session</th>
             <th>Term</th>
           </tr>
         </thead>
-        <tbody>
-          <tr>
-            <td>Mathematics</td>
-            <td>85</td>
-            <td><span class="badge badge-paid">A</span></td>
-            <td>2nd</td>
-          </tr>
-          <tr>
-            <td>English</td>
-            <td>78</td>
-            <td><span class="badge badge-pending">B</span></td>
-            <td>2nd</td>
-          </tr>
-        </tbody>
+        <tbody id="resultsBody"></tbody>
       </table>
     </div>
   </div>
 </main>
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+
+    const resultsStatus = document.getElementById("resultsStatus");
+    const resultsTable = document.getElementById("resultsTable");
+    const resultsBody = document.getElementById("resultsBody");
+    const resultMetaChip = document.getElementById("resultMetaChip");
+
+    function renderResults(results) {
+      results = results || [];
+      if (!results.length) {
+        resultsStatus.textContent = "No published results yet. Check back once the school publishes this term's results.";
+        resultsTable.style.display = "none";
+        document.getElementById("statAverage").textContent = "-";
+        document.getElementById("statBestGrade").textContent = "-";
+        document.getElementById("statBestSubject").textContent = "-";
+        document.getElementById("statSubjectCount").textContent = "0";
+        document.getElementById("statPosition").textContent = "-";
+        return;
+      }
+
+      resultsStatus.style.display = "none";
+      resultsTable.style.display = "table";
+      resultsBody.innerHTML = results.map(function (r) {
+        return "<tr>" +
+          "<td>" + r.subject + "</td>" +
+          "<td>" + r.ca_score + "</td>" +
+          "<td>" + r.exam_score + "</td>" +
+          "<td><strong>" + r.total_score + "</strong></td>" +
+          '<td><span class="badge badge-paid">' + r.grade + "</span></td>" +
+          "<td>" + r.session + "</td>" +
+          "<td>" + r.term + "</td>" +
+        "</tr>";
+      }).join("");
+
+      const total = results.reduce(function (sum, r) { return sum + Number(r.total_score || 0); }, 0);
+      const average = total / results.length;
+      let best = results[0];
+      results.forEach(function (r) { if (Number(r.total_score) > Number(best.total_score)) best = r; });
+      const latestWithPosition = results.find(function (r) { return r.position; });
+
+      document.getElementById("statAverage").textContent = average.toFixed(1) + "%";
+      document.getElementById("statBestGrade").textContent = best.grade || "-";
+      document.getElementById("statBestSubject").textContent = best.subject || "-";
+      document.getElementById("statSubjectCount").textContent = String(results.length);
+      document.getElementById("statPosition").textContent = latestWithPosition ? String(latestWithPosition.position) : "-";
+      resultMetaChip.textContent = results[0].session + " - " + results[0].term;
+    }
+
+    async function loadMyResults() {
+      try {
+        const response = await fetch("/result/my-results", { headers });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Failed to load results");
+        renderResults(data);
+      } catch (error) {
+        resultsStatus.textContent = error.message;
+        resultsStatus.className = "form-status error";
+      }
+    }
+
+    async function loadChildResults(childId) {
+      resultsStatus.style.display = "block";
+      resultsStatus.className = "form-status";
+      resultsStatus.textContent = "Loading results...";
+      try {
+        const response = await fetch("/result/child-results?child_id=" + childId, { headers });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Failed to load results");
+        renderResults(data);
+      } catch (error) {
+        resultsStatus.textContent = error.message;
+        resultsStatus.className = "form-status error";
+      }
+    }
+
+    function initParentView() {
+      const picker = document.getElementById("childPicker");
+      const buttons = picker.querySelectorAll("button[data-child-id]");
+      if (!buttons.length) {
+        resultsStatus.textContent = "No child linked yet.";
+        return;
+      }
+      buttons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          buttons.forEach(function (b) { b.classList.add("secondary"); });
+          btn.classList.remove("secondary");
+          loadChildResults(btn.getAttribute("data-child-id"));
+        });
+      });
+      loadChildResults(buttons[0].getAttribute("data-child-id"));
+    }
+
+    if (role === "parent") {
+      initParentView();
+    } else {
+      loadMyResults();
+    }
+  })();
+</script>
 {{ end }}

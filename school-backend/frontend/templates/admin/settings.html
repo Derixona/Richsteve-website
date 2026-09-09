@@ -160,7 +160,7 @@
         }
 
         try {
-          const response = await fetch("/change-password", {
+          const response = await fetch("/admin/password", {
             method: "PUT",
             headers: {
               Authorization: "Bearer " + token,

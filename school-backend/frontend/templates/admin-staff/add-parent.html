@@ -36,11 +36,12 @@
             <label for="parentPhone">Phone number</label>
             <input id="parentPhone" type="tel" />
           </div>
-          <div class="field-wrap">
-            <label for="parentUserName">Username</label>
-            <input id="parentUserName" type="text" />
-          </div>
         </div>
+
+        <p class="form-helper">
+          There is no username to choose -- the email address above is used
+          to log in.
+        </p>
 
         <div class="field-wrap">
           <label for="childRegNumber">Child registration number</label>
@@ -82,7 +83,6 @@
         full_name: document.getElementById('parentName').value.trim(),
         phone_number: document.getElementById('parentPhone').value.trim(),
         email: document.getElementById('parentEmail').value.trim(),
-        user_name: document.getElementById('parentUserName').value.trim(),
         password: document.getElementById('parentPassword').value.trim(),
         child_reg_number: document.getElementById('childRegNumber').value.trim()
       };

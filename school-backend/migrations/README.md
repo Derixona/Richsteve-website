@@ -18,6 +18,10 @@ idempotent (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`,
 | `004_result_publication_tracking.sql` | `result_publications`, `result_audit_logs`, extra `results` columns, `updated_at` triggers |
 | `005_teacher_attendance.sql` | Teacher attendance tracking + teacher profile columns |
 | `006_seed_data.sql` | Seed classes, subjects, the default academic session/terms, and class-subject links |
+| `007_jwt_sessions.sql` | Widens `sessions.token` to `TEXT` to hold signed JWTs (applied defensively at startup too) |
+| `008_class_structure_simplification.sql` | Removes A/B/C arm classes (e.g. `JSS 2A`); the school uses plain `Primary 1-6` / `JSS 1-3` / `SS 1-3` only, migrating every existing reference non-destructively |
+| `009_student_lifecycle_and_promotion.sql` | Adds `students.status` (active/graduated/inactive/transferred), graduation tracking columns, the `promotion_history` table, and durable reg/employee-number sequences |
+| `010_payments_paystack_and_fees.sql` | Adds `fee_structures` (what is due per class/session/term) and the Paystack-related payment columns (`payment_reference`, `payment_status`, `verified_at`, etc.) |
 
 ## Running migrations against Neon
 
@@ -34,6 +38,10 @@ idempotent (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`,
    psql "$DATABASE_URL" -f migrations/004_result_publication_tracking.sql
    psql "$DATABASE_URL" -f migrations/005_teacher_attendance.sql
    psql "$DATABASE_URL" -f migrations/006_seed_data.sql
+   psql "$DATABASE_URL" -f migrations/007_jwt_sessions.sql
+   psql "$DATABASE_URL" -f migrations/008_class_structure_simplification.sql
+   psql "$DATABASE_URL" -f migrations/009_student_lifecycle_and_promotion.sql
+   psql "$DATABASE_URL" -f migrations/010_payments_paystack_and_fees.sql
    ```
 
    Or, from an environment where `$DATABASE_URL` is exported, run them all at

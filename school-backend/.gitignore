@@ -1,1 +1,9 @@
 .env
+
+# Compiled binaries -- never commit these, only source.
+/school-backend
+richsteve-server
+*.exe
+
+# User-uploaded files should not be committed to source control.
+frontend/static/uploads/

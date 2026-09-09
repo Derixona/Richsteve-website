@@ -74,6 +74,7 @@ func main() {
 	adminPage("/admin/academic-sessions", pageHandler.AcademicSessions)
 	adminPage("/admin/promotion", pageHandler.Promotion)
 	adminPage("/admin/graduated-students", pageHandler.GraduatedStudents)
+	adminPage("/admin/fees", pageHandler.FeeStructures)
 	staffPage("/admin-staff/dashboard", pageHandler.AdminStaffDashboard)
 	staffPage("/admin-staff/add-student", pageHandler.AdminStaffAddStudent)
 	staffPage("/admin-staff/add-parent", pageHandler.AdminStaffAddParent)
@@ -181,10 +182,6 @@ func main() {
 	protected.Handle("/fees", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(feeStructureHandler.ListFeeStructures))).Methods("GET")
 	protected.Handle("/fees", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.CreateFeeStructure))).Methods("POST")
 	protected.Handle("/fees/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.DeleteFeeStructure))).Methods("DELETE")
-
-	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("Server is working!"))
-	}).Methods("GET")
 
 	log.Print("Server Running on http://localhost:9000")
 	log.Fatal(http.ListenAndServe(":9000", r))
