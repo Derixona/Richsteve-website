@@ -21,11 +21,5 @@ func main() {
 
 	fmt.Println("Hash generated successfully!")
 	fmt.Println()
-	fmt.Println("Copy these lines into your .env file:")
-	fmt.Println("ADMIN_ID=admin@rccu.ng")
-	fmt.Printf("ADMIN_PASSWORD_HASH=%s\n", hash)
-	fmt.Println()
-	fmt.Println("Test login with:")
-	fmt.Println("Email: admin@rccu.ng")
-	fmt.Printf("Password: %s\n", os.Args[1])
+	fmt.Printf("PASSWORD_HASH=%s\n", hash)
 }

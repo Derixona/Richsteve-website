@@ -212,8 +212,8 @@
           return '<tr>' +
             '<td>' + (student.name || '-') + '</td>' +
             '<td>' + (student.reg_number || '-') + '</td>' +
-            '<td><input type="number" min="0" max="40" step="0.5" value="' + Number(student.ca_score || 0) + '" data-student-id="' + student.id + '" data-field="ca_score" style="width:70px;" /></td>' +
-            '<td><input type="number" min="0" max="60" step="0.5" value="' + Number(student.exam_score || 0) + '" data-student-id="' + student.id + '" data-field="exam_score" style="width:70px;" /></td>' +
+            '<td><input type="number" min="0" max="30" step="0.5" value="' + Number(student.ca_score || 0) + '" data-student-id="' + student.id + '" data-field="ca_score" style="width:70px;" /></td>' +
+            '<td><input type="number" min="0" max="70" step="0.5" value="' + Number(student.exam_score || 0) + '" data-student-id="' + student.id + '" data-field="exam_score" style="width:70px;" /></td>' +
             '<td>' + total + '</td>' +
             '<td>' + grade + '</td>' +
             '<td>' + remark + '</td>' +
@@ -249,6 +249,14 @@
           exam_score: Number(examInput ? examInput.value || 0 : 0)
         };
       });
+
+      const invalidRow = rows.find(function (row) {
+        return row.ca_score < 0 || row.ca_score > 30 || row.exam_score < 0 || row.exam_score > 70;
+      });
+      if (invalidRow) {
+        setStatus('CA scores must be between 0 and 30, and exam scores between 0 and 70.', 'error');
+        return;
+      }
 
       setStatus('Saving subject results...', '');
       try {

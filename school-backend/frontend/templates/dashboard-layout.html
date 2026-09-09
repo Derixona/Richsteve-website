@@ -23,7 +23,7 @@
   </head>
 
   <body>
-    <aside class="sidebar collapsed" id="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="sidebar-logo">
         <div class="sidebar-logo-name">RCCU</div>
         <div class="sidebar-logo-sub">
@@ -50,8 +50,13 @@
         <a href="/admin/students" class="sidebar-nav-link">Students</a>
         <a href="/admin/parents" class="sidebar-nav-link">Parents</a>
         <a href="/admin/teachers" class="sidebar-nav-link">Teachers</a>
+        <a href="/admin/classes" class="sidebar-nav-link">Classes</a>
+        <a href="/admin/academic-sessions" class="sidebar-nav-link">Academic Sessions</a>
         <a href="/admin/payments" class="sidebar-nav-link">Payments</a>
         <a href="/admin/results" class="sidebar-nav-link">Results</a>
+        <a href="/admin/promotion" class="sidebar-nav-link">Promotion</a>
+        <a href="/admin/graduated-students" class="sidebar-nav-link">Graduated Students</a>
+        <a href="/admin/emails" class="sidebar-nav-link">Emails</a>
         <a href="/admin/settings" class="sidebar-nav-link">Settings</a>
       </nav>
       {{ else if eq .Role "staff" }}
@@ -85,6 +90,11 @@
           >Compile Results</a
         >
         <a href="/admin-staff/results" class="sidebar-nav-link">Results</a>
+        <a href="/admin-staff/classes" class="sidebar-nav-link">Classes</a>
+        <a href="/admin-staff/promotion" class="sidebar-nav-link">Promotion</a>
+        <a href="/admin-staff/graduated-students" class="sidebar-nav-link"
+          >Graduated Students</a
+        >
       </nav>
       {{ else if eq .Role "student" }}
       <div class="admin-profile">

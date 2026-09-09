@@ -18,7 +18,7 @@ func NotifyStudentAndParent(db *sql.DB, student models.Student, subject, body st
 		return studentErr
 	}
 	var parent models.Parent
-	err := db.QueryRow(`SELECT id, full_name, email FROM parents WHERE child_reg_number = ? LIMIT 1`, student.RegNumber).Scan(&parent.ID, &parent.FullName, &parent.Email)
+	err := db.QueryRow(`SELECT id, full_name, email FROM parents WHERE child_reg_number = $1 LIMIT 1`, student.RegNumber).Scan(&parent.ID, &parent.FullName, &parent.Email)
 	if err == nil && parent.Email != "" {
 		parentBody := fmt.Sprintf("Dear %s (Parent/Guardian of %s),\n\n%s", parent.FullName, student.FullName, body)
 		if err := email.SendEmail(parent.Email, subject, parentBody); studentErr == nil && err != nil {

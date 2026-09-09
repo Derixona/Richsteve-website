@@ -182,7 +182,7 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 
 	// Verify the user is a student
 	var studentID int
-	if err := h.DB.QueryRow("SELECT id FROM students WHERE id = ?", userID).Scan(&studentID); err != nil {
+	if err := h.DB.QueryRow("SELECT id FROM students WHERE id = $1", userID).Scan(&studentID); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
 	}
@@ -231,7 +231,7 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 
 	// Update database with avatar path
 	avatarPath := "/static/uploads/avatars/" + filename
-	if _, err := h.DB.Exec("UPDATE students SET avatar_path = ? WHERE id = ?", avatarPath, studentID); err != nil {
+	if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", avatarPath, studentID); err != nil {
 		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
 		return
@@ -311,7 +311,7 @@ func (h *AdminSettingsHandler) GetTeacherProfile(w http.ResponseWriter, r *http.
 
 	var teacher models.Teacher
 	if err := h.DB.QueryRow(
-		"SELECT id, full_name, email, phone_number, subject, employee_role, avatar_path FROM teachers WHERE id = ?",
+		"SELECT id, full_name, email, phone_number, subject, employee_role, avatar_path FROM teachers WHERE id = $1",
 		userID,
 	).Scan(&teacher.ID, &teacher.FullName, &teacher.Email, &teacher.PhoneNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.AvatarPath); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
@@ -333,7 +333,7 @@ func (h *AdminSettingsHandler) UpdateTeacherAvatar(w http.ResponseWriter, r *htt
 
 	// Verify the user is a teacher
 	var teacherID int
-	if err := h.DB.QueryRow("SELECT id FROM teachers WHERE id = ?", userID).Scan(&teacherID); err != nil {
+	if err := h.DB.QueryRow("SELECT id FROM teachers WHERE id = $1", userID).Scan(&teacherID); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
 	}
@@ -382,7 +382,7 @@ func (h *AdminSettingsHandler) UpdateTeacherAvatar(w http.ResponseWriter, r *htt
 
 	// Update database with avatar path
 	avatarPath := "/static/uploads/avatars/" + filename
-	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = ? WHERE id = ?", avatarPath, teacherID); err != nil {
+	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = $1 WHERE id = $2", avatarPath, teacherID); err != nil {
 		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
 		return

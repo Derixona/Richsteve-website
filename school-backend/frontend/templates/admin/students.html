@@ -32,24 +32,24 @@
 
     <div class="stats-grid">
       <div class="stat-card navy">
-        <div class="stat-label">Total Students</div>
+        <div class="stat-label">Total Active Students</div>
         <div class="stat-number">{{ len .Students }}</div>
         <div class="stat-sub">Registered accounts</div>
       </div>
       <div class="stat-card green">
-        <div class="stat-label">First login</div>
-        <div class="stat-number">{{ len .Students }}</div>
-        <div class="stat-sub">Account records available</div>
+        <div class="stat-label">Pending First Login</div>
+        <div class="stat-number">{{ .FirstLoginPending }}</div>
+        <div class="stat-sub">Have not yet changed password</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Directory</div>
-        <div class="stat-number">{{ len .Students }}</div>
-        <div class="stat-sub">Current database results</div>
+        <div class="stat-label">Male Students</div>
+        <div class="stat-number">{{ .MaleCount }}</div>
+        <div class="stat-sub">Gender on file</div>
       </div>
       <div class="stat-card red">
-        <div class="stat-label">Payment total</div>
-        <div class="stat-number">{{ len .Students }}</div>
-        <div class="stat-sub">Payment review in progress</div>
+        <div class="stat-label">Female Students</div>
+        <div class="stat-number">{{ .FemaleCount }}</div>
+        <div class="stat-sub">Gender on file</div>
       </div>
     </div>
 
@@ -84,6 +84,7 @@
             <th>Reg Number</th>
             <th>Name</th>
             <th>Class</th>
+            <th>Gender</th>
             <th>Phone</th>
             <th>Status</th>
             <th>Actions</th>
@@ -98,8 +99,9 @@
             <td><strong>{{ .RegNumber }}</strong></td>
             <td>{{ .FullName }}</td>
             <td>{{ .Class }}</td>
+            <td>{{ if .Gender }}{{ .Gender }}{{ else }}-{{ end }}</td>
             <td>{{ .PhoneNumber }}</td>
-            <td><span class="badge badge-paid">Registered</span></td>
+            <td>{{ if .IsFirstLogin }}<span class="badge badge-pending">Pending first login</span>{{ else }}<span class="badge badge-paid">Active</span>{{ end }}</td>
             <td class="action-cell">
               <button
                 class="small-btn"

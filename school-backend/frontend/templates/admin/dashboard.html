@@ -19,7 +19,7 @@
         </p>
       </div>
       <div class="page-intro-meta">
-        <span class="page-chip">Live updates</span>
+        <span class="page-chip">{{ .CurrentSession }} - {{ .CurrentTerm }}</span>
         <span class="page-chip accent"
           >Today: {{ .NewRegistrations }} new entries</span
         >
@@ -35,7 +35,7 @@
       <div class="stat-card green">
         <div class="stat-label">Teacher Present</div>
         <div class="stat-number">{{ .TeachersPresent }}</div>
-        <div class="stat-sub">Out of 22 today</div>
+        <div class="stat-sub">Out of {{ .TotalTeachers }} teachers</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">New Registrations</div>
@@ -47,6 +47,19 @@
         <div class="stat-number">{{ .PendingPayments }}</div>
         <div class="stat-sub">Student Outstanding</div>
         <a href="/admin/payments" class="card-link">Review Payments</a>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Teachers</div>
+        <div class="stat-number">{{ .TotalTeachers }}</div>
+        <div class="stat-sub">Registered staff</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Parents</div>
+        <div class="stat-number">{{ .TotalParents }}</div>
+        <div class="stat-sub">Registered accounts</div>
       </div>
     </div>
 

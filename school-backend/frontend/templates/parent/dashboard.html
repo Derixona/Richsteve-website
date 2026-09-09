@@ -29,7 +29,7 @@
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
     <div class="topbar-title">Parent Dashboard</div>
-    <div class="topbar-date">{{ .ParentName }} | Monday, June 2025</div>
+    <div class="topbar-date">{{ .ParentName }} | {{ .CurrentSession }} - {{ .CurrentTerm }}</div>
   </div>
 
   <div class="page-body">
@@ -59,29 +59,11 @@
       </div>
       <div class="stat-card">
         <div class="stat-label">Payment Status</div>
-        <div class="stat-number" style="color: var(--success-color)">Paid</div>
+        <div class="stat-number">{{ .PaymentStatus }}</div>
       </div>
       <div class="stat-card red">
-        <div class="stat-label">Next Payment Due</div>
-        <div class="stat-number">₦15,000</div>
-      </div>
-    </div>
-
-    <div class="summary-grid">
-      <div class="summary-card">
-        <h4>Attendance</h4>
-        <strong>94%</strong>
-        <div class="student-insight-sub">Consistent this term</div>
-      </div>
-      <div class="summary-card accent">
-        <h4>Average Grade</h4>
-        <strong>B+</strong>
-        <div class="student-insight-sub">Strong core subjects</div>
-      </div>
-      <div class="summary-card">
-        <h4>Open Notices</h4>
-        <strong>2</strong>
-        <div class="student-insight-sub">New school updates</div>
+        <div class="stat-label">Current Session</div>
+        <div class="stat-number" style="font-size:1.1rem;">{{ .CurrentSession }}</div>
       </div>
     </div>
 
@@ -92,29 +74,14 @@
           <a href="/parent/news" class="card-link">View All →</a>
         </div>
         <div class="notice-list">
-          <div class="notice-item">
-            <h4>Mid-Term Break Announcement</h4>
-            <p>
-              Students are to proceed on mid-term break from Thursday 20th to
-              Monday 24th.
-            </p>
-            <span class="notice-date">Posted: June 15, 2025</span>
-          </div>
-          <div class="notice-item">
-            <h4>PTA Meeting Scheduled</h4>
-            <p>
-              Parents are invited to the General PTA meeting holding on
-              Saturday, June 25th at 10:00 AM.
-            </p>
-            <span class="notice-date">Posted: June 10, 2025</span>
-          </div>
+          <p>No announcements have been posted yet. Check back later, or contact the school office directly for urgent updates.</p>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-title">Child's Recent Results</div>
-          <a href="/student/result" class="card-link">View Full Results →</a>
+          <a href="/parent/result" class="card-link">View Full Results →</a>
         </div>
         <table class="data-table">
           <thead>
@@ -125,16 +92,17 @@
             </tr>
           </thead>
           <tbody>
+            {{ range .RecentResults }}
             <tr>
-              <td>Mathematics</td>
-              <td>85</td>
-              <td><span class="badge badge-paid">A</span></td>
+              <td>{{ .Subject }}</td>
+              <td>{{ .TotalScore }}</td>
+              <td><span class="badge badge-paid">{{ .Grade }}</span></td>
             </tr>
+            {{ else }}
             <tr>
-              <td>English Language</td>
-              <td>78</td>
-              <td><span class="badge badge-pending">B</span></td>
+              <td colspan="3" style="text-align:center">No published results yet.</td>
             </tr>
+            {{ end }}
           </tbody>
         </table>
       </div>

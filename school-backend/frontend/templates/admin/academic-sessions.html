@@ -1,0 +1,155 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (!token || role !== "admin") {
+      window.location.href = "/login";
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Academic Sessions</div>
+    <div class="topbar-date">Session & term control</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Academic structure</div>
+        <h2>Manage sessions and terms centrally.</h2>
+        <p>
+          Registration, result entry, and payments automatically use
+          whichever session and term are marked <strong>Active</strong>
+          below -- nobody has to type the session name into a form again.
+        </p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title">Create a new session</div>
+      </div>
+      <form id="newSessionForm" class="field-row single-field-row" onsubmit="return false;">
+        <div class="field-wrap">
+          <label for="newSessionName">Session name (e.g. 2027/2028)</label>
+          <input id="newSessionName" type="text" placeholder="2027/2028" required />
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="login-btn">Create session</button>
+        </div>
+      </form>
+      <div id="sessionFormStatus" class="form-status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><div class="card-title">Sessions</div></div>
+      <div id="sessionsList"></div>
+    </section>
+  </div>
+</main>
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+    const sessionsList = document.getElementById("sessionsList");
+    const sessionFormStatus = document.getElementById("sessionFormStatus");
+
+    async function loadSessions() {
+      try {
+        const response = await fetch("/academic/sessions", { headers });
+        const sessions = await response.json();
+        if (!Array.isArray(sessions) || sessions.length === 0) {
+          sessionsList.innerHTML = "<p>No academic sessions have been created yet.</p>";
+          return;
+        }
+        sessionsList.innerHTML = sessions.map(function (session) {
+          const terms = (session.terms || []).map(function (term) {
+            const activeBadge = term.status === "active"
+              ? '<span class="badge badge-paid">Active</span>'
+              : '<span class="badge badge-pending">' + term.status + "</span>";
+            const activateBtn = term.status === "active"
+              ? ""
+              : '<button type="button" class="small-btn" onclick="window.__activateTerm(' + term.id + ')">Make active</button>';
+            return '<div class="attendance-row"><div class="attendance-name">' + term.name + "</div>" + activeBadge + " " + activateBtn + "</div>";
+          }).join("") || "<p>No terms created yet for this session.</p>";
+
+          const sessionBadge = session.status === "active"
+            ? '<span class="badge badge-paid">Active session</span>'
+            : '<span class="badge badge-pending">Inactive</span>';
+          const activateSessionBtn = session.status === "active"
+            ? ""
+            : '<button type="button" class="small-btn" onclick="window.__activateSession(' + session.id + ')">Make current session</button>';
+
+          return '<div class="card" style="margin-bottom:16px;">' +
+            '<div class="card-header"><div class="card-title">' + session.name + " " + sessionBadge + "</div>" + activateSessionBtn + "</div>" +
+            terms +
+            '<form class="field-row single-field-row" style="margin-top:12px;" onsubmit="window.__createTerm(event, ' + session.id + ')">' +
+              '<div class="field-wrap"><input type="text" placeholder="New term name (e.g. First Term)" data-new-term-input required /></div>' +
+              '<div class="form-actions"><button type="submit" class="small-btn secondary">Add term</button></div>' +
+            "</form>" +
+          "</div>";
+        }).join("");
+      } catch (error) {
+        sessionsList.innerHTML = "<p>Failed to load sessions.</p>";
+      }
+    }
+
+    window.__activateSession = async function (id) {
+      await fetch("/academic/sessions/" + id + "/activate", { method: "PUT", headers });
+      loadSessions();
+    };
+
+    window.__activateTerm = async function (id) {
+      await fetch("/academic/terms/" + id + "/activate", { method: "PUT", headers });
+      loadSessions();
+    };
+
+    window.__createTerm = async function (event, sessionId) {
+      event.preventDefault();
+      const input = event.target.querySelector("[data-new-term-input]");
+      const name = input.value.trim();
+      if (!name) return;
+      try {
+        const response = await fetch("/academic/sessions/" + sessionId + "/terms", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ name: name }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Failed to create term");
+        input.value = "";
+        loadSessions();
+      } catch (error) {
+        alert(error.message);
+      }
+    };
+
+    document.getElementById("newSessionForm").addEventListener("submit", async function () {
+      const name = document.getElementById("newSessionName").value.trim();
+      if (!name) return;
+      sessionFormStatus.textContent = "Creating session...";
+      try {
+        const response = await fetch("/academic/sessions", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ name: name }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Failed to create session");
+        sessionFormStatus.className = "form-status success";
+        sessionFormStatus.textContent = "Session created. Mark it active when you are ready to use it.";
+        document.getElementById("newSessionName").value = "";
+        loadSessions();
+      } catch (error) {
+        sessionFormStatus.className = "form-status error";
+        sessionFormStatus.textContent = error.message;
+      }
+    });
+
+    loadSessions();
+  })();
+</script>
+{{ end }}

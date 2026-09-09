@@ -67,7 +67,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	switch creds.Role {
 	case "student":
 		var student models.Student
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM students WHERE email = ? OR reg_number = ?", identifier, identifier).Scan(&student.ID, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM students WHERE email = $1 OR reg_number = $1", identifier).Scan(&student.ID, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
@@ -79,7 +79,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		authenticatedRole = strings.ToLower(strings.TrimSpace(student.Role))
 	case "teacher":
 		var teacher models.Teacher
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM teachers WHERE email = ? OR employee_number = ?", identifier, identifier).Scan(&teacher.ID, &teacher.PasswordHashed, &teacher.Role); err != nil {
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM teachers WHERE email = $1 OR employee_number = $1", identifier).Scan(&teacher.ID, &teacher.PasswordHashed, &teacher.Role); err != nil {
 			log.Printf("teacher login lookup failed for %q: %v", identifier, err)
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
@@ -97,7 +97,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		authenticatedRole = "teacher"
 	case "parent":
 		var parent models.Parent
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM parents WHERE email = ? OR user_name = ?", identifier, identifier).Scan(&parent.ID, &parent.PasswordHashed, &parent.Role); err != nil || !helpers.CheckPasswordMatch(parent.PasswordHashed, creds.Password) {
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM parents WHERE email = $1 OR user_name = $1", identifier).Scan(&parent.ID, &parent.PasswordHashed, &parent.Role); err != nil || !helpers.CheckPasswordMatch(parent.PasswordHashed, creds.Password) {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
@@ -161,7 +161,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := helpers.GenerateToken(userID)
+	token, err := helpers.GenerateToken(userID, authenticatedRole)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to generate token")
 		return
@@ -236,9 +236,9 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var passwordHash, role string
-	if err := h.DB.QueryRow("SELECT password_hashed, role FROM students WHERE id = ?", userID).Scan(&passwordHash, &role); err != nil {
-		if err := h.DB.QueryRow("SELECT password_hashed, role FROM teachers WHERE id = ?", userID).Scan(&passwordHash, &role); err != nil {
-			if err := h.DB.QueryRow("SELECT password_hashed, role FROM parents WHERE id = ?", userID).Scan(&passwordHash, &role); err != nil {
+	if err := h.DB.QueryRow("SELECT password_hashed, role FROM students WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
+		if err := h.DB.QueryRow("SELECT password_hashed, role FROM teachers WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
+			if err := h.DB.QueryRow("SELECT password_hashed, role FROM parents WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
 				http.Error(w, "User not found", http.StatusUnauthorized)
 				return
 			}
@@ -261,7 +261,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tableName := role + "s"
-	result, err := h.DB.Exec("UPDATE "+tableName+" SET password_hashed = ?, is_first_login = ? WHERE id = ?", newHash, false, userID)
+	result, err := h.DB.Exec("UPDATE "+tableName+" SET password_hashed = $1, is_first_login = $2 WHERE id = $3", newHash, false, userID)
 	if err != nil {
 		http.Error(w, "Failed to update password", http.StatusInternalServerError)
 		return
@@ -272,7 +272,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if role == "student" {
 		var student models.Student
-		if err := h.DB.QueryRow("SELECT id, full_name, email, reg_number FROM students WHERE id = ?", userID).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber); err == nil {
+		if err := h.DB.QueryRow("SELECT id, full_name, email, reg_number FROM students WHERE id = $1", userID).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber); err == nil {
 			body := fmt.Sprintf("Dear %s,\n\nYour password has been changed.\nIf you did not make this change please contact the school immediately.\n\nRegards,\nRichsteve Academy", student.FullName)
 			if err := helpers.NotifyStudentAndParent(h.DB, student, "Password Changed", body); err != nil {
 				log.Printf("Warning: password notification failed: %v", err)

@@ -21,7 +21,7 @@ func NewNotificationService(db *sql.DB) *NotificationService {
 // SendStudentNotification sends an email to a student
 func (ns *NotificationService) SendStudentNotification(studentID int, subject, message string) error {
 	var studentEmail string
-	if err := ns.DB.QueryRow("SELECT email FROM students WHERE id = ?", studentID).Scan(&studentEmail); err != nil {
+	if err := ns.DB.QueryRow("SELECT email FROM students WHERE id = $1", studentID).Scan(&studentEmail); err != nil {
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("student not found")
 		}
@@ -43,7 +43,7 @@ func (ns *NotificationService) SendStudentNotification(studentID int, subject, m
 // SendParentNotification sends an email to a parent
 func (ns *NotificationService) SendParentNotification(parentID int, subject, message string) error {
 	var parentEmail string
-	if err := ns.DB.QueryRow("SELECT email FROM parents WHERE id = ?", parentID).Scan(&parentEmail); err != nil {
+	if err := ns.DB.QueryRow("SELECT email FROM parents WHERE id = $1", parentID).Scan(&parentEmail); err != nil {
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("parent not found")
 		}
@@ -89,7 +89,7 @@ func (ns *NotificationService) SendStudentAndParentNotification(studentID int, s
 
 // GetStudentParents retrieves all parent IDs linked to a student
 func (ns *NotificationService) GetStudentParents(studentID int) ([]int, error) {
-	query := "SELECT parent_id FROM parent_children WHERE student_id = ?"
+	query := "SELECT parent_id FROM parent_children WHERE student_id = $1"
 	rows, err := ns.DB.Query(query, studentID)
 	if err != nil {
 		return nil, fmt.Errorf("query parents: %w", err)
@@ -112,18 +112,18 @@ func (ns *NotificationService) GetStudentParents(studentID int) ([]int, error) {
 func (ns *NotificationService) NotifyResultPublication(classID int, sessionID int, termID int) error {
 	// Get class name, session name, term name
 	var className, sessionName, termName string
-	if err := ns.DB.QueryRow("SELECT name FROM classes WHERE id = ?", classID).Scan(&className); err != nil {
+	if err := ns.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
 		return fmt.Errorf("get class: %w", err)
 	}
-	if err := ns.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = ?", sessionID).Scan(&sessionName); err != nil {
+	if err := ns.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
 		return fmt.Errorf("get session: %w", err)
 	}
-	if err := ns.DB.QueryRow("SELECT name FROM terms WHERE id = ?", termID).Scan(&termName); err != nil {
+	if err := ns.DB.QueryRow("SELECT name FROM terms WHERE id = $1", termID).Scan(&termName); err != nil {
 		return fmt.Errorf("get term: %w", err)
 	}
 
 	// Get all students in the class
-	query := "SELECT id FROM students WHERE class = ? AND is_active = 1"
+	query := "SELECT id FROM students WHERE class = $1 AND is_active = TRUE"
 	rows, err := ns.DB.Query(query, className)
 	if err != nil {
 		return fmt.Errorf("query students: %w", err)
@@ -168,7 +168,7 @@ func (ns *NotificationService) NotifyResultPublication(classID int, sessionID in
 // NotifyPayment sends payment notifications to student and parent
 func (ns *NotificationService) NotifyPayment(studentID int, paymentAmount float64, paymentStatus string) error {
 	var studentName string
-	if err := ns.DB.QueryRow("SELECT full_name FROM students WHERE id = ?", studentID).Scan(&studentName); err != nil {
+	if err := ns.DB.QueryRow("SELECT full_name FROM students WHERE id = $1", studentID).Scan(&studentName); err != nil {
 		return fmt.Errorf("get student: %w", err)
 	}
 

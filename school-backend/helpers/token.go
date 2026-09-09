@@ -9,12 +9,6 @@ import (
 	"time"
 )
 
-type Token struct {
-	Token    string
-	UserId   string
-	ExpireAt time.Time
-}
-
 var sessionDB *sql.DB
 
 // SetSessionDB stores the active database handle used for session persistence.
@@ -23,8 +17,12 @@ func SetSessionDB(db *sql.DB) {
 	sessionDB = db
 }
 
-// EnsureSessionTable creates the sessions table if it does not already exist.
-// It receives no arguments and makes the database-backed session model available to the app.
+// EnsureSessionTable creates the sessions table if it does not already
+// exist, and upgrades it in place if it was created by an older version of
+// this app. Sessions now store a signed JWT (see helpers/jwt.go) rather than
+// a bare random string, purely so that a logged-out/expired token can be
+// revoked server-side -- the JWT's signature and expiry are still verified
+// independently on every request in ValidateToken.
 func EnsureSessionTable() error {
 	if sessionDB == nil {
 		return fmt.Errorf("session database is not configured")
@@ -32,41 +30,52 @@ func EnsureSessionTable() error {
 
 	_, err := sessionDB.Exec(`
 		CREATE TABLE IF NOT EXISTS sessions (
-			token VARCHAR(128) NOT NULL,
+			token TEXT PRIMARY KEY,
 			user_id VARCHAR(128) NOT NULL,
-			expires_at DATETIME NOT NULL,
-			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			PRIMARY KEY (token)
-		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+			role VARCHAR(30) NOT NULL DEFAULT '',
+			expires_at TIMESTAMPTZ NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)
 	`)
 	if err != nil {
 		return fmt.Errorf("create sessions table: %w", err)
 	}
+	// Defensive upgrades for databases created by earlier versions of this
+	// app, where "role" didn't exist yet and "token" was a short VARCHAR
+	// (too small to hold a JWT).
+	if _, err := sessionDB.Exec(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS role VARCHAR(30) NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("add role column to sessions table: %w", err)
+	}
+	if _, err := sessionDB.Exec(`ALTER TABLE sessions ALTER COLUMN token TYPE TEXT`); err != nil {
+		return fmt.Errorf("widen sessions token column: %w", err)
+	}
+	if _, err := sessionDB.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id)`); err != nil {
+		return fmt.Errorf("create sessions index: %w", err)
+	}
+	if _, err := sessionDB.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at)`); err != nil {
+		return fmt.Errorf("create sessions expiry index: %w", err)
+	}
 	return nil
 }
 
-// GenerateToken creates a random token, saves it in the database, and returns it to the caller.
-// It receives the authenticated user ID, stores the token with an expiry date, and returns the token string.
-func GenerateToken(userID string) (string, error) {
-	if strings.TrimSpace(userID) == "" {
-		return "", fmt.Errorf("user ID is required")
+// GenerateToken issues a signed JWT (see GenerateJWT) for the given user ID
+// and role, and records it in the sessions table so that logout can revoke
+// it before its natural expiry.
+func GenerateToken(userID, role string) (string, error) {
+	token, expiresAt, err := GenerateJWT(userID, role)
+	if err != nil {
+		return "", err
 	}
 	if sessionDB == nil {
 		return "", fmt.Errorf("session database is not configured")
 	}
 
-	rawBytes := make([]byte, 32)
-	if _, err := rand.Read(rawBytes); err != nil {
-		return "", fmt.Errorf("error generating token: %w", err)
-	}
-
-	token := hex.EncodeToString(rawBytes)
-	expiryTime := time.Now().Add(24 * time.Hour)
 	if _, err := sessionDB.Exec(
-		"INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), expires_at = VALUES(expires_at), created_at = VALUES(created_at)",
+		"INSERT INTO sessions (token, user_id, role, expires_at, created_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, role = EXCLUDED.role, expires_at = EXCLUDED.expires_at, created_at = EXCLUDED.created_at",
 		token,
 		userID,
-		expiryTime,
+		strings.ToLower(strings.TrimSpace(role)),
+		expiresAt,
 		time.Now(),
 	); err != nil {
 		return "", fmt.Errorf("save token to database: %w", err)
@@ -74,24 +83,38 @@ func GenerateToken(userID string) (string, error) {
 	return token, nil
 }
 
-// ValidateToken checks whether a token exists, is still valid, and belongs to a logged-in user.
-// It receives the token string and returns the user ID plus whether it is valid.
-func ValidateToken(token string) (string, bool) {
-	if sessionDB == nil || strings.TrimSpace(token) == "" {
-		return "", false
+// ValidateToken verifies the JWT's signature and expiry locally, then
+// confirms it hasn't been revoked (e.g. via logout) by checking that a
+// matching, unexpired row still exists in the sessions table. Both checks
+// must pass: a validly-signed-but-logged-out token, and an unexpired
+// session row for a token with a bad/expired signature, are both rejected.
+func ValidateToken(token string) (userID string, role string, ok bool) {
+	if strings.TrimSpace(token) == "" {
+		return "", "", false
 	}
 
-	var userID string
+	claims, err := ParseJWT(token)
+	if err != nil {
+		return "", "", false
+	}
+
+	if sessionDB == nil {
+		return "", "", false
+	}
+
 	var expiresAt time.Time
-	if err := sessionDB.QueryRow("SELECT user_id, expires_at FROM sessions WHERE token = ?", token).Scan(&userID, &expiresAt); err != nil {
-		return "", false
+	if err := sessionDB.QueryRow("SELECT expires_at FROM sessions WHERE token = $1", token).Scan(&expiresAt); err != nil {
+		// No matching session row means the token was revoked (logout) or
+		// never issued by this server.
+		return "", "", false
 	}
 
 	if time.Now().After(expiresAt) {
 		DeleteToken(token)
-		return "", false
+		return "", "", false
 	}
-	return userID, true
+
+	return claims.UserID, claims.Role, true
 }
 
 // DeleteToken removes a token from the session table when a user logs out or a token expires.
@@ -100,7 +123,7 @@ func DeleteToken(token string) {
 	if sessionDB == nil || strings.TrimSpace(token) == "" {
 		return
 	}
-	_, _ = sessionDB.Exec("DELETE FROM sessions WHERE token = ?", token)
+	_, _ = sessionDB.Exec("DELETE FROM sessions WHERE token = $1", token)
 }
 
 // GenerateTempPassword creates a short random password to send to a new teacher or parent.

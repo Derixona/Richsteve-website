@@ -877,7 +877,8 @@ body {
     transition: left 0.2s ease;
   }
 
-  .sidebar.active {
+  .sidebar.active,
+  .sidebar.open {
     left: 0;
   }
 

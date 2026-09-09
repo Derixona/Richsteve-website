@@ -4,44 +4,82 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"school-backend/helpers"
 
-	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 )
 
-func ConnectDB() (*sql.DB, error) {
-	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("failed loading .env file: %w", err)
-	}
-
+// buildDSNFromParts assembles a PostgreSQL connection string from discrete
+// environment variables. This is kept as a fallback for local development
+// setups that prefer DB_HOST/DB_USER/etc. over a single DATABASE_URL.
+func buildDSNFromParts() (string, bool) {
 	user := os.Getenv("DB_USER")
 	password := os.Getenv("DB_PASSWORD")
 	host := os.Getenv("DB_HOST")
 	port := os.Getenv("DB_PORT")
 	name := os.Getenv("DB_NAME")
 
-	if user == "" || password == "" || host == "" || port == "" || name == "" {
-		return nil, fmt.Errorf("database environment variables are not fully configured")
+	if user == "" || host == "" || port == "" || name == "" {
+		return "", false
 	}
 
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true&loc=UTC", user, password, host, port, name)
+	sslMode := os.Getenv("DB_SSLMODE")
+	if sslMode == "" {
+		sslMode = "require"
+	}
 
-	db, err := sql.Open("mysql", dsn)
+	userInfo := url.UserPassword(user, password)
+	dsn := fmt.Sprintf("postgres://%s@%s:%s/%s?sslmode=%s", userInfo.String(), host, port, name, sslMode)
+	return dsn, true
+}
+
+// resolveDSN returns the PostgreSQL connection string to use, preferring
+// DATABASE_URL (the standard way to connect to Neon) and falling back to
+// discrete DB_* variables for local setups.
+func resolveDSN() (string, error) {
+	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
+		return dsn, nil
+	}
+
+	if dsn, ok := buildDSNFromParts(); ok {
+		return dsn, nil
+	}
+
+	return "", fmt.Errorf("database is not configured: set DATABASE_URL (recommended for Neon) or DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME")
+}
+
+// ConnectDB opens a connection pool to the PostgreSQL database (Neon or any
+// other PostgreSQL-compatible server), verifies connectivity, and prepares
+// the session table used for authentication tokens.
+func ConnectDB() (*sql.DB, error) {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("failed loading .env file: %w", err)
+	}
+
+	dsn, err := resolveDSN()
+	if err != nil {
+		return nil, err
+	}
+
+	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("can't create handle for future connection: %w", err)
 	}
 
-	db.SetMaxOpenConns(25)
+	db.SetMaxOpenConns(20)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxIdleTime(2 * time.Minute)
 
 	if err := db.Ping(); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("can't establish connection: %w", err)
+		return nil, fmt.Errorf("can't establish connection to PostgreSQL: %w", err)
 	}
 
 	helpers.SetSessionDB(db)
