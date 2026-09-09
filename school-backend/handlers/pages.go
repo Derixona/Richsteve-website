@@ -332,6 +332,13 @@ func (h *PageHandler) GraduatedStudents(w http.ResponseWriter, r *http.Request) 
 	h.render(w, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/graduated-students.html"}, "dashboard-layout", map[string]interface{}{"Title": "Graduated Students", "Role": role, "UserName": "Admin"})
 }
 
+// FeeStructures renders the admin page for defining what is due per
+// class/session/term -- the source of truth the student payment page and
+// Paystack initialization both read from.
+func (h *PageHandler) FeeStructures(w http.ResponseWriter, r *http.Request) {
+	h.render(w, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/fees.html"}, "dashboard-layout", map[string]interface{}{"Title": "Fee Structures", "Role": "admin", "UserName": "Admin"})
+}
+
 func (h *PageHandler) AdminStaffDashboard(w http.ResponseWriter, r *http.Request) {
 	var totalStudents, totalParents, readyResults, pendingReview int
 	// NOTE: publication status lives on result_publications (one row per
@@ -705,7 +712,8 @@ func (h *PageHandler) ParentResult(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: parent record not found for the logged-in user", nil)
 		return
 	}
-	h.render(w, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/result.html"}, "dashboard-layout", map[string]interface{}{"Title": "Child Results", "Role": "parent", "UserName": parent.FullName})
+	children := h.linkedChildren(parent.ID)
+	h.render(w, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/result.html"}, "dashboard-layout", map[string]interface{}{"Title": "Child Results", "Role": "parent", "UserName": parent.FullName, "Children": children})
 }
 func (h *PageHandler) News(w http.ResponseWriter, r *http.Request) {
 	parent, ok := h.currentParent(r)

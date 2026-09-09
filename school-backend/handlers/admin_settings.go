@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -146,23 +147,47 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Get current password from environment
-	currentHash := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH"))
-	if currentHash == "" {
-		currentHash = strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH_B64"))
-		if currentHash != "" {
-			// Decode base64 if needed (for compatibility)
-			log.Printf("Warning: Using base64-encoded password hash - consider updating to plain hash")
+	// Resolve the admin account's baseline hash from the environment. The
+	// account is identified by ADMIN_ID (not the context user ID, which is
+	// always the literal string "admin" for session-tracking purposes) so
+	// this matches the key used by the login handler's override lookup.
+	adminID := strings.TrimSpace(os.Getenv("ADMIN_ID"))
+	baselineHash := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH"))
+	if baselineHash == "" {
+		if b64 := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH_B64")); b64 != "" {
+			if decoded, err := base64.StdEncoding.DecodeString(b64); err == nil {
+				baselineHash = strings.TrimSpace(string(decoded))
+			}
 		}
 	}
+	if adminID == "" || baselineHash == "" {
+		writeJSONError(w, http.StatusInternalServerError, "Admin account is not configured")
+		return
+	}
 
-	// Verify current password
-	if !helpers.CheckPasswordMatch(currentHash, req.CurrentPassword) {
+	// Verify current password against whichever hash is authoritative right
+	// now: a previously-saved override, or the environment baseline.
+	effectiveHash := helpers.EffectiveAdminPasswordHash(h.DB, adminID, baselineHash)
+	if !helpers.CheckPasswordMatch(effectiveHash, req.CurrentPassword) {
 		writeJSONError(w, http.StatusUnauthorized, "Current password is incorrect")
 		return
 	}
 
-	// Update environment variable (in production, this would update a secure config system)
+	newHash, err := helpers.HashPassword(req.NewPassword)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to hash new password")
+		return
+	}
+
+	// Persist the override durably so this change actually takes effect on
+	// the next login -- previously this only logged the request and the
+	// environment-configured password kept working, which was misleading.
+	if err := helpers.SetAdminPasswordOverride(h.DB, adminID, newHash); err != nil {
+		log.Printf("failed to save admin password override: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to save new password")
+		return
+	}
+
 	log.Printf("Admin password changed by request at %s", time.Now().Format(time.RFC3339))
 
 	w.Header().Set("Content-Type", "application/json")

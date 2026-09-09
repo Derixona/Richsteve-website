@@ -1,2 +1,0 @@
-The files in this directory are only used when compiling Debian packages of the
-PostgreSQL database server. They are not required at run time.

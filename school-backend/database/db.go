@@ -87,6 +87,10 @@ func ConnectDB() (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("can't prepare session store: %w", err)
 	}
+	if err := helpers.EnsureAdminCredentialsTable(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("can't prepare admin credentials store: %w", err)
+	}
 
 	return db, nil
 }

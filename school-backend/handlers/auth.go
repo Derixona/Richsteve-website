@@ -124,7 +124,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		idMatches := creds.ID == adminID || creds.Email == adminID
-		passwordMatches := helpers.CheckPasswordMatch(adminPasswordHash, creds.Password)
+		effectiveHash := helpers.EffectiveAdminPasswordHash(h.DB, adminID, adminPasswordHash)
+		passwordMatches := helpers.CheckPasswordMatch(effectiveHash, creds.Password)
 
 		if !idMatches || !passwordMatches {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
@@ -149,7 +150,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		idMatches := creds.ID == adminStaffID || creds.Email == adminStaffID
-		passwordMatches := helpers.CheckPasswordMatch(adminStaffHash, creds.Password)
+		effectiveStaffHash := helpers.EffectiveAdminPasswordHash(h.DB, adminStaffID, adminStaffHash)
+		passwordMatches := helpers.CheckPasswordMatch(effectiveStaffHash, creds.Password)
 		if !idMatches || !passwordMatches {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return

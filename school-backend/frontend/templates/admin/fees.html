@@ -1,0 +1,204 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (!token || role !== "admin") {
+      window.location.href = "/login";
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Fee Structures</div>
+    <div class="topbar-date">School fees</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Finance</div>
+        <h2>Define what is due, per class/session/term.</h2>
+        <p>
+          Students can only ever pay amounts configured here -- they can
+          never type in an arbitrary amount on the payment page.
+        </p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><div class="card-title">Add a fee</div></div>
+      <form id="newFeeForm" class="field-row" onsubmit="return false;">
+        <div class="field-wrap">
+          <label for="feeSession">Academic session</label>
+          <select id="feeSession" required></select>
+        </div>
+        <div class="field-wrap">
+          <label for="feeTerm">Term</label>
+          <select id="feeTerm" required></select>
+        </div>
+        <div class="field-wrap">
+          <label for="feeClass">Class</label>
+          <select id="feeClass" required></select>
+        </div>
+        <div class="field-wrap">
+          <label for="feeType">Fee type</label>
+          <input id="feeType" type="text" placeholder="School Fees" value="School Fees" required />
+        </div>
+        <div class="field-wrap">
+          <label for="feeAmount">Amount (NGN)</label>
+          <input id="feeAmount" type="number" min="1" step="0.01" required />
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="login-btn">Add fee</button>
+        </div>
+      </form>
+      <div id="feeFormStatus" class="form-status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><div class="card-title">Configured fees</div></div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Session</th>
+            <th>Term</th>
+            <th>Class</th>
+            <th>Fee Type</th>
+            <th>Amount</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="feesBody"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+    const feesBody = document.getElementById("feesBody");
+    const feeFormStatus = document.getElementById("feeFormStatus");
+    const sessionSelect = document.getElementById("feeSession");
+    const termSelect = document.getElementById("feeTerm");
+    const classSelect = document.getElementById("feeClass");
+
+    function formatNaira(amount) {
+      return "\u20a6" + Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    async function loadOptions() {
+      try {
+        const [sessionsRes, classesRes] = await Promise.all([
+          fetch("/academic/sessions", { headers }),
+          fetch("/classes", { headers }),
+        ]);
+        const sessions = await sessionsRes.json();
+        const classes = await classesRes.json();
+
+        if (Array.isArray(sessions)) {
+          sessionSelect.innerHTML = sessions.map(function (s) {
+            return '<option value="' + s.id + '"' + (s.status === "active" ? " selected" : "") + ">" + s.name + (s.status === "active" ? " (active)" : "") + "</option>";
+          }).join("");
+          updateTermsForSelectedSession(sessions);
+          sessionSelect.addEventListener("change", function () {
+            updateTermsForSelectedSession(sessions);
+          });
+        }
+
+        if (Array.isArray(classes)) {
+          classSelect.innerHTML = classes.map(function (c) {
+            return '<option value="' + c.id + '">' + c.name + "</option>";
+          }).join("");
+        }
+      } catch (error) {
+        feeFormStatus.className = "form-status error";
+        feeFormStatus.textContent = "Failed to load sessions/classes.";
+      }
+    }
+
+    function updateTermsForSelectedSession(sessions) {
+      const session = sessions.find(function (s) { return String(s.id) === sessionSelect.value; });
+      const terms = (session && session.terms) || [];
+      termSelect.innerHTML = terms.length
+        ? terms.map(function (t) {
+            return '<option value="' + t.id + '"' + (t.status === "active" ? " selected" : "") + ">" + t.name + (t.status === "active" ? " (active)" : "") + "</option>";
+          }).join("")
+        : '<option value="">No terms for this session</option>';
+    }
+
+    async function loadFees() {
+      try {
+        const response = await fetch("/fees", { headers });
+        const fees = await response.json();
+        if (!Array.isArray(fees) || !fees.length) {
+          feesBody.innerHTML = '<tr><td colspan="6" class="empty-table">No fees configured yet.</td></tr>';
+          return;
+        }
+        feesBody.innerHTML = fees.map(function (f) {
+          return "<tr>" +
+            "<td>" + f.session_name + "</td>" +
+            "<td>" + f.term_name + "</td>" +
+            "<td>" + f.class_name + "</td>" +
+            "<td>" + f.fee_type + "</td>" +
+            "<td>" + formatNaira(f.amount) + "</td>" +
+            '<td><button type="button" class="small-btn secondary" onclick="window.__deleteFee(' + f.id + ')">Delete</button></td>' +
+          "</tr>";
+        }).join("");
+      } catch (error) {
+        feesBody.innerHTML = '<tr><td colspan="6" class="empty-table">Failed to load fees.</td></tr>';
+      }
+    }
+
+    window.__deleteFee = async function (id) {
+      if (!confirm("Delete this fee? Existing payments are not affected.")) return;
+      try {
+        const response = await fetch("/fees/" + id, { method: "DELETE", headers });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Failed to delete fee");
+        loadFees();
+      } catch (error) {
+        alert(error.message);
+      }
+    };
+
+    document.getElementById("newFeeForm").addEventListener("submit", async function () {
+      const payload = {
+        session_id: Number(sessionSelect.value),
+        term_id: Number(termSelect.value),
+        class_id: Number(classSelect.value),
+        fee_type: document.getElementById("feeType").value.trim() || "School Fees",
+        amount: Number(document.getElementById("feeAmount").value),
+      };
+      if (!payload.session_id || !payload.term_id || !payload.class_id || !payload.amount) {
+        feeFormStatus.className = "form-status error";
+        feeFormStatus.textContent = "Please fill in all fields with valid values.";
+        return;
+      }
+      feeFormStatus.className = "form-status";
+      feeFormStatus.textContent = "Saving...";
+      try {
+        const response = await fetch("/fees", {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Failed to create fee");
+        feeFormStatus.className = "form-status success";
+        feeFormStatus.textContent = "Fee added successfully.";
+        document.getElementById("feeAmount").value = "";
+        loadFees();
+      } catch (error) {
+        feeFormStatus.className = "form-status error";
+        feeFormStatus.textContent = error.message;
+      }
+    });
+
+    loadOptions();
+    loadFees();
+  })();
+</script>
+{{ end }}
