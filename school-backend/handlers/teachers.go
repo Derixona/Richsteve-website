@@ -23,6 +23,10 @@ type TeacherHandler struct {
 	DB *sql.DB
 }
 
+// RegisterTeachers creates a new teacher account. There is NO username
+// field -- the login identity is the teacher's email address, and a unique
+// employee number is generated automatically from a durable database
+// sequence rather than being typed in.
 func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request) {
 	var teacher models.Teacher
 	if err := json.NewDecoder(r.Body).Decode(&teacher); err != nil {
@@ -35,12 +39,13 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 	if teacher.EmployeeRole == "" {
 		teacher.EmployeeRole = "Subject Teacher"
 	}
-	if teacher.FullName == "" || teacher.Email == "" || strings.TrimSpace(teacher.UserName) == "" || strings.TrimSpace(teacher.Subject) == "" {
-		writeJSONError(w, http.StatusBadRequest, "Name, email, username, and subject are required")
+	if teacher.FullName == "" || teacher.Email == "" || strings.TrimSpace(teacher.Subject) == "" {
+		writeJSONError(w, http.StatusBadRequest, "Name, email, and subject are required")
 		return
 	}
+	teacher.UserName = teacher.Email // login identity is the email; no separate username is collected
 	var count int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM teachers WHERE email = ?", teacher.Email).Scan(&count); err != nil {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM teachers WHERE email = $1", teacher.Email).Scan(&count); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check email")
 		return
 	}
@@ -48,7 +53,6 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusConflict, "Email already registered")
 		return
 	}
-	empNumber := helpers.GenerateEmployeeNumber()
 	tempPassword, err := helpers.GenerateTempPassword()
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "password error")
@@ -60,13 +64,34 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	teacher.EmployeeNumber = empNumber
 	teacher.PasswordHashed = hashedPassword
 	teacher.IsFirstLogin = true
 	teacher.Role = "teacher"
 	teacher.CreatedAt = time.Now()
-	if _, err := h.DB.Exec("INSERT INTO teachers (full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", teacher.FullName, teacher.PhoneNumber, teacher.Email, teacher.EmployeeNumber, teacher.Subject, teacher.EmployeeRole, teacher.UserName, teacher.PasswordHashed, teacher.IsFirstLogin, teacher.Role, teacher.CreatedAt); err != nil {
-		log.Printf("failed to register teacher %q: %v", teacher.Email, err)
+
+	// Employee numbers come from a durable Postgres sequence. Retry with a
+	// fresh one on the astronomically unlikely chance of a collision with a
+	// pre-existing (e.g. legacy/manually seeded) employee_number.
+	const maxAttempts = 5
+	var insertErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		empNumber, genErr := helpers.GenerateEmployeeNumber(h.DB)
+		if genErr != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to generate employee number")
+			return
+		}
+		teacher.EmployeeNumber = empNumber
+
+		_, insertErr = h.DB.Exec("INSERT INTO teachers (full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, role, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", teacher.FullName, teacher.PhoneNumber, teacher.Email, teacher.EmployeeNumber, teacher.Subject, teacher.EmployeeRole, teacher.UserName, teacher.PasswordHashed, teacher.IsFirstLogin, teacher.Role, teacher.CreatedAt)
+		if insertErr == nil {
+			break
+		}
+		if !isUniqueViolation(insertErr) {
+			break
+		}
+	}
+	if insertErr != nil {
+		log.Printf("failed to register teacher %q: %v", teacher.Email, insertErr)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to Register Teacher")
 		return
 	}
@@ -120,9 +145,13 @@ func (h *TeacherHandler) GetTeacherByID(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusBadRequest, "Teacher ID is required")
 		return
 	}
+	if !canAccessTeacher(r, teacherID) {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
 	var teacher models.Teacher
 	var lastPresentAt sql.NullTime
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, is_present, last_present_at, avatar_path, role, created_at FROM teachers WHERE id = ?", teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.PasswordHashed, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt); err != nil {
+	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, is_present, last_present_at, avatar_path, role, created_at FROM teachers WHERE id = $1", teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.PasswordHashed, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
 	}
@@ -151,24 +180,29 @@ func (h *TeacherHandler) MarkAttendance(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if !canAccessTeacher(r, teacherID) {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+
 	var exists bool
-	if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM teachers WHERE id = ? AND role = 'teacher')", teacherID).Scan(&exists); err != nil || !exists {
+	if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM teachers WHERE id = $1 AND role = 'teacher')", teacherID).Scan(&exists); err != nil || !exists {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
 	}
 	today := time.Now().UTC().Format("2006-01-02")
 	if req.IsPresent {
-		_, err := h.DB.Exec("UPDATE teachers SET is_present = ?, last_present_at = ? WHERE id = ?", true, time.Now().UTC(), teacherID)
+		_, err := h.DB.Exec("UPDATE teachers SET is_present = $1, last_present_at = $2 WHERE id = $3", true, time.Now().UTC(), teacherID)
 		if err == nil {
-			_, err := h.DB.Exec("INSERT INTO teacher_attendance (teacher_id, attendance_date) VALUES (?, ?) ON DUPLICATE KEY UPDATE attendance_date = VALUES(attendance_date)", teacherID, today)
+			_, err := h.DB.Exec("INSERT INTO teacher_attendance (teacher_id, attendance_date) VALUES ($1, $2) ON CONFLICT (teacher_id, attendance_date) DO NOTHING", teacherID, today)
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, "Failed to mark attendance")
 			}
 		}
 	} else {
-		_, err := h.DB.Exec("UPDATE teachers SET is_present = ? WHERE id = ?", false, teacherID)
+		_, err := h.DB.Exec("UPDATE teachers SET is_present = $1 WHERE id = $2", false, teacherID)
 		if err == nil {
-			_, err := h.DB.Exec("DELETE FROM teacher_attendance WHERE teacher_id = ? AND attendance_date = ?", teacherID, today)
+			_, err := h.DB.Exec("DELETE FROM teacher_attendance WHERE teacher_id = $1 AND attendance_date = $2", teacherID, today)
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, "Failed to Delete Attendance")
 			}
@@ -196,7 +230,7 @@ func (h *TeacherHandler) DeleteTeacherByID(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, "Teacher ID is required")
 		return
 	}
-	result, err := h.DB.Exec("DELETE FROM teachers WHERE id=?", teacherID)
+	result, err := h.DB.Exec("DELETE FROM teachers WHERE id=$1", teacherID)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
@@ -254,7 +288,7 @@ func (h *TeacherHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	avatarPath := "/static/uploads/teachers/" + filename
-	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = ? WHERE id = ? AND role = 'teacher'", avatarPath, userID); err != nil {
+	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = $1 WHERE id = $2 AND role = 'teacher'", avatarPath, userID); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update avatar")
 		return
 	}

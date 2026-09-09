@@ -30,7 +30,7 @@
       const response = await fetch("/payment/all", { headers });
       if (!response.ok) return;
       const payments = await response.json();
-      const pending = payments.some((payment) => !payment.payment_succeed);
+      const pending = payments.some((payment) => payment.payment_status === "pending");
       document.getElementById("payment-status").textContent = pending
         ? "Pending"
         : "Paid";
@@ -39,13 +39,44 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", loadPaymentStatus);
+  async function loadOutstandingFees() {
+    const chip = document.getElementById("outstandingChip");
+    const amountEl = document.getElementById("outstandingAmount");
+    try {
+      const response = await fetch("/payment/outstanding", { headers });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to load fees");
+      const fees = data.fees || [];
+      const totalOutstanding = fees.reduce((sum, fee) => sum + Number(fee.outstanding || 0), 0);
+      const formatted =
+        "\u20a6" +
+        totalOutstanding.toLocaleString("en-NG", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      amountEl.textContent = totalOutstanding > 0 ? formatted : "\u20a60.00";
+      chip.textContent =
+        totalOutstanding > 0
+          ? "Outstanding: " + formatted
+          : fees.length
+            ? "All fees paid"
+            : "No fees configured yet";
+    } catch (error) {
+      chip.textContent = "Unable to load fees";
+      amountEl.textContent = "-";
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    loadPaymentStatus();
+    loadOutstandingFees();
+  });
 </script>
 <main class="main-content">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
     <div class="topbar-title">Dashboard Overview</div>
-    <div class="topbar-date">{{ .StudentName }} | Monday, June 2025</div>
+    <div class="topbar-date">{{ .StudentName }} | {{ .Session }} - {{ .Term }}</div>
   </div>
   <div class="page-body">
     <section class="page-intro">
@@ -58,7 +89,7 @@
       </div>
       <div class="page-intro-meta">
         <span class="page-chip">{{ .Term }}</span>
-        <span class="page-chip accent">Next payment due July 15</span>
+        <span class="page-chip accent" id="outstandingChip">Loading fees...</span>
       </div>
     </section>
 
@@ -72,8 +103,8 @@
         <div class="stat-number">{{ .Term }}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Next Payment Due</div>
-        <div class="stat-number">₦15,000</div>
+        <div class="stat-label">Outstanding Fees</div>
+        <div class="stat-number" id="outstandingAmount">Loading...</div>
       </div>
       <div class="stat-card red">
         <div class="stat-label">Payment Status</div>
@@ -89,24 +120,17 @@
 
     <div class="summary-grid">
       <div class="summary-card">
-        <h4>Attendance</h4>
-        <strong>94%</strong>
+        <h4>Published Results</h4>
+        <strong>{{ .PublishedCount }}</strong>
         <div class="student-insight-sub">
-          Consistent participation this term
+          Subjects published so far
         </div>
       </div>
       <div class="summary-card accent">
-        <h4>Average Grade</h4>
-        <strong>B+</strong>
+        <h4>Average Score</h4>
+        <strong>{{ .AverageScore }}</strong>
         <div class="student-insight-sub">
-          Strong improvement in core subjects
-        </div>
-      </div>
-      <div class="summary-card">
-        <h4>Assignments</h4>
-        <strong>3 pending</strong>
-        <div class="student-insight-sub">
-          Due before the next academic review
+          Across all published subjects
         </div>
       </div>
     </div>
@@ -127,18 +151,18 @@
             </tr>
           </thead>
           <tbody>
+            {{ range .RecentResults }}
             <tr>
-              <td>Mathematics</td>
-              <td>85</td>
-              <td><span class="badge badge-paid">A</span></td>
-              <td>2nd</td>
+              <td>{{ .Subject }}</td>
+              <td>{{ .TotalScore }}</td>
+              <td><span class="badge badge-paid">{{ .Grade }}</span></td>
+              <td>{{ .Term }}</td>
             </tr>
+            {{ else }}
             <tr>
-              <td>English</td>
-              <td>78</td>
-              <td><span class="badge badge-pending">B</span></td>
-              <td>2nd</td>
+              <td colspan="4" style="text-align:center">No published results yet.</td>
             </tr>
+            {{ end }}
           </tbody>
         </table>
       </div>
@@ -167,30 +191,8 @@
       <div class="card-header">
         <div class="card-title">School Notice Board</div>
       </div>
-      <div class="student-insight-card">
-        <div class="student-insight-icon">✦</div>
-        <div>
-          <div class="student-insight-title">This week</div>
-          <div class="student-insight-value">Academic Excellence Week</div>
-          <div class="student-insight-sub">
-            Special guest sessions and project showcases begin Friday.
-          </div>
-        </div>
-      </div>
       <div class="notice-list">
-        <div class="notice-item">
-          <h4>Mid-Term Break Announcement</h4>
-          <p>
-            Students are to proceed on mid-term break from Thursday 20th to
-            Monday 24th.
-          </p>
-          <span class="notice-date">Posted: June 15, 2025</span>
-        </div>
-        <div class="notice-item">
-          <h4>Inter-House Sports</h4>
-          <p>The competition will hold on July 15th. Parents are invited.</p>
-          <span class="notice-date">Posted: June 5, 2025</span>
-        </div>
+        <p>No announcements have been posted yet. Check back later, or contact the school office directly for urgent updates.</p>
       </div>
     </div>
   </div>

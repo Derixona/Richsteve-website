@@ -8,7 +8,7 @@ import (
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
-	//"strconv"
+
 	"strings"
 	"time"
 
@@ -20,18 +20,22 @@ type StudentHandler struct {
 }
 
 // RegisterStudent creates a new student account and sends a welcome email with the temporary password.
-// It receives the registration form data, validates it, hashes the password, saves the new student,
-// and returns the generated registration number.
+//
+// By design there is NO username field: the login identity is the
+// student's email address or generated registration number, and the
+// registration number itself is generated automatically from a durable
+// database sequence. The academic session is never typed in by hand -- it
+// is always the school's current active session. The class must be one of
+// the school's official classes (Primary 1-6, JSS 1-3, SS 1-3).
 func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		FullName    string `json:"full_name"`
 		PhoneNumber string `json:"phone_number"`
 		Email       string `json:"email"`
-		UserName    string `json:"user_name"`
 		Password    string `json:"password"`
 		Class       string `json:"class"`
-		Session     string `json:"session"`
+		Gender      string `json:"gender"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
@@ -41,16 +45,39 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Email = strings.TrimSpace(req.Email)
 	req.Password = strings.TrimSpace(req.Password)
-	req.UserName = strings.TrimSpace(req.UserName)
 	req.Class = strings.TrimSpace(req.Class)
-	req.Session = strings.TrimSpace(req.Session)
-	if req.FullName == "" || req.Email == "" || req.Password == "" {
-		writeJSONError(w, http.StatusBadRequest, "Name, email, and password are required")
+	req.Gender = strings.ToLower(strings.TrimSpace(req.Gender))
+	if req.FullName == "" || req.Email == "" || req.Password == "" || req.Class == "" {
+		writeJSONError(w, http.StatusBadRequest, "Name, email, class, and password are required")
+		return
+	}
+	if req.Gender != "" && req.Gender != "male" && req.Gender != "female" {
+		writeJSONError(w, http.StatusBadRequest, "Gender must be male or female")
+		return
+	}
+
+	// The class must come from the school-controlled class list -- never an
+	// arbitrary, freely-typed value.
+	okClass, err := helpers.IsOfficialClass(h.DB, req.Class)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to validate class")
+		return
+	}
+	if !okClass {
+		writeJSONError(w, http.StatusBadRequest, "Class must be one of the school's official classes")
+		return
+	}
+
+	// The academic session is never typed in manually -- it is always the
+	// school's current active session.
+	_, sessionName, err := helpers.ActiveAcademicSession(h.DB)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	var count int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE email = ?", req.Email).Scan(&count); err != nil {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE email = $1", req.Email).Scan(&count); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check email")
 		return
 	}
@@ -59,15 +86,10 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	registrationNumber := helpers.GenerateRegNumber()
 	hashedPassword, err := helpers.HashPassword(req.Password)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Password error")
 		return
-	}
-
-	if req.UserName == "" {
-		req.UserName = req.Email
 	}
 
 	student := models.Student{
@@ -75,17 +97,43 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 		PhoneNumber:    req.PhoneNumber,
 		Email:          req.Email,
 		Class:          req.Class,
-		Session:        req.Session,
-		RegNumber:      registrationNumber,
-		UserName:       req.UserName,
+		Session:        sessionName,
+		Gender:         req.Gender,
+		UserName:       req.Email, // login identity is the email; no separate username is collected
 		TempPassword:   req.Password,
 		PasswordHashed: hashedPassword,
 		IsFirstLogin:   true,
 		Role:           "student",
+		Status:         models.StudentStatusActive,
 		CreatedAt:      time.Now(),
 	}
 
-	if _, err := h.DB.Exec("INSERT INTO students (full_name, phone_number, email, class, session, reg_number, user_name, password_hashed, is_first_login, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", student.FullName, student.PhoneNumber, student.Email, student.Class, student.Session, student.RegNumber, student.UserName, student.PasswordHashed, student.IsFirstLogin, student.Role, student.CreatedAt); err != nil {
+	// Registration numbers come from a durable Postgres sequence. On the
+	// astronomically unlikely chance of a collision with a pre-existing
+	// (e.g. legacy/manually seeded) reg_number, retry with a fresh one
+	// instead of failing the whole registration.
+	const maxAttempts = 5
+	var insertErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		regNumber, genErr := helpers.GenerateRegNumber(h.DB)
+		if genErr != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to generate registration number")
+			return
+		}
+		student.RegNumber = regNumber
+
+		_, insertErr = h.DB.Exec(
+			"INSERT INTO students (full_name, phone_number, email, class, session, reg_number, user_name, password_hashed, is_first_login, role, status, gender, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+			student.FullName, student.PhoneNumber, student.Email, student.Class, student.Session, student.RegNumber, student.UserName, student.PasswordHashed, student.IsFirstLogin, student.Role, student.Status, nullableString(student.Gender), student.CreatedAt,
+		)
+		if insertErr == nil {
+			break
+		}
+		if !isUniqueViolation(insertErr) {
+			break
+		}
+	}
+	if insertErr != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to register student")
 		return
 	}
@@ -103,8 +151,29 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 	}{RegNumber: student.RegNumber, Message: "Student registered successfully"})
 }
 
+// nullableString returns nil for an empty string so optional text columns
+// are stored as SQL NULL instead of an empty string.
+func nullableString(s string) interface{} {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return s
+}
+
+// isUniqueViolation reports whether err is a Postgres unique-constraint
+// violation (SQLSTATE 23505), covering both the pgx and lib/pq driver error
+// shapes used across this codebase.
+func isUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "23505") || strings.Contains(strings.ToLower(err.Error()), "duplicate key")
+}
+
 func (h *StudentHandler) GetAllStudents(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, created_at FROM students")
+	// Only active students are returned by default; graduated, inactive, and
+	// transferred students have their own dedicated views.
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, status, COALESCE(gender, ''), created_at FROM students WHERE status = 'active' ORDER BY full_name")
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
@@ -113,7 +182,7 @@ func (h *StudentHandler) GetAllStudents(w http.ResponseWriter, r *http.Request) 
 	students := make([]models.Student, 0)
 	for rows.Next() {
 		var student models.Student
-		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.CreatedAt); err != nil {
+		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan student")
 			return
 		}
@@ -137,8 +206,12 @@ func (h *StudentHandler) GetStudentByID(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusBadRequest, "Student ID is required")
 		return
 	}
+	if !canAccessStudent(h.DB, r, studentID) {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
 	var student models.Student
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, created_at FROM students WHERE id = ?", studentID).Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.CreatedAt); err != nil {
+	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, status, COALESCE(gender, ''), created_at FROM students WHERE id = $1", studentID).Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
 	}
@@ -149,10 +222,10 @@ func (h *StudentHandler) GetStudentByID(w http.ResponseWriter, r *http.Request) 
 
 // UpdateStudent updates a student's own profile details after confirming their identity.
 // It receives the updated profile fields and saves them only for the logged-in student account.
+// There is no username field to update -- the login identity is the email address.
 func (h *StudentHandler) UpdateStudent(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		FullName    string `json:"full_name"`
-		UserName    string `json:"user_name"`
 		PhoneNumber string `json:"phone_number"`
 	}
 
@@ -165,12 +238,12 @@ func (h *StudentHandler) UpdateStudent(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	if strings.TrimSpace(req.FullName) == "" || strings.TrimSpace(req.UserName) == "" || strings.TrimSpace(req.PhoneNumber) == "" {
-		writeJSONError(w, http.StatusBadRequest, "Name, username, and phone number are required")
+	if strings.TrimSpace(req.FullName) == "" || strings.TrimSpace(req.PhoneNumber) == "" {
+		writeJSONError(w, http.StatusBadRequest, "Name and phone number are required")
 		return
 	}
 
-	result, err := h.DB.Exec("UPDATE students SET full_name=?, user_name=?, phone_number=? WHERE id = ?", strings.TrimSpace(req.FullName), strings.TrimSpace(req.UserName), strings.TrimSpace(req.PhoneNumber), userID)
+	result, err := h.DB.Exec("UPDATE students SET full_name=$1, phone_number=$2 WHERE id = $3", strings.TrimSpace(req.FullName), strings.TrimSpace(req.PhoneNumber), userID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update student")
 		return
@@ -197,7 +270,7 @@ func (h *StudentHandler) DeleteStudent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.DB.Exec("DELETE FROM students WHERE id=?", userID)
+	result, err := h.DB.Exec("DELETE FROM students WHERE id=$1", userID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Unable to delete student")
 		return

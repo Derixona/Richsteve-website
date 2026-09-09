@@ -1,0 +1,1 @@
+/home/drixxy/Richsteve-website/pgtest2/extract/usr/lib/postgresql/16/bin/postgres "-D" "pgdata" "-k" "/home/drixxy/Richsteve-website/pgtest2/pgrun" "-p" "5544"

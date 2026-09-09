@@ -6,6 +6,7 @@ import (
 	"school-backend/database"
 	"school-backend/handlers"
 	"school-backend/middleware"
+	"school-backend/services"
 
 	"github.com/gorilla/mux"
 )
@@ -28,6 +29,11 @@ func main() {
 	emailHandler := &handlers.EmailHandler{DB: db}
 	resultHandler := handlers.NewResultHandler(db)
 	adminSettingsHandler := handlers.NewAdminSettingsHandler(db)
+	academicSessionHandler := handlers.NewAcademicSessionHandler(db)
+	classManagementHandler := handlers.NewClassManagementHandler(db)
+	promotionHandler := handlers.NewPromotionHandler(db)
+	feeStructureHandler := handlers.NewFeeStructureHandler(db)
+	paymentHandler.PaystackService = services.NewPaystackService()
 
 	r := mux.NewRouter()
 
@@ -45,6 +51,15 @@ func main() {
 	staffPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("staff")(handler))).Methods("GET")
 	}
+	studentPage := func(path string, handler http.HandlerFunc) {
+		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("student")(handler))).Methods("GET")
+	}
+	parentPage := func(path string, handler http.HandlerFunc) {
+		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("parent")(handler))).Methods("GET")
+	}
+	teacherPage := func(path string, handler http.HandlerFunc) {
+		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(handler))).Methods("GET")
+	}
 	adminPage("/admin/dashboard", pageHandler.AdminDashboard)
 	r.Handle("/admin/settings", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.AdminSettings)))).Methods("GET")
 	adminPage("/admin/parents", pageHandler.AdminParents)
@@ -55,22 +70,31 @@ func main() {
 	adminPage("/admin/payments", pageHandler.Payments)
 	adminPage("/admin/attendance", pageHandler.Attendance)
 	adminPage("/admin/results", pageHandler.Results)
+	adminPage("/admin/classes", pageHandler.ClassManagement)
+	adminPage("/admin/academic-sessions", pageHandler.AcademicSessions)
+	adminPage("/admin/promotion", pageHandler.Promotion)
+	adminPage("/admin/graduated-students", pageHandler.GraduatedStudents)
 	staffPage("/admin-staff/dashboard", pageHandler.AdminStaffDashboard)
 	staffPage("/admin-staff/add-student", pageHandler.AdminStaffAddStudent)
 	staffPage("/admin-staff/add-parent", pageHandler.AdminStaffAddParent)
 	staffPage("/admin-staff/results", pageHandler.AdminStaffResults)
 	staffPage("/admin-staff/result-entry", pageHandler.AdminStaffResultEntry)
 	staffPage("/admin-staff/result-compilation", pageHandler.AdminStaffResultCompilation)
-	r.HandleFunc("/student/dashboard", pageHandler.StudentDashboard).Methods("GET")
-	r.HandleFunc("/student/result", pageHandler.Result).Methods("GET")
-	r.HandleFunc("/student/payment", pageHandler.Payment).Methods("GET")
-	r.HandleFunc("/student/payment-history", pageHandler.PaymentHistory).Methods("GET")
-	r.HandleFunc("/student/timetable", pageHandler.Timetable).Methods("GET")
-	r.HandleFunc("/student/settings", pageHandler.Settings).Methods("GET")
-	r.HandleFunc("/parent/dashboard", pageHandler.ParentDashboard).Methods("GET")
-	r.HandleFunc("/parent/children", pageHandler.ParentChildren).Methods("GET")
-	r.HandleFunc("/parent/result", pageHandler.ParentResult).Methods("GET")
-	r.HandleFunc("/parent/news", pageHandler.News).Methods("GET")
+	staffPage("/admin-staff/classes", pageHandler.ClassManagement)
+	staffPage("/admin-staff/promotion", pageHandler.Promotion)
+	staffPage("/admin-staff/graduated-students", pageHandler.GraduatedStudents)
+	studentPage("/student/dashboard", pageHandler.StudentDashboard)
+	studentPage("/student/result", pageHandler.Result)
+	studentPage("/student/payment", pageHandler.Payment)
+	studentPage("/student/payment-history", pageHandler.PaymentHistory)
+	studentPage("/student/timetable", pageHandler.Timetable)
+	studentPage("/student/settings", pageHandler.Settings)
+	parentPage("/parent/dashboard", pageHandler.ParentDashboard)
+	parentPage("/parent/children", pageHandler.ParentChildren)
+	parentPage("/parent/result", pageHandler.ParentResult)
+	parentPage("/parent/news", pageHandler.News)
+	teacherPage("/teacher/dashboard", pageHandler.TeacherDashboard)
+	teacherPage("/teacher/settings", pageHandler.TeacherSettings)
 
 	// Public API routes
 	r.HandleFunc("/login", authHandler.Login).Methods("POST")
@@ -89,8 +113,6 @@ func main() {
 	protected.Handle("/student/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(studentHandler.DeleteStudent))).Methods("DELETE")
 
 	protected.Handle("/teacher/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(teacherHandler.RegisterTeachers))).Methods("POST")
-	protected.HandleFunc("/teacher/dashboard", pageHandler.TeacherDashboard).Methods("GET")
-	protected.HandleFunc("/teacher/settings", pageHandler.TeacherSettings).Methods("GET")
 	protected.HandleFunc("/teacher/avatar", teacherHandler.UpdateAvatar).Methods("POST")
 	protected.Handle("/teacher/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(teacherHandler.GetAllTeachers))).Methods("GET")
 	protected.HandleFunc("/teacher/{id}", teacherHandler.GetTeacherByID).Methods("GET")
@@ -121,16 +143,44 @@ func main() {
 	// Admin settings routes
 	protected.Handle("/admin/avatar", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.UpdateAdminAvatar))).Methods("POST")
 	protected.Handle("/admin/password", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.ChangeAdminPassword))).Methods("PUT")
-	protected.Handle("/change-password", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.ChangeAdminPassword))).Methods("PUT")
 	protected.Handle("/admin/profile", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.GetAdminProfile))).Methods("GET")
+
+	// Academic session & term management (admin/staff)
+	protected.Handle("/academic/current", middleware.RequireAnyRole("admin", "staff", "teacher", "student", "parent")(http.HandlerFunc(academicSessionHandler.CurrentAcademic))).Methods("GET")
+	protected.Handle("/academic/sessions", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(academicSessionHandler.ListSessions))).Methods("GET")
+	protected.Handle("/academic/sessions", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.CreateSession))).Methods("POST")
+	protected.Handle("/academic/sessions/{id}/activate", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.ActivateSession))).Methods("PUT")
+	protected.Handle("/academic/sessions/{id}/close", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.CloseSession))).Methods("PUT")
+	protected.Handle("/academic/sessions/{id}/terms", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.CreateTerm))).Methods("POST")
+	protected.Handle("/academic/terms/{id}/activate", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.ActivateTerm))).Methods("PUT")
+
+	// Class management (admin/staff) -- the single source of truth for the
+	// official class list, reused by registration, results, and promotion.
+	protected.Handle("/classes", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(classManagementHandler.ListClasses))).Methods("GET")
+	protected.Handle("/classes/{id}/students", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(classManagementHandler.GetClassStudents))).Methods("GET")
+
+	// Promotion & graduation workflow (admin/staff)
+	protected.Handle("/promotion/preview", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.PromotionPreview))).Methods("GET")
+	protected.Handle("/promotion/promote", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.PromoteStudents))).Methods("POST")
+	protected.Handle("/promotion/graduate", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.GraduateStudents))).Methods("POST")
+	protected.Handle("/promotion/graduated", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.ListGraduatedStudents))).Methods("GET")
+	protected.Handle("/promotion/history", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.StudentAcademicHistory))).Methods("GET")
 
 	// Student avatar route
 	protected.Handle("/student/avatar", middleware.RequireAnyRole("student")(http.HandlerFunc(adminSettingsHandler.UpdateStudentAvatar))).Methods("POST")
 
 	protected.Handle("/payment/record", middleware.RequireAnyRole("student", "admin")(http.HandlerFunc(paymentHandler.RecordPayment))).Methods("POST")
 	protected.Handle("/payment/all", middleware.RequireAnyRole("student", "admin", "staff", "parent")(http.HandlerFunc(paymentHandler.GetAllPayment))).Methods("GET")
+	protected.Handle("/payment/outstanding", middleware.RequireAnyRole("student")(http.HandlerFunc(paymentHandler.GetOutstandingFees))).Methods("GET")
+	protected.Handle("/payment/initialize", middleware.RequireAnyRole("student")(http.HandlerFunc(paymentHandler.InitializePayment))).Methods("POST")
+	protected.Handle("/payment/verify", middleware.RequireAnyRole("student", "admin", "staff")(http.HandlerFunc(paymentHandler.VerifyPayment))).Methods("GET")
 	protected.Handle("/payment/{id}", middleware.RequireAnyRole("student", "admin", "parent")(http.HandlerFunc(paymentHandler.GetPayment))).Methods("GET")
 	protected.Handle("/payment/{id}/update", middleware.RequireAnyRole("admin")(http.HandlerFunc(paymentHandler.UpdatePaymentStatus))).Methods("PUT")
+
+	// Fee structures (admin/staff define what is due; students only ever pay what exists here)
+	protected.Handle("/fees", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(feeStructureHandler.ListFeeStructures))).Methods("GET")
+	protected.Handle("/fees", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.CreateFeeStructure))).Methods("POST")
+	protected.Handle("/fees/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.DeleteFeeStructure))).Methods("DELETE")
 
 	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Server is working!"))

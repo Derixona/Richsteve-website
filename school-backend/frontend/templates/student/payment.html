@@ -1,8 +1,8 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
     const requiredRole = "student";
 
     if (!token || role !== requiredRole) {
@@ -11,6 +11,7 @@
     }
   })();
 </script>
+<script src="https://js.paystack.co/v1/inline.js"></script>
 <main class="main-content">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
@@ -22,50 +23,166 @@
       <div>
         <div class="page-pill">Student finance</div>
         <h2>Keep your account up to date.</h2>
-        <p>Make a secure payment toward tuition and school fees.</p>
+        <p>Fees are set by the school. Pay securely with Paystack -- no card details are ever handled by this site directly.</p>
       </div>
       <div class="page-intro-meta">
-        <span class="page-chip accent">Due July 15</span>
+        <span class="page-chip accent" id="sessionTermChip">Loading session...</span>
       </div>
     </section>
-    <div class="stats-grid">
-      <div class="stat-card navy">
-        <div class="stat-label">Balance Due</div>
-        <div class="stat-number">₦15,000</div>
-        <div class="stat-sub">Current term</div>
-      </div>
-      <div class="stat-card green">
-        <div class="stat-label">Paid This Term</div>
-        <div class="stat-number">₦45,000</div>
-        <div class="stat-sub">Up to date</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Last Payment</div>
-        <div class="stat-number">Mar 10</div>
-        <div class="stat-sub">2025</div>
-      </div>
-      <div class="stat-card red">
-        <div class="stat-label">Payment Status</div>
-        <div class="stat-number">Pending</div>
-        <div class="stat-sub">One balance open</div>
-      </div>
-    </div>
+
     <section class="card">
-      <div class="card-header">
-        <div class="card-title">Payment Details</div>
+      <div class="card-header"><div class="card-title">Student details</div></div>
+      <div class="stats-grid">
+        <div class="stat-card navy">
+          <div class="stat-label">Name</div>
+          <div class="stat-number" style="font-size: 1.1rem;">{{ .StudentName }}</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-label">Reg Number</div>
+          <div class="stat-number" style="font-size: 1.1rem;">{{ .RegNumber }}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Class</div>
+          <div class="stat-number" style="font-size: 1.1rem;">{{ .Class }}</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-label">Session</div>
+          <div class="stat-number" style="font-size: 1.1rem;">{{ .Session }}</div>
+        </div>
       </div>
-      <form class="student-form">
-        <input type="text" placeholder="Name" />
-        <input type="text" placeholder="Reg Number" value="{{ .RegNumber }}" />
-        <input type="text" placeholder="Amount" />
-        <select>
-          <option>Tuition Fee</option>
-          <option>Development Levy</option>
-          <option>School Transport</option>
-        </select>
-        <button type="submit" class="login-btn">Pay Now</button>
-      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-header"><div class="card-title">Fees due this term</div></div>
+      <div id="feesStatus" class="form-status" role="status" aria-live="polite">Loading fees...</div>
+      <table class="data-table" id="feesTable" style="display:none;">
+        <thead>
+          <tr>
+            <th>Fee Type</th>
+            <th>Amount Due</th>
+            <th>Amount Paid</th>
+            <th>Outstanding</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="feesBody"></tbody>
+      </table>
     </section>
   </div>
 </main>
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+    const publicKey = {{ if .PaystackPublicKey }}"{{ .PaystackPublicKey }}"{{ else }}""{{ end }};
+
+    const feesStatus = document.getElementById("feesStatus");
+    const feesTable = document.getElementById("feesTable");
+    const feesBody = document.getElementById("feesBody");
+    const sessionTermChip = document.getElementById("sessionTermChip");
+
+    function formatNaira(amount) {
+      return "\u20a6" + Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    async function loadFees() {
+      try {
+        const response = await fetch("/payment/outstanding", { headers });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Failed to load fees");
+
+        if (data.session && data.term) {
+          sessionTermChip.textContent = data.session.name + " - " + data.term.name;
+        } else {
+          sessionTermChip.textContent = "No active session/term";
+        }
+
+        const fees = data.fees || [];
+        if (!fees.length) {
+          feesStatus.textContent = "No fees have been configured for your class this term yet. Please check back later or contact the school office.";
+          feesTable.style.display = "none";
+          return;
+        }
+
+        feesStatus.style.display = "none";
+        feesTable.style.display = "table";
+        feesBody.innerHTML = fees.map(function (fee) {
+          const payDisabled = fee.outstanding <= 0 ? "disabled" : "";
+          const actionCell = fee.outstanding <= 0
+            ? '<span class="badge badge-paid">Fully paid</span>'
+            : '<button type="button" class="login-btn" ' + payDisabled + ' onclick="window.__payFee(' + JSON.stringify(fee.fee_type) + ', ' + fee.outstanding + ')">Pay Now</button>';
+          return "<tr>" +
+            "<td>" + fee.fee_type + "</td>" +
+            "<td>" + formatNaira(fee.amount_due) + "</td>" +
+            "<td>" + formatNaira(fee.amount_paid) + "</td>" +
+            "<td><strong>" + formatNaira(fee.outstanding) + "</strong></td>" +
+            "<td>" + actionCell + "</td>" +
+          "</tr>";
+        }).join("");
+      } catch (error) {
+        feesStatus.textContent = error.message;
+        feesStatus.className = "form-status error";
+      }
+    }
+
+    window.__payFee = async function (feeType, outstanding) {
+      if (!publicKey) {
+        alert("Online payment is not configured yet. Please contact the school office.");
+        return;
+      }
+      try {
+        const response = await fetch("/payment/initialize", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ fee_type: feeType }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Failed to start payment");
+
+        const handler = PaystackPop.setup({
+          key: data.public_key || publicKey,
+          email: {{ if .Email }}"{{ .Email }}"{{ else }}""{{ end }},
+          amount: Math.round(data.amount * 100),
+          ref: data.reference,
+          onClose: function () {
+            feesStatus.style.display = "block";
+            feesStatus.className = "form-status";
+            feesStatus.textContent = "Payment window closed. If you completed payment, it will be verified automatically.";
+          },
+          callback: function (response) {
+            verifyPayment(response.reference);
+          },
+        });
+        handler.openIframe();
+      } catch (error) {
+        alert(error.message);
+      }
+    };
+
+    async function verifyPayment(reference) {
+      feesStatus.style.display = "block";
+      feesStatus.className = "form-status";
+      feesStatus.textContent = "Verifying payment with Paystack...";
+      try {
+        const response = await fetch("/payment/verify?reference=" + encodeURIComponent(reference), { headers });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Verification failed");
+
+        if (data.payment_status === "success") {
+          feesStatus.className = "form-status success";
+          feesStatus.textContent = "Payment successful! Your payment history has been updated.";
+        } else {
+          feesStatus.className = "form-status error";
+          feesStatus.textContent = "Payment could not be confirmed (status: " + data.payment_status + "). Please contact the school office if you were charged.";
+        }
+      } catch (error) {
+        feesStatus.className = "form-status error";
+        feesStatus.textContent = error.message;
+      }
+      loadFees();
+    }
+
+    loadFees();
+  })();
+</script>
 {{ end }}

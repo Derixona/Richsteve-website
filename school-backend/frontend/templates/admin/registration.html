@@ -17,7 +17,7 @@
         </p>
       </div>
       <div class="page-intro-meta">
-        <span class="page-chip accent">2025 / 2026 intake</span>
+        <span class="page-chip accent" id="activeSessionChip">Loading active session...</span>
       </div>
     </section>
 
@@ -80,48 +80,37 @@
                   required
                 />
               </div>
-              <div class="field-wrap">
-                <label for="username">Username *</label>
-                <input
-                  id="username"
-                  name="user_name"
-                  type="text"
-                  placeholder="Choose a username"
-                  autocomplete="username"
-                  required
-                />
-              </div>
             </div>
+            <p class="form-helper">
+              There is no username to choose -- the email address above is
+              used to log in.
+            </p>
           </div>
 
           <div class="form-section" id="student-fields" style="display: none">
             <div class="form-section-title">Student details</div>
             <div class="field-row">
               <div class="field-wrap">
-                <label for="student-class">Class</label>
+                <label for="student-class">Class *</label>
                 <select id="student-class" name="student_class">
                   <option value="">-- Select Class --</option>
-                  <option>Primary 1</option>
-                  <option>Primary 2</option>
-                  <option>Primary 3</option>
-                  <option>Primary 4</option>
-                  <option>Primary 5</option>
-                  <option>Primary 6</option>
-                  <option>JSS 1</option>
-                  <option>JSS 2</option>
-                  <option>JSS 3</option>
-                  <option>SS 1</option>
-                  <option>SS 2</option>
-                  <option>SS 3</option>
                 </select>
               </div>
               <div class="field-wrap">
-                <label for="session">Session</label>
-                <select id="session" name="session">
-                  <option value="">-- Select Session --</option>
-                  <option>2025 / 2026</option>
-                  <option>2026 / 2027</option>
+                <label for="student-gender">Gender</label>
+                <select id="student-gender" name="gender">
+                  <option value="">-- Select Gender --</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
                 </select>
+              </div>
+            </div>
+            <div class="field-row single-field-row">
+              <div class="field-wrap">
+                <span class="field-note" id="activeSessionNote"
+                  >The student will be registered under the school's current
+                  active academic session.</span
+                >
               </div>
             </div>
           </div>
@@ -264,6 +253,48 @@
     childInput.required = category === "parent";
   }
 
+  async function loadOfficialClasses() {
+    const select = document.getElementById("student-class");
+    try {
+      const response = await fetch("/classes", { headers });
+      const classes = await response.json();
+      if (!Array.isArray(classes)) return;
+      select.innerHTML =
+        '<option value="">-- Select Class --</option>' +
+        classes
+          .map(function (c) {
+            return '<option value="' + c.name + '">' + c.name + "</option>";
+          })
+          .join("");
+    } catch (error) {
+      console.error("Failed to load classes", error);
+    }
+  }
+
+  async function loadActiveSession() {
+    const chip = document.getElementById("activeSessionChip");
+    const note = document.getElementById("activeSessionNote");
+    try {
+      const response = await fetch("/academic/current", { headers });
+      const data = await response.json();
+      if (data && data.session) {
+        chip.textContent = "Active session: " + data.session.name;
+        if (note)
+          note.textContent =
+            "The student will be registered under the current active session (" +
+            data.session.name +
+            ").";
+      } else {
+        chip.textContent = "No active session configured";
+        if (note)
+          note.textContent =
+            "No active academic session is configured yet -- ask an administrator to create and activate one before registering students.";
+      }
+    } catch (error) {
+      chip.textContent = "Unable to load active session";
+    }
+  }
+
   async function logout() {
     try {
       await fetch("/logout", {
@@ -294,6 +325,9 @@
       .getElementById("reg-category")
       .addEventListener("change", updateFormFields);
 
+    loadOfficialClasses();
+    loadActiveSession();
+
     registrationForm.addEventListener("submit", async function (event) {
       event.preventDefault();
       if (!token) {
@@ -312,12 +346,11 @@
       const fullName = document.getElementById("fullName")?.value?.trim();
       const email = document.getElementById("email")?.value?.trim();
       const phone = document.getElementById("phoneNumber")?.value?.trim();
-      const username = document.getElementById("username")?.value?.trim();
       const password = document.getElementById("password")?.value?.trim();
       const studentClass = document
         .getElementById("student-class")
         ?.value?.trim();
-      const session = document.getElementById("session")?.value?.trim();
+      const gender = document.getElementById("student-gender")?.value?.trim();
       const subject = document.getElementById("subject")?.value?.trim();
       const employeeRole = document
         .getElementById("employee-role")
@@ -352,11 +385,15 @@
           full_name: fullName,
           phone_number: phone,
           email,
-          user_name: username || email,
           password: password,
           class: studentClass,
-          session: session,
+          gender: gender,
         };
+        if (!studentClass) {
+          registrationStatus.className = "form-status error";
+          registrationStatus.textContent = "Please select the student's class.";
+          return;
+        }
       } else if (category === "teacher") {
         endpoint = "/teacher/register";
         payload = {
@@ -365,7 +402,6 @@
           email,
           subject,
           employee_role: employeeRole,
-          user_name: username || email,
         };
         if (!subject) {
           registrationStatus.className = "form-status error";
@@ -378,7 +414,6 @@
           full_name: fullName,
           phone_number: phone,
           email,
-          user_name: username || email,
           password: password,
           child_reg_number: childRegNumber,
         };

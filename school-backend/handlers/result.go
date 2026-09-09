@@ -59,7 +59,7 @@ func (h *ResultHandler) GetTerms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := h.DB.Query("SELECT id, name, status FROM terms WHERE session_id = ? ORDER BY id", sessionID)
+	rows, err := h.DB.Query("SELECT id, name, status FROM terms WHERE session_id = $1 ORDER BY id", sessionID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to fetch terms")
 		return
@@ -114,10 +114,10 @@ func (h *ResultHandler) GetSubjectsForClass(w http.ResponseWriter, r *http.Reque
 	}
 
 	rows, err := h.DB.Query(`
-		SELECT s.id, s.name 
+		SELECT s.id, s.name
 		FROM subjects s
 		JOIN class_subjects cs ON s.id = cs.subject_id
-		WHERE cs.class_id = ?
+		WHERE cs.class_id = $1
 		ORDER BY s.name
 	`, classID)
 	if err != nil {
@@ -155,18 +155,18 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 
 	// Get session and term names for the results table
 	var sessionName, termName string
-	if err := h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = ?", sessionID).Scan(&sessionName); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid session")
 		return
 	}
-	if err := h.DB.QueryRow("SELECT name FROM terms WHERE id = ?", termID).Scan(&termName); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM terms WHERE id = $1", termID).Scan(&termName); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid term")
 		return
 	}
 
 	// Get subject name
 	var subjectName string
-	if err := h.DB.QueryRow("SELECT name FROM subjects WHERE id = ?", subjectID).Scan(&subjectName); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM subjects WHERE id = $1", subjectID).Scan(&subjectName); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid subject")
 		return
 	}
@@ -174,16 +174,16 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 	// Get all students in the class
 	query := `
 		SELECT s.id, s.full_name, s.reg_number, s.email,
-		       COALESCE(r.ca_score, 0), COALESCE(r.exam_score, 0), 
+		       COALESCE(r.ca_score, 0), COALESCE(r.exam_score, 0),
 		       COALESCE(r.total_score, 0), COALESCE(r.grade, ''), COALESCE(r.remark, '')
 		FROM students s
-		LEFT JOIN results r ON s.id = r.student_id 
-		  AND r.subject = ? AND r.class = ? AND r.session = ? AND r.term = ?
-		WHERE s.class = ? AND s.is_active = 1
+		LEFT JOIN results r ON s.id = r.student_id
+		  AND r.subject = $1 AND r.class = $2 AND r.session = $3 AND r.term = $4
+		WHERE s.class = $2 AND s.is_active = TRUE
 		ORDER BY s.full_name
 	`
 
-	rows, err := h.DB.Query(query, subjectName, className, sessionName, termName, className)
+	rows, err := h.DB.Query(query, subjectName, className, sessionName, termName)
 	if err != nil {
 		log.Printf("Error querying students: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to fetch students")
@@ -250,19 +250,19 @@ func (h *ResultHandler) SaveSubjectResults(w http.ResponseWriter, r *http.Reques
 
 	// Get class, session, term, and subject names
 	var className, sessionName, termName, subjectName string
-	if err := h.DB.QueryRow("SELECT name FROM classes WHERE id = ?", req.ClassID).Scan(&className); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM classes WHERE id = $1", req.ClassID).Scan(&className); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid class")
 		return
 	}
-	if err := h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = ?", req.SessionID).Scan(&sessionName); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", req.SessionID).Scan(&sessionName); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid session")
 		return
 	}
-	if err := h.DB.QueryRow("SELECT name FROM terms WHERE id = ?", req.TermID).Scan(&termName); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM terms WHERE id = $1", req.TermID).Scan(&termName); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid term")
 		return
 	}
-	if err := h.DB.QueryRow("SELECT name FROM subjects WHERE id = ?", req.SubjectID).Scan(&subjectName); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM subjects WHERE id = $1", req.SubjectID).Scan(&subjectName); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid subject")
 		return
 	}
@@ -285,7 +285,7 @@ func (h *ResultHandler) SaveSubjectResults(w http.ResponseWriter, r *http.Reques
 
 		// Get student details
 		var studentRegNumber string
-		if err := tx.QueryRow("SELECT reg_number FROM students WHERE id = ?", result.StudentID).Scan(&studentRegNumber); err != nil {
+		if err := tx.QueryRow("SELECT reg_number FROM students WHERE id = $1", result.StudentID).Scan(&studentRegNumber); err != nil {
 			log.Printf("Student %d not found", result.StudentID)
 			continue
 		}
@@ -297,16 +297,17 @@ func (h *ResultHandler) SaveSubjectResults(w http.ResponseWriter, r *http.Reques
 
 		// Insert or update result
 		_, err := tx.Exec(`
-			INSERT INTO results 
+			INSERT INTO results
 			(student_id, student_reg_number, subject, ca_score, exam_score, total_score, grade, remark, term, session, class, created_at, updated_by, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, NOW())
-			ON DUPLICATE KEY UPDATE
-			ca_score = VALUES(ca_score),
-			exam_score = VALUES(exam_score),
-			total_score = VALUES(total_score),
-			grade = VALUES(grade),
-			remark = VALUES(remark),
-			updated_by = VALUES(updated_by),
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12, NOW())
+			ON CONFLICT (student_id, subject, session, term) DO UPDATE SET
+			ca_score = EXCLUDED.ca_score,
+			exam_score = EXCLUDED.exam_score,
+			total_score = EXCLUDED.total_score,
+			grade = EXCLUDED.grade,
+			remark = EXCLUDED.remark,
+			class = EXCLUDED.class,
+			updated_by = EXCLUDED.updated_by,
 			updated_at = NOW()
 		`, result.StudentID, studentRegNumber, subjectName, result.CAScore, result.ExamScore, totalScore, grade, remark, termName, sessionName, className, userID)
 
@@ -355,13 +356,13 @@ func (h *ResultHandler) CompileResults(w http.ResponseWriter, r *http.Request) {
 
 	// Get class and session details
 	var className, sessionName, termName string
-	h.DB.QueryRow("SELECT name FROM classes WHERE id = ?", classIDInt).Scan(&className)
-	h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = ?", sessionIDInt).Scan(&sessionName)
-	h.DB.QueryRow("SELECT name FROM terms WHERE id = ?", termIDInt).Scan(&termName)
+	h.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classIDInt).Scan(&className)
+	h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionIDInt).Scan(&sessionName)
+	h.DB.QueryRow("SELECT name FROM terms WHERE id = $1", termIDInt).Scan(&termName)
 
 	// Get student count
 	var studentCount int
-	h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = ? AND is_active = 1", className).Scan(&studentCount)
+	h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND is_active = TRUE", className).Scan(&studentCount)
 
 	if complete {
 		// Calculate averages and positions
@@ -458,7 +459,7 @@ func (h *ResultHandler) GetStudentResults(w http.ResponseWriter, r *http.Request
 
 	// Verify student exists and belongs to this user
 	var studentID int
-	if err := h.DB.QueryRow("SELECT id FROM students WHERE id = ?", userID).Scan(&studentID); err != nil {
+	if err := h.DB.QueryRow("SELECT id FROM students WHERE id = $1", userID).Scan(&studentID); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
 	}
@@ -497,7 +498,7 @@ func (h *ResultHandler) GetParentChildResults(w http.ResponseWriter, r *http.Req
 	// Verify parent-child relationship
 	var count int
 	if err := h.DB.QueryRow(
-		"SELECT COUNT(*) FROM parent_children WHERE parent_id = ? AND student_id = ?",
+		"SELECT COUNT(*) FROM parent_children WHERE parent_id = $1 AND student_id = $2",
 		userID, childIDInt,
 	).Scan(&count); err != nil || count == 0 {
 		writeJSONError(w, http.StatusForbidden, "Unauthorized access to this child's results")

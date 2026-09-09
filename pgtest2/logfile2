@@ -1,0 +1,52 @@
+2026-09-08 16:10:23.385 +01 [28415] LOG:  starting PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-09-08 16:10:23.387 +01 [28415] LOG:  listening on IPv4 address "127.0.0.1", port 5544
+2026-09-08 16:10:23.394 +01 [28415] LOG:  listening on Unix socket "/home/drixxy/Richsteve-website/pgtest2/pgrun/.s.PGSQL.5544"
+2026-09-08 16:10:23.409 +01 [28422] LOG:  database system was interrupted; last known up at 2026-09-08 10:04:10 +01
+2026-09-08 16:10:23.543 +01 [28422] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-09-08 16:10:23.549 +01 [28422] LOG:  redo starts at 0/1A3A7E8
+2026-09-08 16:10:23.549 +01 [28422] LOG:  invalid record length at 0/1A3A8D0: expected at least 24, got 0
+2026-09-08 16:10:23.549 +01 [28422] LOG:  redo done at 0/1A3A898 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+2026-09-08 16:10:23.554 +01 [28420] LOG:  checkpoint starting: end-of-recovery immediate wait
+2026-09-08 16:10:23.564 +01 [28420] LOG:  checkpoint complete: wrote 3 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.003 s, sync=0.001 s, total=0.012 s; sync files=2, longest=0.001 s, average=0.001 s; distance=0 kB, estimate=0 kB; lsn=0/1A3A8D0, redo lsn=0/1A3A8D0
+2026-09-08 16:10:23.573 +01 [28415] LOG:  database system is ready to accept connections
+2026-09-08 16:10:25.617 +01 [28446] FATAL:  role "drixxy" does not exist
+2026-09-08 16:15:23.664 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 16:15:32.725 +01 [28420] LOG:  checkpoint complete: wrote 91 buffers (0.6%); 0 WAL file(s) added, 0 removed, 0 recycled; write=9.047 s, sync=0.005 s, total=9.062 s; sync files=62, longest=0.002 s, average=0.001 s; distance=130 kB, estimate=130 kB; lsn=0/1A5B4F0, redo lsn=0/1A5B4B8
+2026-09-08 16:16:02.165 +01 [30330] FATAL:  role "drixxy" does not exist
+2026-09-08 16:20:23.829 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 16:20:26.657 +01 [28420] LOG:  checkpoint complete: wrote 29 buffers (0.2%); 0 WAL file(s) added, 0 removed, 0 recycled; write=2.816 s, sync=0.004 s, total=2.830 s; sync files=26, longest=0.002 s, average=0.001 s; distance=121 kB, estimate=130 kB; lsn=0/1A79B98, redo lsn=0/1A79B60
+2026-09-08 16:25:23.757 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 16:25:25.479 +01 [28420] LOG:  checkpoint complete: wrote 18 buffers (0.1%); 0 WAL file(s) added, 0 removed, 0 recycled; write=1.711 s, sync=0.002 s, total=1.723 s; sync files=12, longest=0.001 s, average=0.001 s; distance=14 kB, estimate=118 kB; lsn=0/1A7D780, redo lsn=0/1A7D748
+2026-09-08 16:35:23.684 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 16:35:24.632 +01 [28420] LOG:  checkpoint complete: wrote 10 buffers (0.1%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.932 s, sync=0.003 s, total=0.951 s; sync files=10, longest=0.002 s, average=0.001 s; distance=1 kB, estimate=106 kB; lsn=0/1A7DF10, redo lsn=0/1A7DED8
+2026-09-08 16:40:23.736 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 16:40:27.684 +01 [28420] LOG:  checkpoint complete: wrote 40 buffers (0.2%); 0 WAL file(s) added, 0 removed, 0 recycled; write=3.936 s, sync=0.005 s, total=3.950 s; sync files=37, longest=0.002 s, average=0.001 s; distance=134 kB, estimate=134 kB; lsn=0/1A9F768, redo lsn=0/1A9F730
+2026-09-08 16:50:23.890 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 16:50:24.419 +01 [28420] LOG:  checkpoint complete: wrote 6 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.518 s, sync=0.003 s, total=0.531 s; sync files=6, longest=0.002 s, average=0.001 s; distance=5 kB, estimate=121 kB; lsn=0/1AA0CD0, redo lsn=0/1AA0C98
+2026-09-08 16:55:23.520 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 16:55:23.643 +01 [28420] LOG:  checkpoint complete: wrote 2 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.106 s, sync=0.002 s, total=0.125 s; sync files=2, longest=0.001 s, average=0.001 s; distance=2 kB, estimate=109 kB; lsn=0/1AA1758, redo lsn=0/1AA1720
+2026-09-08 17:00:23.746 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 17:00:24.873 +01 [28420] LOG:  checkpoint complete: wrote 12 buffers (0.1%); 0 WAL file(s) added, 0 removed, 0 recycled; write=1.110 s, sync=0.006 s, total=1.130 s; sync files=12, longest=0.005 s, average=0.001 s; distance=7 kB, estimate=99 kB; lsn=0/1AA33D8, redo lsn=0/1AA33A0
+2026-09-08 17:05:23.992 +01 [28420] LOG:  checkpoint starting: time
+2026-09-08 17:05:24.456 +01 [28420] LOG:  checkpoint complete: wrote 5 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.428 s, sync=0.004 s, total=0.478 s; sync files=5, longest=0.003 s, average=0.001 s; distance=6 kB, estimate=89 kB; lsn=0/1AA4D20, redo lsn=0/1AA4CE8
+2026-09-09 09:50:17.765 +01 [13891] LOG:  starting PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-09-09 09:50:17.765 +01 [13891] LOG:  listening on IPv4 address "127.0.0.1", port 5544
+2026-09-09 09:50:17.769 +01 [13891] LOG:  listening on Unix socket "/home/drixxy/Richsteve-website/pgtest2/pgrun/.s.PGSQL.5544"
+2026-09-09 09:50:17.776 +01 [13894] LOG:  database system was interrupted; last known up at 2026-09-08 17:05:24 +01
+2026-09-09 09:50:17.871 +01 [13894] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-09-09 09:50:17.875 +01 [13894] LOG:  redo starts at 0/1AA4CE8
+2026-09-09 09:50:17.875 +01 [13894] LOG:  invalid record length at 0/1AA4DD0: expected at least 24, got 0
+2026-09-09 09:50:17.875 +01 [13894] LOG:  redo done at 0/1AA4D98 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+2026-09-09 09:50:17.879 +01 [13892] LOG:  checkpoint starting: end-of-recovery immediate wait
+2026-09-09 09:50:17.889 +01 [13892] LOG:  checkpoint complete: wrote 3 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.003 s, sync=0.001 s, total=0.012 s; sync files=2, longest=0.001 s, average=0.001 s; distance=0 kB, estimate=0 kB; lsn=0/1AA4DD0, redo lsn=0/1AA4DD0
+2026-09-09 09:50:17.895 +01 [13891] LOG:  database system is ready to accept connections
+2026-09-09 09:50:19.926 +01 [13921] FATAL:  role "drixxy" does not exist
+2026-09-09 09:55:17.989 +01 [13892] LOG:  checkpoint starting: time
+2026-09-09 09:55:28.059 +01 [13892] LOG:  checkpoint complete: wrote 101 buffers (0.6%); 0 WAL file(s) added, 0 removed, 0 recycled; write=10.054 s, sync=0.007 s, total=10.071 s; sync files=75, longest=0.003 s, average=0.001 s; distance=490 kB, estimate=490 kB; lsn=0/1B1F968, redo lsn=0/1B1F930
+2026-09-09 11:21:38.409 +01 [45136] FATAL:  role "drixxy" does not exist
+2026-09-09 12:06:07.693 +01 [13891] LOG:  received smart shutdown request
+2026-09-09 12:06:07.722 +01 [13891] LOG:  background worker "logical replication launcher" (PID 13901) exited with exit code 1
+2026-09-09 12:06:07.742 +01 [13892] LOG:  shutting down
+2026-09-09 12:06:07.745 +01 [13892] LOG:  checkpoint starting: shutdown immediate
+2026-09-09 12:06:07.786 +01 [13892] LOG:  checkpoint complete: wrote 0 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.031 s, sync=0.001 s, total=0.044 s; sync files=0, longest=0.000 s, average=0.000 s; distance=0 kB, estimate=441 kB; lsn=0/1B1FA18, redo lsn=0/1B1FA18
+2026-09-09 12:06:07.809 +01 [13891] LOG:  database system is shut down

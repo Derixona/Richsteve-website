@@ -74,3 +74,42 @@ type ParentChild struct {
 	StudentID int       `json:"student_id" db:"student_id"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
+
+// PromotionHistory records a student's class change (or graduation) at the
+// end of a term, preserving academic history instead of overwriting it.
+type PromotionHistory struct {
+	ID                int       `json:"id" db:"id"`
+	StudentID         int       `json:"student_id" db:"student_id"`
+	PreviousClass     string    `json:"previous_class" db:"previous_class"`
+	NewClass          *string   `json:"new_class" db:"new_class"` // NULL when Status == "graduated"
+	AcademicSessionID int       `json:"academic_session_id" db:"academic_session_id"`
+	PromotedAt        time.Time `json:"promoted_at" db:"promoted_at"`
+	PromotedBy        string    `json:"promoted_by" db:"promoted_by"`
+	Status            string    `json:"status" db:"status"` // promoted, graduated
+}
+
+// PromotionPath defines the standard next class for every official class.
+// SS 3 intentionally has no entry -- SS 3 students graduate instead of
+// being promoted to another active class.
+var PromotionPath = map[string]string{
+	"Primary 1": "Primary 2",
+	"Primary 2": "Primary 3",
+	"Primary 3": "Primary 4",
+	"Primary 4": "Primary 5",
+	"Primary 5": "Primary 6",
+	"Primary 6": "JSS 1",
+	"JSS 1":     "JSS 2",
+	"JSS 2":     "JSS 3",
+	"JSS 3":     "SS 1",
+	"SS 1":      "SS 2",
+	"SS 2":      "SS 3",
+}
+
+// OfficialClasses lists every class in promotion order, from the youngest
+// to the graduating class. This is the single source of truth reused by
+// registration, result entry, promotion, and reporting.
+var OfficialClasses = []string{
+	"Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5", "Primary 6",
+	"JSS 1", "JSS 2", "JSS 3",
+	"SS 1", "SS 2", "SS 3",
+}

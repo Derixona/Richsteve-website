@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"school-backend/email"
 	"school-backend/helpers"
@@ -12,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gorilla/mux"
 )
 
 type ParentHandler struct {
@@ -29,7 +32,7 @@ func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Reques
 	}
 
 	var parent models.Parent
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at FROM parents WHERE id = ?", userID).Scan(
+	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at FROM parents WHERE id = $1", userID).Scan(
 		&parent.ID,
 		&parent.FullName,
 		&parent.PhoneNumber,
@@ -47,7 +50,7 @@ func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Reques
 
 	var child models.Student
 	if parent.ChildRegNumber != "" {
-		if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, created_at FROM students WHERE reg_number = ?", parent.ChildRegNumber).Scan(
+		if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, created_at FROM students WHERE reg_number = $1", parent.ChildRegNumber).Scan(
 			&child.ID,
 			&child.FullName,
 			&child.PhoneNumber,
@@ -68,7 +71,7 @@ func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Reques
 
 	results := make([]map[string]interface{}, 0)
 	if parent.ChildRegNumber != "" {
-		resultRows, err := h.DB.Query("SELECT subject, score, grade FROM results WHERE student_reg_number = ? ORDER BY id DESC LIMIT 5", parent.ChildRegNumber)
+		resultRows, err := h.DB.Query("SELECT subject, total_score, grade FROM results WHERE student_reg_number = $1 ORDER BY id DESC LIMIT 5", parent.ChildRegNumber)
 		if err == nil {
 			defer resultRows.Close()
 			for resultRows.Next() {
@@ -85,7 +88,7 @@ func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Reques
 
 	payments := make([]models.Payment, 0)
 	if child.ID != 0 {
-		paymentRows, err := h.DB.Query("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, approved_by, approved_at FROM payments WHERE student_id = ? ORDER BY id DESC LIMIT 10", child.ID)
+		paymentRows, err := h.DB.Query("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, approved_by, approved_at FROM payments WHERE student_id = $1 ORDER BY id DESC LIMIT 10", child.ID)
 		if err == nil {
 			defer paymentRows.Close()
 			for paymentRows.Next() {
@@ -110,14 +113,21 @@ func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *ParentHandler) GetParentByID(w http.ResponseWriter, r *http.Request) {
-	parentID := r.URL.Query().Get("id")
+	parentID := mux.Vars(r)["id"]
+	if parentID == "" {
+		parentID = r.URL.Query().Get("id")
+	}
 	if parentID == "" {
 		writeJSONError(w, http.StatusBadRequest, "Parent ID is required")
 		return
 	}
+	if !canAccessParent(r, parentID) {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
 
 	var parent models.Parent
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at FROM parents WHERE id = ?", parentID).Scan(
+	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at FROM parents WHERE id = $1", parentID).Scan(
 		&parent.ID,
 		&parent.FullName,
 		&parent.PhoneNumber,
@@ -176,12 +186,13 @@ func (h *ParentHandler) GetAllParents(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(parents)
 }
 
+// RegisterParent creates a new parent account. There is NO username field
+// -- the login identity is the parent's email address.
 func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		FullName       string `json:"full_name"`
 		PhoneNumber    string `json:"phone_number"`
 		Email          string `json:"email"`
-		UserName       string `json:"user_name"`
 		Password       string `json:"password"`
 		ChildRegNumber string `json:"child_reg_number"`
 	}
@@ -192,17 +203,14 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Email = strings.TrimSpace(req.Email)
 	req.Password = strings.TrimSpace(req.Password)
-	req.UserName = strings.TrimSpace(req.UserName)
 	req.ChildRegNumber = strings.TrimSpace(req.ChildRegNumber)
 	if req.FullName == "" || req.Email == "" || req.Password == "" || req.ChildRegNumber == "" {
 		writeJSONError(w, http.StatusBadRequest, "Name, email, password, and child registration number are required")
 		return
 	}
-	if req.UserName == "" {
-		req.UserName = req.Email
-	}
+	userName := req.Email
 	var count int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE reg_number = ?", req.ChildRegNumber).Scan(&count); err != nil {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE reg_number = $1", req.ChildRegNumber).Scan(&count); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check child registration number")
 		return
 	}
@@ -211,12 +219,12 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var existingParentCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE email = ? OR user_name = ?", req.Email, req.UserName).Scan(&existingParentCount); err != nil {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE email = $1 OR user_name = $1", req.Email).Scan(&existingParentCount); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check parent details")
 		return
 	}
 	if existingParentCount > 0 {
-		writeJSONError(w, http.StatusConflict, "Parent email or username already registered")
+		writeJSONError(w, http.StatusConflict, "Parent email already registered")
 		return
 	}
 
@@ -230,7 +238,7 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		FullName:       req.FullName,
 		PhoneNumber:    req.PhoneNumber,
 		Email:          req.Email,
-		UserName:       req.UserName,
+		UserName:       userName,
 		TempPassword:   req.Password,
 		PasswordHashed: hashedPassword,
 		IsFirstLogin:   true,
@@ -239,7 +247,8 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:      time.Now(),
 	}
 
-	if _, err := h.DB.Exec("INSERT INTO parents (full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	var parentID int
+	if err := h.DB.QueryRow("INSERT INTO parents (full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
 		parent.FullName,
 		parent.PhoneNumber,
 		parent.Email,
@@ -249,9 +258,20 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		parent.Role,
 		parent.ChildRegNumber,
 		parent.CreatedAt,
-	); err != nil {
+	).Scan(&parentID); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to register parent")
 		return
+	}
+	parent.ID = parentID
+
+	// Automatically link the parent to the child they registered with, so
+	// the parent dashboard immediately shows real linked-child data instead
+	// of requiring a separate manual linking step.
+	if _, err := h.DB.Exec(
+		"INSERT INTO parent_children (parent_id, student_id) SELECT $1, id FROM students WHERE reg_number = $2 ON CONFLICT (parent_id, student_id) DO NOTHING",
+		parentID, parent.ChildRegNumber,
+	); err != nil {
+		log.Printf("Warning: failed to auto-link parent %d to child %q: %v", parentID, parent.ChildRegNumber, err)
 	}
 
 	if err := email.SendWelcomeEmailToParent(parent); err != nil {
@@ -278,7 +298,7 @@ func (h *ParentHandler) DeleteParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.DB.Exec("DELETE FROM parents WHERE id = ?", parentID); err != nil {
+	if _, err := h.DB.Exec("DELETE FROM parents WHERE id = $1", parentID); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Unable to delete parent")
 		return
 	}
@@ -292,9 +312,16 @@ func (h *ParentHandler) DeleteParent(w http.ResponseWriter, r *http.Request) {
 
 // GetParentChildren retrieves all children linked to a parent
 func (h *ParentHandler) GetParentChildren(w http.ResponseWriter, r *http.Request) {
-	parentID := r.URL.Query().Get("id")
+	parentID := mux.Vars(r)["id"]
+	if parentID == "" {
+		parentID = r.URL.Query().Get("id")
+	}
 	if parentID == "" {
 		writeJSONError(w, http.StatusBadRequest, "Parent ID is required")
+		return
+	}
+	if !canAccessParent(r, parentID) {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}
 
@@ -302,7 +329,7 @@ func (h *ParentHandler) GetParentChildren(w http.ResponseWriter, r *http.Request
 		SELECT s.id, s.full_name, s.reg_number, s.email, s.class, s.session, s.avatar_path
 		FROM students s
 		JOIN parent_children pc ON s.id = pc.student_id
-		WHERE pc.parent_id = ? AND s.is_active = 1
+		WHERE pc.parent_id = $1 AND s.is_active = TRUE
 		ORDER BY s.full_name
 	`, parentID)
 	if err != nil {
@@ -354,21 +381,21 @@ func (h *ParentHandler) LinkParentToChild(w http.ResponseWriter, r *http.Request
 
 	// Verify parent exists
 	var parentCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE id = ?", req.ParentID).Scan(&parentCount); err != nil || parentCount == 0 {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE id = $1", req.ParentID).Scan(&parentCount); err != nil || parentCount == 0 {
 		writeJSONError(w, http.StatusNotFound, "Parent not found")
 		return
 	}
 
 	// Verify student exists
 	var studentCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE id = ?", req.StudentID).Scan(&studentCount); err != nil || studentCount == 0 {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE id = $1", req.StudentID).Scan(&studentCount); err != nil || studentCount == 0 {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
 	}
 
 	// Create relationship
 	_, err := h.DB.Exec(
-		"INSERT IGNORE INTO parent_children (parent_id, student_id) VALUES (?, ?)",
+		"INSERT INTO parent_children (parent_id, student_id) VALUES ($1, $2) ON CONFLICT (parent_id, student_id) DO NOTHING",
 		req.ParentID, req.StudentID,
 	)
 	if err != nil {
@@ -401,7 +428,7 @@ func (h *ParentHandler) UnlinkParentFromChild(w http.ResponseWriter, r *http.Req
 	}
 
 	result, err := h.DB.Exec(
-		"DELETE FROM parent_children WHERE parent_id = ? AND student_id = ?",
+		"DELETE FROM parent_children WHERE parent_id = $1 AND student_id = $2",
 		req.ParentID, req.StudentID,
 	)
 	if err != nil {

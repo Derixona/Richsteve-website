@@ -1,8 +1,8 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
     const requiredRole = "student";
 
     if (!token || role !== requiredRole) {
@@ -22,63 +22,121 @@
       <div>
         <div class="page-pill">Student finance</div>
         <h2>Your payment record.</h2>
-        <p>Review completed payments and download-ready transaction details.</p>
+        <p>Every payment below has been independently verified with Paystack -- nothing here is self-reported by the browser.</p>
       </div>
       <div class="page-intro-meta">
-        <span class="page-chip accent">2 receipts</span>
+        <span class="page-chip accent" id="receiptCountChip">Loading...</span>
       </div>
     </section>
-    <div class="stats-grid">
+    <div class="stats-grid" id="paymentStatsGrid">
       <div class="stat-card navy">
         <div class="stat-label">Total Paid</div>
-        <div class="stat-number">₦60,000</div>
-        <div class="stat-sub">This academic year</div>
+        <div class="stat-number" id="statTotalPaid">-</div>
+        <div class="stat-sub">All successful payments</div>
       </div>
       <div class="stat-card green">
         <div class="stat-label">Successful</div>
-        <div class="stat-number">2</div>
+        <div class="stat-number" id="statSuccessCount">-</div>
         <div class="stat-sub">Transactions</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Outstanding</div>
-        <div class="stat-number">₦15,000</div>
-        <div class="stat-sub">Current balance</div>
+        <div class="stat-label">Pending</div>
+        <div class="stat-number" id="statPendingCount">-</div>
+        <div class="stat-sub">Awaiting verification</div>
       </div>
       <div class="stat-card red">
-        <div class="stat-label">Next Due</div>
-        <div class="stat-number">Jul 15</div>
-        <div class="stat-sub">2025</div>
+        <div class="stat-label">Failed</div>
+        <div class="stat-number" id="statFailedCount">-</div>
+        <div class="stat-sub">Unsuccessful attempts</div>
       </div>
     </div>
     <div class="card">
       <div class="card-header">
         <div class="card-title">Recent Payments</div>
       </div>
+      <div id="historyStatus" class="form-status" role="status" aria-live="polite"></div>
       <table class="data-table">
         <thead>
           <tr>
             <th>Date</th>
+            <th>Fee Type</th>
             <th>Amount</th>
             <th>Reference</th>
             <th>Status</th>
           </tr>
         </thead>
-        <tbody>
-          <tr>
-            <td>Jan 15, 2025</td>
-            <td>₦45,000</td>
-            <td>RCCU-00115</td>
-            <td><span class="badge badge-paid">Paid</span></td>
-          </tr>
-          <tr>
-            <td>Mar 10, 2025</td>
-            <td>₦15,000</td>
-            <td>RCCU-00247</td>
-            <td><span class="badge badge-paid">Paid</span></td>
-          </tr>
-        </tbody>
+        <tbody id="historyBody"></tbody>
       </table>
     </div>
   </div>
 </main>
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+
+    function formatNaira(amount) {
+      return "\u20a6" + Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function statusBadge(status) {
+      if (status === "success") return '<span class="badge badge-paid">Successful</span>';
+      if (status === "pending") return '<span class="badge badge-pending">Pending</span>';
+      if (status === "abandoned") return '<span class="badge badge-pending">Abandoned</span>';
+      return '<span class="badge badge-pending" style="background:#fde2e2;color:#b42318;">Failed</span>';
+    }
+
+    async function loadHistory() {
+      const historyBody = document.getElementById("historyBody");
+      const historyStatus = document.getElementById("historyStatus");
+      try {
+        const response = await fetch("/payment/all", { headers });
+        const payments = await response.json();
+        if (!Array.isArray(payments)) throw new Error("Failed to load payment history");
+
+        document.getElementById("receiptCountChip").textContent = payments.length + " record(s)";
+
+        let totalPaid = 0, successCount = 0, pendingCount = 0, failedCount = 0;
+        payments.forEach(function (p) {
+          const status = p.payment_status || (p.payment_succeed ? "success" : "pending");
+          if (status === "success") {
+            totalPaid += Number(p.amount_paid || 0);
+            successCount++;
+          } else if (status === "pending") {
+            pendingCount++;
+          } else {
+            failedCount++;
+          }
+        });
+        document.getElementById("statTotalPaid").textContent = formatNaira(totalPaid);
+        document.getElementById("statSuccessCount").textContent = successCount;
+        document.getElementById("statPendingCount").textContent = pendingCount;
+        document.getElementById("statFailedCount").textContent = failedCount;
+
+        if (!payments.length) {
+          historyBody.innerHTML = '<tr><td colspan="5" class="empty-table">No payments recorded yet.</td></tr>';
+          return;
+        }
+
+        payments.sort(function (a, b) { return new Date(b.date_paid) - new Date(a.date_paid); });
+        historyBody.innerHTML = payments.map(function (p) {
+          const status = p.payment_status || (p.payment_succeed ? "success" : "pending");
+          const date = p.date_paid ? new Date(p.date_paid).toLocaleDateString() : "-";
+          return "<tr>" +
+            "<td>" + date + "</td>" +
+            "<td>" + (p.fee_type || "School Fees") + "</td>" +
+            "<td>" + formatNaira(p.amount_paid) + "</td>" +
+            "<td>" + (p.payment_reference || "-") + "</td>" +
+            "<td>" + statusBadge(status) + "</td>" +
+          "</tr>";
+        }).join("");
+      } catch (error) {
+        historyStatus.className = "form-status error";
+        historyStatus.textContent = error.message;
+      }
+    }
+
+    loadHistory();
+  })();
+</script>
 {{ end }}

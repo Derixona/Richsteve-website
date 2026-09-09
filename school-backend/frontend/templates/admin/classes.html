@@ -1,0 +1,122 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (!token || !["admin", "staff"].includes(role)) {
+      window.location.href = "/login";
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Class Management</div>
+    <div class="topbar-date">School classes</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Academic structure</div>
+        <h2>Official class list</h2>
+        <p>Click a class to see the students currently enrolled in it.</p>
+      </div>
+    </section>
+
+    <section id="classListSection" class="card">
+      <div class="card-header"><div class="card-title">Classes</div></div>
+      <div id="classGrid" class="stats-grid"></div>
+    </section>
+
+    <section id="classStudentsSection" class="card" hidden>
+      <div class="card-header">
+        <div class="card-title">Students in <span id="selectedClassName"></span></div>
+        <button type="button" class="small-btn" id="backToClasses">Back to classes</button>
+      </div>
+      <div id="classStudentsStatus" class="form-status" role="status" aria-live="polite"></div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Reg Number</th>
+            <th>Name</th>
+            <th>Gender</th>
+            <th>Class</th>
+            <th>Status</th>
+            <th>Results Published</th>
+          </tr>
+        </thead>
+        <tbody id="classStudentsBody"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+
+    const classGrid = document.getElementById("classGrid");
+    const classListSection = document.getElementById("classListSection");
+    const classStudentsSection = document.getElementById("classStudentsSection");
+    const selectedClassName = document.getElementById("selectedClassName");
+    const classStudentsBody = document.getElementById("classStudentsBody");
+    const classStudentsStatus = document.getElementById("classStudentsStatus");
+
+    async function loadClasses() {
+      try {
+        const response = await fetch("/classes", { headers });
+        const classes = await response.json();
+        if (!Array.isArray(classes)) return;
+        classGrid.innerHTML = classes.map(function (cls) {
+          return '<button type="button" class="stat-card navy" style="cursor:pointer; text-align:left; border:none;" onclick="window.__loadClassStudents(' + cls.id + ', ' + JSON.stringify(cls.name) + ')">' +
+            '<div class="stat-label">' + cls.name + '</div>' +
+            '<div class="stat-number">' + cls.student_count + '</div>' +
+            '<div class="stat-sub">active students</div>' +
+          '</button>';
+        }).join("");
+      } catch (error) {
+        classGrid.innerHTML = '<p>Failed to load classes.</p>';
+      }
+    }
+
+    window.__loadClassStudents = async function (classId, className) {
+      classListSection.hidden = true;
+      classStudentsSection.hidden = false;
+      selectedClassName.textContent = className;
+      classStudentsStatus.textContent = "Loading students...";
+      classStudentsBody.innerHTML = "";
+      try {
+        const response = await fetch("/classes/" + classId + "/students", { headers });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Failed to load students");
+        const students = data.students || [];
+        if (!students.length) {
+          classStudentsBody.innerHTML = '<tr><td colspan="6" class="empty-table">No active students in this class.</td></tr>';
+        } else {
+          classStudentsBody.innerHTML = students.map(function (s) {
+            return "<tr>" +
+              "<td><strong>" + s.reg_number + "</strong></td>" +
+              "<td>" + s.full_name + "</td>" +
+              "<td>" + (s.gender || "-") + "</td>" +
+              "<td>" + s.class + "</td>" +
+              '<td><span class="badge badge-paid">' + s.status + "</span></td>" +
+              "<td>" + (s.has_published_results ? "Yes" : "No") + "</td>" +
+            "</tr>";
+          }).join("");
+        }
+        classStudentsStatus.textContent = students.length + " student(s) found.";
+      } catch (error) {
+        classStudentsStatus.textContent = error.message;
+      }
+    };
+
+    document.getElementById("backToClasses").addEventListener("click", function () {
+      classStudentsSection.hidden = true;
+      classListSection.hidden = false;
+    });
+
+    loadClasses();
+  })();
+</script>
+{{ end }}

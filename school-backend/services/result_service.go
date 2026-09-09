@@ -80,9 +80,9 @@ func (rs *ResultService) CalculateAverages(classID, sessionID, termID int) (map[
 	query := `
 		SELECT r.student_id, AVG(r.total_score) as average
 		FROM results r
-		WHERE r.class = (SELECT name FROM classes WHERE id = ?)
-		  AND r.session = (SELECT name FROM academic_sessions WHERE id = ?)
-		  AND r.term = (SELECT name FROM terms WHERE id = ?)
+		WHERE r.class = (SELECT name FROM classes WHERE id = $1)
+		  AND r.session = (SELECT name FROM academic_sessions WHERE id = $2)
+		  AND r.term = (SELECT name FROM terms WHERE id = $3)
 		GROUP BY r.student_id
 	`
 
@@ -150,17 +150,17 @@ func (rs *ResultService) CalculatePositions(classID, sessionID, termID int) (map
 func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int) (complete bool, missingCount int, subjects []string, err error) {
 	// Get all students in the class
 	className := ""
-	if err := rs.DB.QueryRow("SELECT name FROM classes WHERE id = ?", classID).Scan(&className); err != nil {
+	if err := rs.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
 		return false, 0, nil, fmt.Errorf("get class name: %w", err)
 	}
 
 	sessionName := ""
-	if err := rs.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = ?", sessionID).Scan(&sessionName); err != nil {
+	if err := rs.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
 		return false, 0, nil, fmt.Errorf("get session name: %w", err)
 	}
 
 	termName := ""
-	if err := rs.DB.QueryRow("SELECT name FROM terms WHERE id = ?", termID).Scan(&termName); err != nil {
+	if err := rs.DB.QueryRow("SELECT name FROM terms WHERE id = $1", termID).Scan(&termName); err != nil {
 		return false, 0, nil, fmt.Errorf("get term name: %w", err)
 	}
 
@@ -168,7 +168,7 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 	subjectRows, err := rs.DB.Query(`
 		SELECT s.name FROM subjects s
 		JOIN class_subjects cs ON s.id = cs.subject_id
-		WHERE cs.class_id = ?
+		WHERE cs.class_id = $1
 	`, classID)
 	if err != nil {
 		return false, 0, nil, fmt.Errorf("get subjects: %w", err)
@@ -190,7 +190,7 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 
 	// For each subject, check if all students in the class have a result
 	studentCount := 0
-	if err := rs.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = ? AND is_active = 1", className).Scan(&studentCount); err != nil {
+	if err := rs.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND is_active = TRUE", className).Scan(&studentCount); err != nil {
 		return false, 0, nil, fmt.Errorf("count students: %w", err)
 	}
 
@@ -198,8 +198,8 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 	for _, subject := range classSubjects {
 		resultCount := 0
 		if err := rs.DB.QueryRow(`
-			SELECT COUNT(*) FROM results 
-			WHERE class = ? AND session = ? AND term = ? AND subject = ?
+			SELECT COUNT(*) FROM results
+			WHERE class = $1 AND session = $2 AND term = $3 AND subject = $4
 		`, className, sessionName, termName, subject).Scan(&resultCount); err != nil {
 			return false, 0, nil, fmt.Errorf("count results: %w", err)
 		}
@@ -235,27 +235,27 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 	}
 
 	className := ""
-	if err := tx.QueryRow("SELECT name FROM classes WHERE id = ?", classID).Scan(&className); err != nil {
+	if err := tx.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
 		return fmt.Errorf("get class name: %w", err)
 	}
 
 	sessionName := ""
-	if err := tx.QueryRow("SELECT name FROM academic_sessions WHERE id = ?", sessionID).Scan(&sessionName); err != nil {
+	if err := tx.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
 		return fmt.Errorf("get session name: %w", err)
 	}
 
 	termName := ""
-	if err := tx.QueryRow("SELECT name FROM terms WHERE id = ?", termID).Scan(&termName); err != nil {
+	if err := tx.QueryRow("SELECT name FROM terms WHERE id = $1", termID).Scan(&termName); err != nil {
 		return fmt.Errorf("get term name: %w", err)
 	}
 
 	// Update or insert result publication record
 	_, err = tx.Exec(`
 		INSERT INTO result_publications (class_id, session_id, term_id, status, published_by, published_at)
-		VALUES (?, ?, ?, 'published', ?, NOW())
-		ON DUPLICATE KEY UPDATE
+		VALUES ($1, $2, $3, 'published', $4, NOW())
+		ON CONFLICT (class_id, session_id, term_id) DO UPDATE SET
 		status = 'published',
-		published_by = VALUES(published_by),
+		published_by = EXCLUDED.published_by,
 		published_at = NOW(),
 		updated_at = NOW()
 	`, classID, sessionID, termID, publishedBy)
@@ -266,20 +266,37 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 	// Get the publication ID
 	var pubID int
 	if err := tx.QueryRow(`
-		SELECT id FROM result_publications 
-		WHERE class_id = ? AND session_id = ? AND term_id = ?
+		SELECT id FROM result_publications
+		WHERE class_id = $1 AND session_id = $2 AND term_id = $3
 	`, classID, sessionID, termID).Scan(&pubID); err != nil {
 		return fmt.Errorf("get publication id: %w", err)
 	}
 
 	// Mark all results as published
 	_, err = tx.Exec(`
-		UPDATE results 
-		SET is_published = 1, publication_id = ?, published_by = ?, published_at = NOW()
-		WHERE class = ? AND session = ? AND term = ?
+		UPDATE results
+		SET is_published = TRUE, publication_id = $1, published_by = $2, published_at = NOW()
+		WHERE class = $3 AND session = $4 AND term = $5
 	`, pubID, publishedBy, className, sessionName, termName)
 	if err != nil {
 		return fmt.Errorf("update results: %w", err)
+	}
+
+	// Persist each student's class position (computed from their average
+	// across all subjects) onto every one of their subject result rows, so
+	// GetStudentResults can report position alongside each subject score.
+	positions, err := rs.CalculatePositions(classID, sessionID, termID)
+	if err != nil {
+		return fmt.Errorf("calculate positions: %w", err)
+	}
+	for studentID, position := range positions {
+		if _, err := tx.Exec(`
+			UPDATE results
+			SET position = $1
+			WHERE student_id = $2 AND class = $3 AND session = $4 AND term = $5
+		`, position, studentID, className, sessionName, termName); err != nil {
+			return fmt.Errorf("update position for student %d: %w", studentID, err)
+		}
 	}
 
 	// Commit transaction
@@ -293,11 +310,11 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 // GetStudentResults retrieves all published results for a student
 func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interface{}, error) {
 	query := `
-		SELECT 
+		SELECT
 			r.subject, r.ca_score, r.exam_score, r.total_score, r.grade, r.remark,
 			r.term, r.session, r.class, r.position, r.published_at
 		FROM results r
-		WHERE r.student_id = ? AND r.is_published = 1
+		WHERE r.student_id = $1 AND r.is_published = TRUE
 		ORDER BY r.session DESC, r.term DESC
 	`
 

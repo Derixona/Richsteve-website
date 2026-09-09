@@ -84,32 +84,17 @@ func RequireAnyRole(allowed ...string) func(http.Handler) http.Handler {
 	return RequireRole(allowed...)
 }
 
-func resolveRoleByUserID(db *sql.DB, userID string) (string, bool) {
-	if strings.TrimSpace(userID) == "admin" {
-		return "admin", true
-	}
-	if strings.TrimSpace(userID) == "admin_staff" {
-		return "staff", true
-	}
-	if db == nil {
-		return "", false
-	}
-	if userID == "" {
-		return "", false
-	}
-	var role string
-	if err := db.QueryRow("SELECT role FROM students WHERE id = ? LIMIT 1", userID).Scan(&role); err == nil {
-		return strings.ToLower(strings.TrimSpace(role)), true
-	}
-	if err := db.QueryRow("SELECT role FROM teachers WHERE id = ? LIMIT 1", userID).Scan(&role); err == nil {
-		return strings.ToLower(strings.TrimSpace(role)), true
-	}
-	if err := db.QueryRow("SELECT role FROM parents WHERE id = ? LIMIT 1", userID).Scan(&role); err == nil {
-		return strings.ToLower(strings.TrimSpace(role)), true
-	}
-	return "", false
-}
-
+// AuthMiddleWare validates the bearer/cookie token against the sessions
+// table and attaches the user ID and role that were recorded for that
+// token at login time.
+//
+// NOTE: the role is intentionally read from the session record created at
+// login (see helpers.GenerateToken), not re-derived by probing the
+// students/teachers/parents tables by ID. Those tables each have their own
+// auto-incrementing primary key, so the same numeric ID can legitimately
+// exist in more than one table (e.g. student #5 and parent #5). Re-deriving
+// the role from ID alone previously caused the wrong role/permissions to be
+// resolved whenever such an ID collision occurred.
 func AuthMiddleWare(db *sql.DB) mux.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,14 +110,8 @@ func AuthMiddleWare(db *sql.DB) mux.MiddlewareFunc {
 				return
 			}
 
-			userID, ok := helpers.ValidateToken(token)
-			if !ok {
-				writeAuthError(w, http.StatusUnauthorized, "Unauthorized")
-				return
-			}
-
-			role, ok := resolveRoleByUserID(db, userID)
-			if !ok {
+			userID, role, ok := helpers.ValidateToken(token)
+			if !ok || strings.TrimSpace(role) == "" {
 				writeAuthError(w, http.StatusUnauthorized, "Unauthorized")
 				return
 			}

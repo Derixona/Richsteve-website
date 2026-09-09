@@ -20,11 +20,11 @@ func NewParentService(db *sql.DB) *ParentService {
 // GetParentChildren retrieves all children linked to a parent
 func (ps *ParentService) GetParentChildren(parentID int) ([]models.Student, error) {
 	query := `
-		SELECT s.id, s.full_name, s.email, s.class, s.session, s.reg_number, s.phone_number, 
+		SELECT s.id, s.full_name, s.email, s.class, s.session, s.reg_number, s.phone_number,
 		       s.user_name, s.role, s.is_first_login, s.created_at, s.avatar_path
 		FROM students s
 		JOIN parent_children pc ON s.id = pc.student_id
-		WHERE pc.parent_id = ? AND s.is_active = 1
+		WHERE pc.parent_id = $1 AND s.is_active = TRUE
 		ORDER BY s.full_name
 	`
 
@@ -52,19 +52,19 @@ func (ps *ParentService) GetParentChildren(parentID int) ([]models.Student, erro
 func (ps *ParentService) LinkParentToStudent(parentID, studentID int) error {
 	// Check if parent exists
 	var pcount int
-	if err := ps.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE id = ?", parentID).Scan(&pcount); err != nil || pcount == 0 {
+	if err := ps.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE id = $1", parentID).Scan(&pcount); err != nil || pcount == 0 {
 		return fmt.Errorf("parent not found")
 	}
 
 	// Check if student exists
 	var scount int
-	if err := ps.DB.QueryRow("SELECT COUNT(*) FROM students WHERE id = ?", studentID).Scan(&scount); err != nil || scount == 0 {
+	if err := ps.DB.QueryRow("SELECT COUNT(*) FROM students WHERE id = $1", studentID).Scan(&scount); err != nil || scount == 0 {
 		return fmt.Errorf("student not found")
 	}
 
 	// Insert relationship
 	_, err := ps.DB.Exec(
-		"INSERT IGNORE INTO parent_children (parent_id, student_id) VALUES (?, ?)",
+		"INSERT INTO parent_children (parent_id, student_id) VALUES ($1, $2) ON CONFLICT (parent_id, student_id) DO NOTHING",
 		parentID, studentID,
 	)
 	if err != nil {
@@ -77,7 +77,7 @@ func (ps *ParentService) LinkParentToStudent(parentID, studentID int) error {
 // UnlinkParentFromStudent removes a parent-child relationship
 func (ps *ParentService) UnlinkParentFromStudent(parentID, studentID int) error {
 	result, err := ps.DB.Exec(
-		"DELETE FROM parent_children WHERE parent_id = ? AND student_id = ?",
+		"DELETE FROM parent_children WHERE parent_id = $1 AND student_id = $2",
 		parentID, studentID,
 	)
 	if err != nil {
@@ -98,7 +98,7 @@ func (ps *ParentService) GetParentByRegNumber(childRegNumber string) (*models.Pa
 
 	// First find the student by registration number
 	var studentID int
-	if err := ps.DB.QueryRow("SELECT id FROM students WHERE reg_number = ?", childRegNumber).Scan(&studentID); err != nil {
+	if err := ps.DB.QueryRow("SELECT id FROM students WHERE reg_number = $1", childRegNumber).Scan(&studentID); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("student not found")
 		}
@@ -110,7 +110,7 @@ func (ps *ParentService) GetParentByRegNumber(childRegNumber string) (*models.Pa
 		SELECT p.id, p.full_name, p.email, p.phone_number, p.user_name, p.role, p.is_first_login, p.created_at
 		FROM parents p
 		JOIN parent_children pc ON p.id = pc.parent_id
-		WHERE pc.student_id = ?
+		WHERE pc.student_id = $1
 		LIMIT 1
 	`, studentID).Scan(&parent.ID, &parent.FullName, &parent.Email, &parent.PhoneNumber,
 		&parent.UserName, &parent.Role, &parent.IsFirstLogin, &parent.CreatedAt); err != nil {
@@ -127,7 +127,7 @@ func (ps *ParentService) GetParentByRegNumber(childRegNumber string) (*models.Pa
 func (ps *ParentService) VerifyParentChildRelationship(parentID, studentID int) (bool, error) {
 	var count int
 	if err := ps.DB.QueryRow(
-		"SELECT COUNT(*) FROM parent_children WHERE parent_id = ? AND student_id = ?",
+		"SELECT COUNT(*) FROM parent_children WHERE parent_id = $1 AND student_id = $2",
 		parentID, studentID,
 	).Scan(&count); err != nil {
 		return false, fmt.Errorf("verify relationship: %w", err)
@@ -142,7 +142,7 @@ func (ps *ParentService) GetAllStudentParents(studentID int) ([]models.Parent, e
 		SELECT p.id, p.full_name, p.email, p.phone_number, p.user_name, p.role, p.is_first_login, p.created_at
 		FROM parents p
 		JOIN parent_children pc ON p.id = pc.parent_id
-		WHERE pc.student_id = ? AND p.is_active = 1
+		WHERE pc.student_id = $1 AND p.is_active = TRUE
 		ORDER BY p.full_name
 	`
 
@@ -186,7 +186,7 @@ func (ps *ParentService) MigrateParentChildRelationships() (int, error) {
 
 		// Find student by registration number
 		var studentID int
-		if err := ps.DB.QueryRow("SELECT id FROM students WHERE reg_number = ?", childRegNumber).Scan(&studentID); err != nil {
+		if err := ps.DB.QueryRow("SELECT id FROM students WHERE reg_number = $1", childRegNumber).Scan(&studentID); err != nil {
 			log.Printf("Warning: Could not find student with reg number %s for parent %d: %v", childRegNumber, parentID, err)
 			continue
 		}

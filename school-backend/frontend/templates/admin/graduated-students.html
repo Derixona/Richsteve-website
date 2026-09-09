@@ -1,0 +1,121 @@
+{{ define "content" }}
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (!token || !["admin", "staff"].includes(role)) {
+      window.location.href = "/login";
+    }
+  })();
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Graduated Students</div>
+    <div class="topbar-date">Alumni records</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Alumni</div>
+        <h2>Graduated students are preserved permanently.</h2>
+        <p>
+          These students no longer appear in active class lists, but their
+          records and academic history are never deleted.
+        </p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="filter-row">
+        <input type="text" class="table-search" id="graduateSearch" placeholder="Search by name or registration number" />
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Reg Number</th>
+            <th>Name</th>
+            <th>Gender</th>
+            <th>Last Class</th>
+            <th>Graduation Session</th>
+            <th>Graduated At</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="graduatedBody"></tbody>
+      </table>
+    </section>
+
+    <section id="historySection" class="card" hidden>
+      <div class="card-header">
+        <div class="card-title">Academic history: <span id="historyStudentName"></span></div>
+        <button type="button" class="small-btn" id="closeHistoryBtn">Close</button>
+      </div>
+      <div id="historyContent"></div>
+    </section>
+  </div>
+</main>
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+    const graduatedBody = document.getElementById("graduatedBody");
+
+    async function loadGraduated(search) {
+      const url = "/promotion/graduated" + (search ? "?q=" + encodeURIComponent(search) : "");
+      const response = await fetch(url, { headers });
+      const students = await response.json();
+      if (!Array.isArray(students) || !students.length) {
+        graduatedBody.innerHTML = '<tr><td colspan="7" class="empty-table">No graduated students found.</td></tr>';
+        return;
+      }
+      graduatedBody.innerHTML = students.map(function (s) {
+        return "<tr>" +
+          "<td><strong>" + s.reg_number + "</strong></td>" +
+          "<td>" + s.full_name + "</td>" +
+          "<td>" + (s.gender || "-") + "</td>" +
+          "<td>" + s.last_class + "</td>" +
+          "<td>" + (s.graduation_session || "-") + "</td>" +
+          "<td>" + (s.graduated_at ? new Date(s.graduated_at).toLocaleDateString() : "-") + "</td>" +
+          '<td><button type="button" class="small-btn" onclick="window.__viewHistory(' + s.id + ', ' + JSON.stringify(s.full_name) + ')">View history</button></td>' +
+        "</tr>";
+      }).join("");
+    }
+
+    window.__viewHistory = async function (studentId, name) {
+      const response = await fetch("/promotion/history?student_id=" + studentId, { headers });
+      const data = await response.json();
+      if (!response.ok) {
+        alert(data.error || "Failed to load history");
+        return;
+      }
+      document.getElementById("historyStudentName").textContent = name;
+      const history = (data.history || []).map(function (h) {
+        return "<li>" + h.promoted_at + ": " + h.previous_class + " &rarr; " + (h.new_class || "GRADUATED") + " (" + h.session + ")</li>";
+      }).join("") || "<li>No promotion history recorded.</li>";
+      const results = (data.results || []).map(function (r) {
+        return "<li>" + r.session + " " + r.term + " - " + r.subject + ": " + r.total_score + " (" + r.grade + ")</li>";
+      }).join("") || "<li>No published results found.</li>";
+      document.getElementById("historyContent").innerHTML =
+        "<h4>Promotion history</h4><ul>" + history + "</ul><h4>Published results</h4><ul>" + results + "</ul>";
+      document.getElementById("historySection").hidden = false;
+    };
+
+    document.getElementById("closeHistoryBtn").addEventListener("click", function () {
+      document.getElementById("historySection").hidden = true;
+    });
+
+    let searchTimer;
+    document.getElementById("graduateSearch").addEventListener("input", function () {
+      clearTimeout(searchTimer);
+      const value = this.value;
+      searchTimer = setTimeout(function () {
+        loadGraduated(value);
+      }, 250);
+    });
+
+    loadGraduated("");
+  })();
+</script>
+{{ end }}
