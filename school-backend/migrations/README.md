@@ -4,9 +4,10 @@ These SQL files define the complete schema for the Richsteve Academy School
 Management System on PostgreSQL. They replace the old MySQL schema that used
 to live in `database/migrations.sql` and `database/teacher_features.sql`.
 
-Run them **in order** against your Neon database. Every statement is
-idempotent (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`,
-`ON CONFLICT DO NOTHING`, etc.) so migrations can be safely re-run.
+They are applied **automatically at server startup** — see "How migrations are
+applied" below. Every statement is idempotent (`CREATE TABLE IF NOT EXISTS`,
+`ADD COLUMN IF NOT EXISTS`, `ON CONFLICT DO NOTHING`, etc.) so migrations can
+be safely re-run.
 
 ## Files
 
@@ -22,34 +23,53 @@ idempotent (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`,
 | `008_class_structure_simplification.sql` | Removes A/B/C arm classes (e.g. `JSS 2A`); the school uses plain `Primary 1-6` / `JSS 1-3` / `SS 1-3` only, migrating every existing reference non-destructively |
 | `009_student_lifecycle_and_promotion.sql` | Adds `students.status` (active/graduated/inactive/transferred), graduation tracking columns, the `promotion_history` table, and durable reg/employee-number sequences |
 | `010_payments_paystack_and_fees.sql` | Adds `fee_structures` (what is due per class/session/term) and the Paystack-related payment columns (`payment_reference`, `payment_status`, `verified_at`, etc.) |
+| `011_admin_credential_overrides.sql` | `admin_credentials`, the runtime override hash that makes admin "Change password" durable |
 
-## Running migrations against Neon
+## How migrations are applied
+
+Migrations are embedded into the binary (`migrations/embed.go`) and applied by
+`database.RunMigrations`, which:
+
+- records each applied file in a `schema_migrations` table, so nothing is
+  applied twice;
+- runs every pending migration inside a **single transaction** guarded by a
+  transaction-scoped advisory lock, so a partial upgrade can't be left behind
+  and two instances booting at once can't race (a transaction-scoped lock is
+  used because `DATABASE_URL` points at Neon's pooler endpoint, where a
+  session-scoped lock would not be reliable);
+- applies files in file-name order — the numeric prefixes *are* the dependency
+  order (003 needs `students` from 001, 009 needs `academic_sessions` from
+  002, and so on).
+
+`database.ConnectDB` calls it on every startup, so a freshly-created Neon
+database is brought fully up to date the first time the server boots. **This
+is why the schema can no longer silently drift from the migration files.**
+
+### Applying them yourself
 
 1. Create a project on [Neon](https://neon.tech) and copy the connection
    string it gives you (it looks like
    `postgres://user:password@ep-xxxx.neon.tech/dbname?sslmode=require`).
 2. Put that value in your `.env` file as `DATABASE_URL` (see `.env.example`).
-3. Apply the migrations with `psql`, in order:
+3. Start the server normally — migrations run automatically:
 
    ```bash
-   psql "$DATABASE_URL" -f migrations/001_core_tables.sql
-   psql "$DATABASE_URL" -f migrations/002_academic_structure.sql
-   psql "$DATABASE_URL" -f migrations/003_parent_child_relationships.sql
-   psql "$DATABASE_URL" -f migrations/004_result_publication_tracking.sql
-   psql "$DATABASE_URL" -f migrations/005_teacher_attendance.sql
-   psql "$DATABASE_URL" -f migrations/006_seed_data.sql
-   psql "$DATABASE_URL" -f migrations/007_jwt_sessions.sql
-   psql "$DATABASE_URL" -f migrations/008_class_structure_simplification.sql
-   psql "$DATABASE_URL" -f migrations/009_student_lifecycle_and_promotion.sql
-   psql "$DATABASE_URL" -f migrations/010_payments_paystack_and_fees.sql
+   go run .
    ```
 
-   Or, from an environment where `$DATABASE_URL` is exported, run them all at
-   once:
+   Or apply them as a separate release step and exit:
 
    ```bash
-   for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
+   go run . -migrate
    ```
+
+   Set `AUTO_MIGRATE=false` to stop the server applying them at startup (for
+   deployments that gate schema changes behind `-migrate`).
+
+`psql` is still fine for inspection, but it is no longer how migrations get
+applied — running the files by hand is what allowed a production database to
+end up with *none* of them applied while the server still booted and served
+logins.
 
 4. Create your admin credentials (there is no `admins` table — the admin and
    admin-staff accounts are configured entirely through environment

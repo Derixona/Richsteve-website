@@ -10,6 +10,8 @@ import (
 	"school-backend/models"
 	"school-backend/services"
 	"strconv"
+
+	"github.com/gorilla/mux"
 )
 
 type ResultHandler struct {
@@ -514,4 +516,96 @@ func (h *ResultHandler) GetParentChildResults(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(results)
+}
+
+// DeleteResult permanently removes a single result row, but ONLY for the main
+// admin. This is the one result action admin staff must never perform, so the
+// rule is enforced here on the backend -- not by hiding a button. Before
+// deleting, it copies the result's values into the result_deletions audit
+// table so the school always has a durable record of who deleted what (that
+// table has no foreign key back to results precisely so this record survives
+// the delete).
+func (h *ResultHandler) DeleteResult(w http.ResponseWriter, r *http.Request) {
+	// The route is already wrapped in RequireRole("admin"), but we re-check the
+	// role from the verified token here too. Defence in depth: a future change
+	// to the route wiring can't silently open deletion up to staff.
+	role, _ := middleware.RoleFromContext(r)
+	if role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Only the main admin can delete results")
+		return
+	}
+	adminID, _ := middleware.UserIDFromContext(r)
+
+	// The result ID comes from the URL, e.g. DELETE /result/123. It must be a
+	// positive integer; anything else is a bad request, not a 404.
+	idStr := mux.Vars(r)["id"]
+	resultID, err := strconv.Atoi(idStr)
+	if err != nil || resultID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Invalid result ID")
+		return
+	}
+
+	// Do the snapshot-then-delete inside one transaction so we can never end up
+	// with an audit row for a delete that didn't happen, or a delete with no
+	// audit row.
+	tx, err := h.DB.Begin()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Database error")
+		return
+	}
+	defer tx.Rollback()
+
+	// Read the row we're about to delete so its values can be preserved.
+	var (
+		studentID                                int
+		regNumber, subject, class, session, term string
+		caScore, examScore, totalScore           float64
+		wasPublished                             bool
+	)
+	err = tx.QueryRow(`
+		SELECT student_id, student_reg_number, subject, class, session, term,
+		       ca_score, exam_score, total_score, is_published
+		FROM results WHERE id = $1`, resultID,
+	).Scan(&studentID, &regNumber, &subject, &class, &session, &term,
+		&caScore, &examScore, &totalScore, &wasPublished)
+	if err == sql.ErrNoRows {
+		writeJSONError(w, http.StatusNotFound, "Result not found")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load result")
+		return
+	}
+
+	// Write the durable audit record first.
+	if _, err := tx.Exec(`
+		INSERT INTO result_deletions
+		(result_id, student_id, student_reg_number, subject, class, session, term,
+		 ca_score, exam_score, total_score, was_published, deleted_by, deleted_by_role)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		resultID, studentID, regNumber, subject, class, session, term,
+		caScore, examScore, totalScore, wasPublished, adminID, role,
+	); err != nil {
+		log.Printf("Failed to record result deletion audit for result %d: %v", resultID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to record deletion")
+		return
+	}
+
+	// Now delete the actual result.
+	if _, err := tx.Exec("DELETE FROM results WHERE id = $1", resultID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to delete result")
+		return
+	}
+
+	if err := tx.Commit(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to delete result")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message": "Result deleted",
+		"id":      resultID,
+	})
 }

@@ -238,13 +238,29 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var passwordHash, role string
-	if err := h.DB.QueryRow("SELECT password_hashed, role FROM students WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
-		if err := h.DB.QueryRow("SELECT password_hashed, role FROM teachers WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
-			if err := h.DB.QueryRow("SELECT password_hashed, role FROM parents WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
-				http.Error(w, "User not found", http.StatusUnauthorized)
-				return
-			}
-		}
+	// Use the role from the verified token to pick the correct table, rather
+	// than probing students -> teachers -> parents by ID. The three tables
+	// each have their own auto-incrementing IDs, so the same numeric ID can
+	// exist in more than one of them (student #5 AND parent #5). Probing by ID
+	// could load and update the WRONG person's row -- an account-takeover bug.
+	tokenRole, _ := middleware.RoleFromContext(r)
+	tokenRole = strings.ToLower(strings.TrimSpace(tokenRole))
+	var lookupTable string
+	switch tokenRole {
+	case "student":
+		lookupTable = "students"
+	case "teacher":
+		lookupTable = "teachers"
+	case "parent":
+		lookupTable = "parents"
+	default:
+		// admin/staff don't change their password through this handler.
+		http.Error(w, "Unsupported account type for this action", http.StatusForbidden)
+		return
+	}
+	if err := h.DB.QueryRow("SELECT password_hashed, role FROM "+lookupTable+" WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
+		http.Error(w, "User not found", http.StatusUnauthorized)
+		return
 	}
 	role = strings.ToLower(strings.TrimSpace(role))
 	if role != "student" && role != "teacher" && role != "parent" {

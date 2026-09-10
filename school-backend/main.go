@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"log"
 	"net/http"
 	"school-backend/database"
@@ -12,6 +13,11 @@ import (
 )
 
 func main() {
+	// -migrate applies pending database migrations and exits, for deployments
+	// that run schema changes as a separate release step. Normal startup
+	// applies them too (see database.ConnectDB), unless AUTO_MIGRATE=false.
+	migrateOnly := flag.Bool("migrate", false, "apply pending database migrations and exit")
+	flag.Parse()
 
 	db, err := database.ConnectDB()
 	if err != nil {
@@ -19,6 +25,16 @@ func main() {
 	}
 
 	defer db.Close()
+
+	if *migrateOnly {
+		// ConnectDB already ran them unless AUTO_MIGRATE=false, in which case
+		// this explicit call is the whole point of the flag.
+		if err := database.RunMigrations(db); err != nil {
+			log.Fatal(err)
+		}
+		log.Println("migrations: done")
+		return
+	}
 
 	authHandler := &handlers.AuthHandler{DB: db}
 	studentHandler := &handlers.StudentHandler{DB: db}
@@ -105,7 +121,10 @@ func main() {
 	protected.Use(middleware.AuthMiddleWare(db))
 	protected.HandleFunc("/change-password", authHandler.ChangePassword).Methods("PUT")
 	protected.HandleFunc("/logout", authHandler.Logout).Methods("POST")
-	protected.HandleFunc("/email/send", emailHandler.SendEmail).Methods("POST")
+	// Sending mail goes through the school's SMTP account, so it is limited to
+	// admin and admin staff. Previously any signed-in user (including students
+	// and parents) could send arbitrary email to any address through it.
+	protected.Handle("/email/send", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(emailHandler.SendEmail))).Methods("POST")
 
 	protected.Handle("/student/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(studentHandler.RegisterStudent))).Methods("POST")
 	protected.Handle("/student/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(studentHandler.GetAllStudents))).Methods("GET")
@@ -140,6 +159,10 @@ func main() {
 	protected.HandleFunc("/result/my-results", resultHandler.GetStudentResults).Methods("GET")
 	protected.HandleFunc("/result/my", resultHandler.GetStudentResults).Methods("GET")
 	protected.HandleFunc("/result/child-results", resultHandler.GetParentChildResults).Methods("GET")
+	// Deleting a result is restricted to the MAIN ADMIN only. Admin staff can
+	// create/edit/compile/publish (routes above) but never delete -- enforced
+	// here on the backend, and re-checked inside the handler.
+	protected.Handle("/result/{id}", middleware.RequireRole("admin")(http.HandlerFunc(resultHandler.DeleteResult))).Methods("DELETE")
 
 	// Admin settings routes
 	protected.Handle("/admin/avatar", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.UpdateAdminAvatar))).Methods("POST")
