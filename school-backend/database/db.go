@@ -82,6 +82,18 @@ func ConnectDB() (*sql.DB, error) {
 		return nil, fmt.Errorf("can't establish connection to PostgreSQL: %w", err)
 	}
 
+	// Bring the schema up to date before anything tries to query it. Until
+	// this existed, migrations/*.sql could only be applied by hand with psql,
+	// so a database could -- and did -- serve traffic with only the two
+	// tables the Ensure* helpers below create, and every other query failed
+	// with 'relation "students" does not exist'.
+	if autoMigrateEnabled() {
+		if err := RunMigrations(db); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("can't apply database migrations: %w", err)
+		}
+	}
+
 	helpers.SetSessionDB(db)
 	if err := helpers.EnsureSessionTable(); err != nil {
 		db.Close()
