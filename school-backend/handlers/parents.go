@@ -291,15 +291,42 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	}{Message: "Parent registered successfully"})
 }
 
+// DeleteParent removes a parent account. This is a destructive action, so it
+// is restricted to the MAIN ADMIN only -- admin staff can create parents but
+// must never delete them. The route is already wrapped in RequireRole("admin"),
+// but the role is re-checked here too (defence in depth) so a future route
+// change cannot silently open deletion up to staff.
+//
+// NOTE: the parent's row is removed, and its parent_children links cascade
+// away with it (see migrations/003). Student records, results, and payments
+// are NOT touched -- those belong to the student, not the parent -- so no
+// historical academic data is destroyed by removing a parent account.
 func (h *ParentHandler) DeleteParent(w http.ResponseWriter, r *http.Request) {
-	parentID := r.URL.Query().Get("id")
+	role, _ := middleware.RoleFromContext(r)
+	if role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Only the main admin can delete a parent")
+		return
+	}
+
+	// The ID comes from the URL (DELETE /parent/123), not a query string. The
+	// previous code read r.URL.Query().Get("id"), which is always empty for
+	// this route, so deleting a parent could never succeed.
+	parentID := mux.Vars(r)["id"]
+	if parentID == "" {
+		parentID = r.URL.Query().Get("id")
+	}
 	if parentID == "" {
 		writeJSONError(w, http.StatusBadRequest, "Parent ID is required")
 		return
 	}
 
-	if _, err := h.DB.Exec("DELETE FROM parents WHERE id = $1", parentID); err != nil {
+	result, err := h.DB.Exec("DELETE FROM parents WHERE id = $1", parentID)
+	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Unable to delete parent")
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+		writeJSONError(w, http.StatusNotFound, "Parent not found")
 		return
 	}
 

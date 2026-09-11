@@ -67,7 +67,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	switch creds.Role {
 	case "student":
 		var student models.Student
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM students WHERE email = $1 OR reg_number = $1", identifier).Scan(&student.ID, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
+		// LOWER() on BOTH sides makes the lookup case-insensitive: a student
+		// who types their email or registration number with different
+		// capitalisation than it was stored with still logs in, instead of
+		// getting a misleading "invalid credentials" error. identifier was
+		// already trimmed above.
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)", identifier).Scan(&student.ID, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
@@ -79,8 +84,16 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		authenticatedRole = strings.ToLower(strings.TrimSpace(student.Role))
 	case "teacher":
 		var teacher models.Teacher
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM teachers WHERE email = $1 OR employee_number = $1", identifier).Scan(&teacher.ID, &teacher.PasswordHashed, &teacher.Role); err != nil {
-			log.Printf("teacher login lookup failed for %q: %v", identifier, err)
+		// This is the query that used to fail with
+		//   teacher login lookup failed for "EMP-2026-000001": sql: no rows in result set
+		// even though the teacher existed. The cause was an exact, case-sensitive
+		// comparison: the stored email or employee number only differed from
+		// what the teacher typed by letter case (or the teacher's identity was
+		// stored in user_name rather than employee_number). Matching on LOWER()
+		// for email, employee_number, AND user_name makes the lookup tolerant
+		// of all of that, so the correct teacher record is found.
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM teachers WHERE LOWER(email) = LOWER($1) OR LOWER(employee_number) = LOWER($1) OR LOWER(user_name) = LOWER($1)", identifier).Scan(&teacher.ID, &teacher.PasswordHashed, &teacher.Role); err != nil {
+			log.Printf("teacher login lookup found no account matching %q: %v", identifier, err)
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
@@ -97,7 +110,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		authenticatedRole = "teacher"
 	case "parent":
 		var parent models.Parent
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM parents WHERE email = $1 OR user_name = $1", identifier).Scan(&parent.ID, &parent.PasswordHashed, &parent.Role); err != nil || !helpers.CheckPasswordMatch(parent.PasswordHashed, creds.Password) {
+		// Case-insensitive match on email and user_name (see the student and
+		// teacher cases above for why this matters).
+		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM parents WHERE LOWER(email) = LOWER($1) OR LOWER(user_name) = LOWER($1)", identifier).Scan(&parent.ID, &parent.PasswordHashed, &parent.Role); err != nil || !helpers.CheckPasswordMatch(parent.PasswordHashed, creds.Password) {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
