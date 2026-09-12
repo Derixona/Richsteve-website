@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"school-backend/middleware"
 	"strconv"
 
 	"github.com/gorilla/mux"
@@ -141,6 +142,16 @@ func (h *FeeStructureHandler) CreateFeeStructure(w http.ResponseWriter, r *http.
 
 // DeleteFeeStructure removes a fee definition (does not affect already-recorded payments).
 func (h *FeeStructureHandler) DeleteFeeStructure(w http.ResponseWriter, r *http.Request) {
+	// The route is already wrapped in RequireAnyRole("admin"), but we re-check
+	// the role from the verified token here too. Defence in depth: a future
+	// change to the route wiring can't silently open deletion up to staff or
+	// other roles. A fee structure is not tied to any single student's record,
+	// so its deletion stays a main-admin-only action.
+	role, _ := middleware.RoleFromContext(r)
+	if role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Only the main admin can delete a fee structure")
+		return
+	}
 	id := mux.Vars(r)["id"]
 	if id == "" {
 		writeJSONError(w, http.StatusBadRequest, "Fee structure ID is required")

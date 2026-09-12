@@ -183,11 +183,17 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to generate token")
 		return
 	}
+	// The auth cookie carries the JWT, so it must travel only over HTTPS in
+	// production (APP_DEBUG unset). During local development (APP_DEBUG=true)
+	// the app runs on plain HTTP, so the Secure flag is disabled there --
+	// otherwise the browser would refuse to store the cookie entirely.
+	secureCookie := !debugEnabled()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "auth_token",
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   secureCookie,
 		SameSite: http.SameSiteLaxMode,
 	})
 	w.Header().Set("Content-Type", "application/json")
@@ -214,7 +220,7 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	helpers.DeleteToken(token)
-	http.SetCookie(w, &http.Cookie{Name: "auth_token", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: "auth_token", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: !debugEnabled(), SameSite: http.SameSiteLaxMode})
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(struct {

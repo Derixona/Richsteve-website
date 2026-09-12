@@ -127,7 +127,10 @@
 
     window.__payFee = async function (feeType, outstanding) {
       if (!publicKey) {
-        alert("Online payment is not configured yet. Please contact the school office.");
+        window.showToast(
+          "Online payment is not configured yet. Please contact the school office.",
+          "error",
+        );
         return;
       }
       try {
@@ -137,7 +140,8 @@
           body: JSON.stringify({ fee_type: feeType }),
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Failed to start payment");
+        if (!response.ok)
+          throw new Error(data.error || "Failed to start payment");
 
         const handler = PaystackPop.setup({
           key: data.public_key || publicKey,
@@ -155,7 +159,7 @@
         });
         handler.openIframe();
       } catch (error) {
-        alert(error.message);
+        window.showToast(error.message, "error");
       }
     };
 

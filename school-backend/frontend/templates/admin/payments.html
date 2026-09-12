@@ -16,7 +16,17 @@
 
   async function updatePayment(paymentID, approved) {
     const action = approved ? "Approve" : "Reject";
-    if (!confirm(action + " this payment?")) return;
+    const confirmed = await window.confirmAction({
+      title: action + " this payment?",
+      message: approved
+        ? "The payment will be marked as approved and receipts " +
+          "will be sent to the student."
+        : "The payment will be marked as rejected. This can be " +
+          "reversed later.",
+      confirmText: action,
+      danger: !approved,
+    });
+    if (!confirmed) return;
     try {
       const response = await fetch("/payment/" + paymentID + "/update", {
         method: "PUT",
@@ -28,12 +38,15 @@
         throw new Error(
           result.error || result.message || "Payment update failed.",
         );
-      alert(
-        approved ? "Payment approved and receipts sent." : "Payment rejected.",
+      window.showToast(
+        approved
+          ? "Payment approved and receipts sent."
+          : "Payment rejected.",
+        "success",
       );
       window.location.reload();
     } catch (error) {
-      alert("Error: " + error.message);
+      window.showToast("Error: " + error.message, "error");
     }
   }
 </script>

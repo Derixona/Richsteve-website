@@ -81,7 +81,7 @@
       const response = await fetch("/promotion/preview?class_id=" + classId, { headers });
       const data = await response.json();
       if (!response.ok) {
-        alert(data.error || "Failed to load class");
+        window.showToast(data.error || "Failed to load class.", "error");
         return;
       }
       currentAction = data.action;
@@ -122,11 +122,19 @@
         return Number(box.value);
       });
       if (!ids.length) {
-        alert("Select at least one student first.");
+        window.showToast("Select at least one student first.", "error");
         return;
       }
       const verb = currentAction === "graduate" ? "graduate" : "promote";
-      if (!confirm("Are you sure you want to " + verb + " " + ids.length + " student(s)? This cannot be easily undone.")) return;
+      const confirmed = await window.confirmAction({
+        title: "Confirm " + verb + "?",
+        message:
+          "Are you sure you want to " + verb + " " + ids.length +
+          " student(s)? This cannot be easily undone.",
+        confirmText: verb === "graduate" ? "Graduate students" : "Promote students",
+        danger: true,
+      });
+      if (!confirmed) return;
 
       const endpoint = currentAction === "graduate" ? "/promotion/graduate" : "/promotion/promote";
       const statusBox = document.getElementById("promotionStatus");

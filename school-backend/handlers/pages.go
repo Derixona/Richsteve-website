@@ -13,6 +13,7 @@ import (
 	"school-backend/models"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -156,10 +157,19 @@ func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 
 type PageHandler struct{ DB *sql.DB }
 
-// render parses and executes one server-rendered page. For role dashboards
-// (any page whose data map contains a "Role" key) it first merges in the
-// shared profile-card data via dashboardProfile, so the sidebar shows the
-// user's real name, role, avatar, and setup state on every page.
+// tmplCache caches each parsed template set, keyed by the joined file paths,
+// so pages are parsed once and reused instead of being re-parsed from disk on
+// every request. Caching is bypassed while APP_DEBUG=true (see debugEnabled)
+// so template edits take effect immediately during development. The cached
+// *template.Template is only ever read (never mutated) after Store, which
+// makes sharing it across concurrent requests safe.
+var tmplCache sync.Map
+
+// render parses (once, see tmplCache) and executes one server-rendered page.
+// For role dashboards (any page whose data map contains a "Role" key) it
+// first merges in the shared profile-card data via dashboardProfile, so the
+// sidebar shows the user's real name, role, avatar, and setup state on every
+// page.
 func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []string, name string, data map[string]interface{}) {
 	if data == nil {
 		data = map[string]interface{}{}
@@ -181,19 +191,36 @@ func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []str
 		writePageError(w, http.StatusInternalServerError, "Template error: no template files provided", fmt.Errorf("render(%q) called with an empty file list", name))
 		return
 	}
-	// Verify every template file actually exists *before* handing the list
-	// to html/template, so a missing file is reported clearly instead of a
-	// generic parse error.
-	for _, p := range paths {
-		if _, statErr := os.Stat(p); statErr != nil {
-			writePageError(w, http.StatusInternalServerError, "Template error: missing file", fmt.Errorf("%s: %w", p, statErr))
-			return
+
+	cacheKey := strings.Join(paths, "|")
+	var tmpl *template.Template
+	if !debugEnabled() {
+		if cached, ok := tmplCache.Load(cacheKey); ok {
+			tmpl = cached.(*template.Template)
 		}
 	}
-	tmpl, err := template.ParseFiles(paths...)
-	if err != nil {
-		writePageError(w, http.StatusInternalServerError, fmt.Sprintf("Template error: failed to parse %v", paths), err)
-		return
+	if tmpl == nil {
+		// Verify every template file actually exists *before* handing the
+		// list to html/template, so a missing file is reported clearly
+		// instead of a generic parse error. This only runs in debug mode:
+		// a cached template is already parsed and lives in memory.
+		if debugEnabled() {
+			for _, p := range paths {
+				if _, statErr := os.Stat(p); statErr != nil {
+					writePageError(w, http.StatusInternalServerError, "Template error: missing file", fmt.Errorf("%s: %w", p, statErr))
+					return
+				}
+			}
+		}
+		var parseErr error
+		tmpl, parseErr = template.ParseFiles(paths...)
+		if parseErr != nil {
+			writePageError(w, http.StatusInternalServerError, fmt.Sprintf("Template error: failed to parse %v", paths), parseErr)
+			return
+		}
+		if !debugEnabled() {
+			tmplCache.Store(cacheKey, tmpl)
+		}
 	}
 	if tmpl.Lookup(name) == nil {
 		writePageError(w, http.StatusInternalServerError, "Template error: template name not found", fmt.Errorf("no template named %q defined in %v (check {{ define %q }} matches ExecuteTemplate)", name, paths, name))
@@ -415,7 +442,16 @@ func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
 		ChildrenCount int
 	}
 	parents := make([]ParentRow, 0)
-	rows, err := h.DB.Query("SELECT id, full_name, email, phone_number FROM parents ORDER BY full_name ASC")
+	// One query reports every parent together with how many children are
+	// linked to them (LEFT JOIN keeps parents with zero child links). This
+	// avoids a separate COUNT(*) round trip per parent (important on Neon).
+	rows, err := h.DB.Query(`
+		SELECT p.id, p.full_name, p.email, p.phone_number, COUNT(pc.student_id)
+		FROM parents p
+		LEFT JOIN parent_children pc ON pc.parent_id = p.id
+		GROUP BY p.id, p.full_name, p.email, p.phone_number
+		ORDER BY p.full_name ASC
+	`)
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to query parents", err)
 		return
@@ -423,17 +459,9 @@ func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var p ParentRow
-		if err := rows.Scan(&p.ID, &p.FullName, &p.Email, &p.PhoneNumber); err != nil {
+		if err := rows.Scan(&p.ID, &p.FullName, &p.Email, &p.PhoneNumber, &p.ChildrenCount); err != nil {
 			writePageError(w, http.StatusInternalServerError, "Database error: failed to scan parent row", err)
 			return
-		}
-		// A failure counting one parent's children is not fatal to the whole
-		// page -- log it and default to 0 rather than aborting the list.
-		var count int
-		if err := h.DB.QueryRow("SELECT COUNT(*) FROM parent_children WHERE parent_id = $1", p.ID).Scan(&count); err != nil {
-			log.Printf("Database error: failed to count children for parent %d: %v", p.ID, err)
-		} else {
-			p.ChildrenCount = count
 		}
 		parents = append(parents, p)
 	}

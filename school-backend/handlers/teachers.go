@@ -222,6 +222,16 @@ func (h *TeacherHandler) MarkAttendance(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *TeacherHandler) DeleteTeacherByID(w http.ResponseWriter, r *http.Request) {
+	// The route is already wrapped in RequireAnyRole("admin"), but we re-check
+	// the role from the verified token here too. Defence in depth: a future
+	// change to the route wiring can't silently open deletion up to staff or
+	// teachers themselves. Deleting a teacher record is irreversible, so it
+	// stays a main-admin-only action.
+	role, _ := middleware.RoleFromContext(r)
+	if role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Only the main admin can delete a teacher")
+		return
+	}
 	teacherID := mux.Vars(r)["id"]
 	if teacherID == "" {
 		teacherID = r.URL.Query().Get("id")

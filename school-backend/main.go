@@ -129,8 +129,15 @@ func main() {
 	protected.Handle("/student/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(studentHandler.RegisterStudent))).Methods("POST")
 	protected.Handle("/student/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(studentHandler.GetAllStudents))).Methods("GET")
 	protected.HandleFunc("/student/{id}", studentHandler.GetStudentByID).Methods("GET")
-	protected.HandleFunc("/student/{id}", studentHandler.UpdateStudent).Methods("PUT")
+	// Only the student themselves may update their own profile. The handler
+	// (StudentHandler.UpdateStudent) writes to the students row matching the
+	// AUTHENTICATED user ID -- not the URL id -- so no other role (teacher,
+	// parent, staff) may reach this route and risk updating the wrong row.
+	protected.Handle("/student/{id}", middleware.RequireAnyRole("student")(http.HandlerFunc(studentHandler.UpdateStudent))).Methods("PUT")
 	protected.Handle("/student/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(studentHandler.DeleteStudent))).Methods("DELETE")
+	// Students may upload their own avatar; the handler also verifies the
+	// caller actually has a students row before saving anything.
+	protected.Handle("/student/avatar", middleware.RequireAnyRole("student")(http.HandlerFunc(adminSettingsHandler.UpdateStudentAvatar))).Methods("POST")
 
 	protected.Handle("/teacher/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(teacherHandler.RegisterTeachers))).Methods("POST")
 	protected.HandleFunc("/teacher/avatar", teacherHandler.UpdateAvatar).Methods("POST")

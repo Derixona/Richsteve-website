@@ -69,8 +69,8 @@
             <tr>
               <th>Student</th>
               <th>Admission No.</th>
-              <th>CA</th>
-              <th>Exam</th>
+              <th>CA / 30</th>
+              <th>Exam / 70</th>
               <th>Total</th>
               <th>Grade</th>
               <th>Remark</th>
@@ -149,9 +149,10 @@
         return;
       }
       try {
-        const response = await fetch('/result/classes', { headers: { Authorization: 'Bearer ' + token } });
-        const classes = await response.json();
-        const selectedClass = Array.isArray(classes) ? classes.find(function (item) { return item.name === className; }) : null;
+const response = await fetch('/result/classes', { headers: { Authorization: 'Bearer ' + token } });
+      const classes = await response.json();
+      window.__classes = Array.isArray(classes) ? classes : [];
+      const selectedClass = window.__classes.find(function (item) { return item.name === className; });
         if (!selectedClass) {
           subjectSelect.disabled = true;
           return;
@@ -259,6 +260,8 @@
       }
 
       setStatus('Saving subject results...', '');
+      saveButton.disabled = true;
+      saveButton.textContent = 'Saving...';
       try {
         const response = await fetch('/result/save', {
           method: 'POST',
@@ -270,9 +273,12 @@
           setStatus(result.error || 'Failed to save subject results.', 'error');
           return;
         }
-        setStatus(result.message || 'Results saved successfully.', 'success');
+        setStatus(result.message || 'Subject results saved successfully.', 'success');
       } catch (error) {
         setStatus('Unable to save results.', 'error');
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = 'Save Subject Results';
       }
     });
 

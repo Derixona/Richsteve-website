@@ -195,10 +195,15 @@
           body: JSON.stringify({ is_present: isPresent }),
         });
         if (!response.ok) {
-          alert("Failed to update attendance");
+          window.showToast("Failed to update attendance.", "error");
+        } else {
+          window.showToast(
+            "Attendance updated.",
+            "success",
+          );
         }
       } catch (error) {
-        alert("Error: " + error.message);
+        window.showToast("Error: " + error.message, "error");
       }
     };
 
