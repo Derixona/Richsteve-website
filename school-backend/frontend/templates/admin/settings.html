@@ -197,7 +197,7 @@
         const fileInput = document.getElementById("adminAvatarFile");
         const file = fileInput.files[0];
         if (!file) {
-          alert("Please choose an image file.");
+          window.showToast("Please choose an image file.", "error");
           return;
         }
         const formData = new FormData();
@@ -211,13 +211,13 @@
           });
           const result = await response.json();
           if (!response.ok) {
-            alert(result.error || "Failed to upload avatar.");
+            window.showToast(result.error || "Failed to upload avatar.", "error");
             return;
           }
-          alert(result.message || "Avatar updated successfully.");
+          window.showToast(result.message || "Avatar updated successfully.", "success");
           window.location.reload();
         } catch (error) {
-          alert("Unable to update avatar.");
+          window.showToast("Unable to update avatar.", "error");
         }
       });
   })();

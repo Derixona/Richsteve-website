@@ -33,7 +33,7 @@
       <div id="childPicker" class="filter-row">
         {{ if .Children }}
           {{ range $index, $child := .Children }}
-          <button type="button" class="small-btn{{ if ne $index 0 }} secondary{{ end }}" data-child-id="{{ $child.ID }}">{{ $child.FullName }} ({{ $child.Class }})</button>
+          <button type="button" class="small-btn{{ if ne $index 0 }} secondary{{ end }}" data-child-id="{{ $child.ID }}" data-name="{{ $child.FullName }}" data-class="{{ $child.Class }}">{{ $child.FullName }} ({{ $child.Class }})</button>
           {{ end }}
         {{ else }}
           <p>No children linked to your account yet.</p>
@@ -67,7 +67,38 @@
     <div class="card">
       <div class="card-header">
         <div class="card-title">Academic Results</div>
+        <button
+          type="button"
+          class="small-btn"
+          id="printResultsBtn"
+          onclick="window.print()"
+        >
+          Print report
+        </button>
       </div>
+
+      <div class="print-banner">
+        <div class="print-school">
+          <img src="/static/assets/img/Rcculogo.png" alt="RCCU logo" />
+          <div>
+            <div class="print-school-name">
+              Richsteve Academy Nur/Pri &amp; Comprehensive College
+            </div>
+            <div class="print-school-motto">
+              Utonkon, Benue State &mdash; Enhancing Human Dignity
+            </div>
+          </div>
+        </div>
+        <div class="print-student" id="printStudentInfo">
+          <span>Student: <strong id="printStudentName">{{ .UserName }}</strong></span>
+          <span>Reg No: <strong id="printRegNumber">{{ if .RegNumber }}{{ .RegNumber }}{{ else }}&mdash;{{ end }}</strong></span>
+          <span>Class: <strong id="printClass">{{ if .Class }}{{ .Class }}{{ else }}&mdash;{{ end }}</strong></span>
+        </div>
+        <div class="print-term">
+          Session / Term: <span id="printTermValue">&mdash;</span>
+        </div>
+      </div>
+
       <div id="resultsStatus" class="form-status" role="status" aria-live="polite">Loading results...</div>
       <table class="data-table" id="resultsTable" style="display:none;">
         <thead>
@@ -136,6 +167,11 @@
       document.getElementById("statSubjectCount").textContent = String(results.length);
       document.getElementById("statPosition").textContent = latestWithPosition ? String(latestWithPosition.position) : "-";
       resultMetaChip.textContent = results[0].session + " - " + results[0].term;
+      document.getElementById("printTermValue").textContent =
+        results[0].session + " - " + results[0].term;
+      if (results[0].class) {
+        document.getElementById("printClass").textContent = results[0].class;
+      }
     }
 
     async function loadMyResults() {
@@ -176,9 +212,19 @@
         btn.addEventListener("click", function () {
           buttons.forEach(function (b) { b.classList.add("secondary"); });
           btn.classList.remove("secondary");
+          document.getElementById("printStudentName").textContent =
+            btn.getAttribute("data-name") || "-";
+          document.getElementById("printRegNumber").textContent = "-";
+          document.getElementById("printClass").textContent =
+            btn.getAttribute("data-class") || "-";
           loadChildResults(btn.getAttribute("data-child-id"));
         });
       });
+      document.getElementById("printStudentName").textContent =
+        buttons[0].getAttribute("data-name") || "-";
+      document.getElementById("printRegNumber").textContent = "-";
+      document.getElementById("printClass").textContent =
+        buttons[0].getAttribute("data-class") || "-";
       loadChildResults(buttons[0].getAttribute("data-child-id"));
     }
 

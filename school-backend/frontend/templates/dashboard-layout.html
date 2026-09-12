@@ -36,12 +36,12 @@
       {{ if eq .Role "admin" }}
       <div class="admin-profile">
         <div class="admin-img">
-          <img src="/static/assets/img/proprietor.jpg" alt="Admin avatar" />
+          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
         </div>
         <div class="sidebar-admin-name">
-          {{ if .UserName }}{{ .UserName }}{{ else }}Admin User{{ end }}
+          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .UserName }}{{ .UserName }}{{ else }}Admin User{{ end }}{{ end }}
         </div>
-        <div class="sidebar-admin-role">Administrator</div>
+        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
       </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
@@ -63,15 +63,12 @@
       {{ else if eq .Role "staff" }}
       <div class="admin-profile">
         <div class="admin-img">
-          <img
-            src="/static/assets/img/proprietor.jpg"
-            alt="Admin Staff avatar"
-          />
+          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
         </div>
         <div class="sidebar-admin-name">
-          {{ if .UserName }}{{ .UserName }}{{ else }}Admin Staff{{ end }}
+          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .UserName }}{{ .UserName }}{{ else }}Admin Staff{{ end }}{{ end }}
         </div>
-        <div class="sidebar-admin-role">Admin Staff</div>
+        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
       </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
@@ -100,13 +97,12 @@
       {{ else if eq .Role "student" }}
       <div class="admin-profile">
         <div class="admin-img">
-          <img
-            src="/static/assets/img/student_background.jpg"
-            alt="Student avatar"
-          />
+          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
         </div>
-        <div class="sidebar-admin-name">{{ .RegNumber }}</div>
-        <div class="sidebar-admin-role">Student</div>
+        <div class="sidebar-admin-name">
+          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .RegNumber }}{{ .RegNumber }}{{ else }}Student{{ end }}{{ end }}
+        </div>
+        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
       </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
@@ -125,13 +121,12 @@
       {{ else if eq .Role "teacher" }}
       <div class="admin-profile">
         <div class="admin-img">
-          <img
-            src="{{ if .Teacher.AvatarPath }}{{ .Teacher.AvatarPath }}{{ else }}/static/assets/img/proprietor.jpg{{ end }}"
-            alt="Teacher avatar"
-          />
+          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
         </div>
-        <div class="sidebar-admin-name">{{ .Teacher.FullName }}</div>
-        <div class="sidebar-admin-role">Teacher</div>
+        <div class="sidebar-admin-name">
+          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .Teacher.FullName }}{{ .Teacher.FullName }}{{ else }}Teacher{{ end }}{{ end }}
+        </div>
+        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
       </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
@@ -143,12 +138,12 @@
       {{ else if eq .Role "parent" }}
       <div class="admin-profile">
         <div class="admin-img">
-          <img src="/static/assets/img/proprietor.jpg" alt="Parent avatar" />
+          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
         </div>
         <div class="sidebar-admin-name">
-          {{ if .ParentName }}{{ .ParentName }}{{ else }}Parent{{ end }}
+          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .ParentName }}{{ .ParentName }}{{ else }}Parent{{ end }}{{ end }}
         </div>
-        <div class="sidebar-admin-role">Parent</div>
+        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
       </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
@@ -166,9 +161,65 @@
       </div>
     </aside>
 
+    {{ if .NeedsSetup }}
+    <div class="setup-modal" id="setupModal" role="dialog" aria-modal="true" aria-labelledby="setupModalTitle">
+      <div class="setup-modal-backdrop"></div>
+      <div class="setup-modal-card">
+        <div class="setup-modal-icon">!</div>
+        <h3 id="setupModalTitle" class="setup-modal-title">Set up your account</h3>
+        <p>
+          This is your first login. Please choose a password you will
+          remember -- your temporary password will stop working after this
+          change.
+        </p>
+        <form id="setupForm">
+          <div class="field-wrap">
+            <label for="setupOldPass">Current password</label>
+            <input
+              id="setupOldPass"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <div class="field-wrap">
+            <label for="setupNewPass">New password</label>
+            <input
+              id="setupNewPass"
+              type="password"
+              minlength="6"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <div class="field-wrap">
+            <label for="setupConfirmPass">Confirm new password</label>
+            <input
+              id="setupConfirmPass"
+              type="password"
+              minlength="6"
+              autocomplete="new-password"
+              required
+            />
+          </div>
+          <p id="setupStatus" class="form-status" role="status" aria-live="polite"></p>
+          <div class="form-actions">
+            <button type="submit" class="login-btn" id="setupSubmitBtn">
+              Save new password
+            </button>
+            <button type="button" class="small-btn secondary" id="setupSkipBtn">
+              Skip for now
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {{ end }}
+
     {{ block "content" . }}{{ end }}
 
     <script src="/static/js/dashboard.js"></script>
+    <script src="/static/js/notify.js"></script>
     <script>
       document
         .getElementById("logoutBtn")
@@ -218,6 +269,76 @@
         localStorage.getItem("token") || sessionStorage.getItem("token");
       if (!layoutToken) {
         window.location.href = "/login";
+      }
+
+      // First-login setup modal. The server controls whether it appears
+      // (.NeedsSetup reflects the database is_first_login flag), so it keeps
+      // coming back on every page until the user really changes their
+      // password -- skipping only hides it for the current page load.
+      const setupModal = document.getElementById("setupModal");
+      if (setupModal) {
+        document
+          .getElementById("setupSkipBtn")
+          .addEventListener("click", function () {
+            setupModal.hidden = true;
+          });
+        document
+          .getElementById("setupForm")
+          .addEventListener("submit", async function (event) {
+            event.preventDefault();
+            const oldPass = document.getElementById("setupOldPass").value;
+            const newPass = document.getElementById("setupNewPass").value;
+            const confirmPass = document.getElementById("setupConfirmPass").value;
+            const status = document.getElementById("setupStatus");
+            const submitBtn = document.getElementById("setupSubmitBtn");
+
+            if (newPass !== confirmPass) {
+              status.textContent =
+                "New password and confirmation do not match.";
+              status.className = "form-status error";
+              return;
+            }
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Saving...";
+            try {
+              const setupToken =
+                localStorage.getItem("token") || sessionStorage.getItem("token");
+              const response = await fetch("/change-password", {
+                method: "PUT",
+                headers: {
+                  Authorization: "Bearer " + setupToken,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  old_password: oldPass,
+                  new_password: newPass,
+                }),
+              });
+              const result = await response.json().catch(function () {
+                return {};
+              });
+              if (!response.ok) {
+                status.textContent =
+                  result.error || "Unable to change your password.";
+                status.className = "form-status error";
+                return;
+              }
+              status.textContent =
+                "Password updated successfully. Welcome aboard!";
+              status.className = "form-status success";
+              setTimeout(function () {
+                setupModal.hidden = true;
+              }, 1200);
+            } catch (error) {
+              status.textContent =
+                "Unable to change your password at the moment.";
+              status.className = "form-status error";
+            } finally {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Save new password";
+            }
+          });
       }
     </script>
   </body>

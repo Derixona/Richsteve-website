@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"html/template"
+	"school-backend/models"
 	"testing"
 )
 
@@ -45,6 +46,25 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/result.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Child Results", "Role": "parent", "UserName": "Test Parent", "ParentName": "Test Parent", "Children": []childSummary{}},
+		},
+		{
+			name:  "student settings page (profile forms)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/settings.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Settings", "Role": "student", "UserName": "Test Student",
+				"ProfileAvatar": "/static/assets/img/default-avatar.svg",
+				"Student":       models.Student{ID: 7, FullName: "Test Student", Email: "test@example.com", RegNumber: "RC-007", PhoneNumber: "08000000000"},
+			},
+		},
+		{
+			name:  "dashboard layout with first-login setup modal",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/dashboard.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Student Dashboard", "Role": "student", "UserName": "Test Student",
+				"NeedsSetup": true,
+			},
 		},
 		{
 			name:  "admin-staff add-student page",

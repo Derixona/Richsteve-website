@@ -115,13 +115,21 @@
   };
 
   async function deleteTeacher(teacherID) {
-    if (!confirm("Delete this teacher?")) return;
+    const confirmed = await window.confirmAction({
+      title: "Delete this teacher?",
+      message:
+        "This will permanently remove the teacher record and their " +
+        "attendance history.",
+      confirmText: "Delete teacher",
+      danger: true,
+    });
+    if (!confirmed) return;
     const response = await fetch("/teacher/" + teacherID, {
       method: "DELETE",
       headers: teacherHeaders,
     });
     if (response.ok) window.location.reload();
-    else alert("Failed to delete teacher");
+    else window.showToast("Failed to delete teacher. Please try again.", "error");
   }
 
   function updatePresentCount() {

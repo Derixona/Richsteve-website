@@ -153,14 +153,21 @@
     }
 
     window.__deleteFee = async function (id) {
-      if (!confirm("Delete this fee? Existing payments are not affected.")) return;
+      const confirmed = await window.confirmAction({
+        title: "Delete this fee?",
+        message: "Existing payments are not affected.",
+        confirmText: "Delete fee",
+        danger: true,
+      });
+      if (!confirmed) return;
       try {
         const response = await fetch("/fees/" + id, { method: "DELETE", headers });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Failed to delete fee");
+        window.showToast("Fee deleted.", "success");
         loadFees();
       } catch (error) {
-        alert(error.message);
+        window.showToast(error.message, "error");
       }
     };
 

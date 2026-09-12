@@ -28,20 +28,330 @@
         <span class="page-chip accent">Profile active</span>
       </div>
     </section>
-    <section class="card">
+
+    <section class="card" style="max-width: 980px; margin: 0 auto">
       <div class="card-header">
         <div class="card-title">Account Settings</div>
       </div>
-      <form class="student-form">
-        <input type="text" placeholder="Full Name" value="{{ .StudentName }}" />
-        <input type="email" placeholder="Email Address" />
-        <input type="tel" placeholder="Phone Number" />
-        <input type="password" placeholder="New Password" />
-        <div class="form-actions">
-          <button type="submit" class="login-btn">Save Changes</button>
+
+      <div
+        class="settings-grid"
+        style="
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+          gap: 24px;
+          align-items: start;
+        "
+      >
+        <div class="settings-panel">
+          <div
+            class="profile-avatar-card"
+            style="
+              text-align: center;
+              padding: 20px;
+              border: 1px solid rgba(0, 32, 69, 0.08);
+              border-radius: 16px;
+              background: #f8f9ff;
+            "
+          >
+            <img
+              id="studentAvatarPreview"
+              src="{{ .ProfileAvatar }}"
+              alt="Student avatar"
+              style="
+                width: 120px;
+                height: 120px;
+                border-radius: 50%;
+                object-fit: cover;
+                margin: 0 auto 16px;
+                border: 3px solid rgba(0, 32, 69, 0.08);
+              "
+            />
+            <div style="font-weight: 700; color: var(--primary-color)">
+              {{ .Student.FullName }}
+            </div>
+            <div
+              style="
+                font-size: 0.8rem;
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: var(--muted-color);
+              "
+            >
+              Student
+            </div>
+          </div>
+
+          <form id="studentAvatarForm" enctype="multipart/form-data" style="margin-top: 20px">
+            <div class="field-wrap">
+              <label for="studentAvatarFile">Choose new avatar</label>
+              <input id="studentAvatarFile" name="avatar" type="file" accept="image/*" />
+            </div>
+            <div>
+              <button type="submit" class="login-btn" id="avatarUploadBtn">
+                Upload Avatar
+              </button>
+            </div>
+            <p id="studentAvatarStatus" class="form-status" role="status" aria-live="polite"></p>
+          </form>
+
+          <form id="studentPasswordForm" class="student-form" style="margin-top: 20px">
+            <div class="form-section-title">Change password</div>
+            <div class="field-wrap">
+              <label for="currentPassword">Current password</label>
+              <input
+                id="currentPassword"
+                type="password"
+                placeholder="Current password"
+                autocomplete="current-password"
+                required
+              />
+            </div>
+            <div class="field-wrap">
+              <label for="newPassword">New password</label>
+              <input
+                id="newPassword"
+                type="password"
+                placeholder="New password (at least 6 characters)"
+                minlength="6"
+                autocomplete="new-password"
+                required
+              />
+            </div>
+            <div class="field-wrap">
+              <label for="confirmPassword">Confirm new password</label>
+              <input
+                id="confirmPassword"
+                type="password"
+                placeholder="Confirm new password"
+                minlength="6"
+                autocomplete="new-password"
+                required
+              />
+            </div>
+            <div>
+              <button type="submit" class="login-btn" id="passwordUpdateBtn">
+                Update Password
+              </button>
+            </div>
+            <p id="studentPasswordStatus" class="form-status" role="status" aria-live="polite"></p>
+          </form>
         </div>
-      </form>
+
+        <div class="settings-panel">
+          <form id="studentProfileForm" class="student-form">
+            <div class="form-section-title">Profile details</div>
+            <div class="field-wrap">
+              <label for="studentFullName">Full name</label>
+              <input
+                id="studentFullName"
+                type="text"
+                placeholder="Full name"
+                value="{{ .Student.FullName }}"
+                required
+              />
+            </div>
+            <div class="field-wrap">
+              <label for="studentPhone">Phone number</label>
+              <input
+                id="studentPhone"
+                type="tel"
+                placeholder="080 0000 0000"
+                value="{{ .Student.PhoneNumber }}"
+                required
+              />
+            </div>
+            <div class="field-wrap">
+              <label for="studentEmail">Email (login identity)</label>
+              <input
+                id="studentEmail"
+                type="email"
+                value="{{ .Student.Email }}"
+                readonly
+                disabled
+              />
+              <span class="field-note"
+                >Your email is your login identity and cannot be changed here.</span
+              >
+            </div>
+            <div class="field-wrap">
+              <label for="studentRegNumber">Registration number</label>
+              <input
+                id="studentRegNumber"
+                type="text"
+                value="{{ .Student.RegNumber }}"
+                readonly
+                disabled
+              />
+            </div>
+            <div>
+              <button type="submit" class="login-btn" id="profileSaveBtn">
+                Save Profile
+              </button>
+            </div>
+            <p id="studentProfileStatus" class="form-status" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
     </section>
   </div>
 </main>
+
+<script>
+  (function () {
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+
+    // Profile update: name + phone are editable; email is the login identity.
+    document
+      .getElementById("studentProfileForm")
+      .addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const status = document.getElementById("studentProfileStatus");
+        const button = document.getElementById("profileSaveBtn");
+        const fullName = document
+          .getElementById("studentFullName")
+          .value.trim();
+        const phone = document.getElementById("studentPhone").value.trim();
+
+        if (!fullName || !phone) {
+          status.textContent = "Please fill in your name and phone number.";
+          status.className = "form-status error";
+          return;
+        }
+
+        button.disabled = true;
+        button.textContent = "Saving...";
+        try {
+          const response = await fetch("/student/" + {{ .Student.ID }}, {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({ full_name: fullName, phone_number: phone }),
+          });
+          const result = await response.json().catch(function () { return {}; });
+          if (!response.ok) {
+            status.textContent = result.error || "Unable to save your profile.";
+            status.className = "form-status error";
+            return;
+          }
+          status.textContent = result.message || "Profile updated successfully.";
+          status.className = "form-status success";
+        } catch (error) {
+          status.textContent = "Unable to save your profile at the moment.";
+          status.className = "form-status error";
+        } finally {
+          button.disabled = false;
+          button.textContent = "Save Profile";
+        }
+      });
+
+    // Password change: also clears the first-login flag on the server.
+    document
+      .getElementById("studentPasswordForm")
+      .addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const status = document.getElementById("studentPasswordStatus");
+        const button = document.getElementById("passwordUpdateBtn");
+        const currentPassword = document
+          .getElementById("currentPassword")
+          .value.trim();
+        const newPassword = document.getElementById("newPassword").value.trim();
+        const confirmPassword = document
+          .getElementById("confirmPassword")
+          .value.trim();
+
+        if (!currentPassword || !newPassword || !confirmPassword) {
+          status.textContent = "Please complete all password fields.";
+          status.className = "form-status error";
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          status.textContent = "New password and confirmation do not match.";
+          status.className = "form-status error";
+          return;
+        }
+
+        button.disabled = true;
+        button.textContent = "Updating...";
+        try {
+          const response = await fetch("/change-password", {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({
+              old_password: currentPassword,
+              new_password: newPassword,
+            }),
+          });
+          const result = await response.json().catch(function () { return {}; });
+          if (!response.ok) {
+            status.textContent =
+              result.error || "Unable to change your password.";
+            status.className = "form-status error";
+            return;
+          }
+          status.textContent = result.message || "Password updated successfully.";
+          status.className = "form-status success";
+          this.reset();
+        } catch (error) {
+          status.textContent = "Unable to change your password at the moment.";
+          status.className = "form-status error";
+        } finally {
+          button.disabled = false;
+          button.textContent = "Update Password";
+        }
+      });
+
+    // Avatar upload.
+    document
+      .getElementById("studentAvatarForm")
+      .addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const status = document.getElementById("studentAvatarStatus");
+        const button = document.getElementById("avatarUploadBtn");
+        const fileInput = document.getElementById("studentAvatarFile");
+        const file = fileInput.files[0];
+        if (!file) {
+          status.textContent = "Please choose an image file.";
+          status.className = "form-status error";
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("avatar", file);
+
+        button.disabled = true;
+        button.textContent = "Uploading...";
+        try {
+          const response = await fetch("/student/avatar", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + token },
+            body: formData,
+          });
+          const result = await response.json().catch(function () { return {}; });
+          if (!response.ok) {
+            status.textContent =
+              result.error || "Unable to upload your avatar.";
+            status.className = "form-status error";
+            return;
+          }
+          document.getElementById("studentAvatarPreview").src =
+            result.avatar_path ||
+            document.getElementById("studentAvatarPreview").src;
+          status.textContent = result.message || "Avatar updated successfully.";
+          status.className = "form-status success";
+          fileInput.value = "";
+        } catch (error) {
+          status.textContent = "Unable to upload your avatar at the moment.";
+          status.className = "form-status error";
+        } finally {
+          button.disabled = false;
+          button.textContent = "Upload Avatar";
+        }
+      });
+  })();
+</script>
 {{ end }}

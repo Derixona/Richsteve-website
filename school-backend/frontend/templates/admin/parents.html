@@ -43,7 +43,7 @@
             <td>{{ .Email }}</td>
             <td>{{ .PhoneNumber }}</td>
             <td>{{ .ChildrenCount }}</td>
-            <td><button type="button" class="small-btn" onclick="alert('Parent detail view is available from the API layer.');">View</button></td>
+            <td><button type="button" class="small-btn" onclick="window.showToast('Name: {{ .FullName }}\nEmail: {{ .Email }}\nPhone: {{ .PhoneNumber }}\nLinked children: {{ .ChildrenCount }}');">View</button></td>
           </tr>
           {{ else }}
           <tr><td colspan="5" class="empty-table">No parents found.</td></tr>

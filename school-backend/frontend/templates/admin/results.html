@@ -144,48 +144,90 @@
   }
 
   async function saveResults() {
-    for (const subject of selectedSubjects) {
-      const results = selectedStudents.map((student) => ({
-        student_id: student.id,
-        ca_score: Number(
-          document.querySelector(
-            `[data-student="${student.id}"][data-subject="${subject.id}"][data-field="ca_score"]`,
-          ).value || 0,
-        ),
-        exam_score: Number(
-          document.querySelector(
-            `[data-student="${student.id}"][data-subject="${subject.id}"][data-field="exam_score"]`,
-          ).value || 0,
-        ),
-      }));
-      await getJSON("/result/save", {
+    const saveBtn = document.getElementById("saveResultsBtn");
+    const publishBtn = document.getElementById("publishResultsBtn");
+    const status = document.getElementById("resultsStatus");
+    saveBtn.disabled = true;
+    publishBtn.disabled = true;
+    saveBtn.textContent = "Saving...";
+    status.className = "form-status";
+    status.textContent = "Saving results...";
+    try {
+      for (const subject of selectedSubjects) {
+        const results = selectedStudents.map((student) => ({
+          student_id: student.id,
+          ca_score: Number(
+            document.querySelector(
+              `[data-student="${student.id}"][data-subject="${subject.id}"][data-field="ca_score"]`,
+            ).value || 0,
+          ),
+          exam_score: Number(
+            document.querySelector(
+              `[data-student="${student.id}"][data-subject="${subject.id}"][data-field="exam_score"]`,
+            ).value || 0,
+          ),
+        }));
+        await getJSON("/result/save", {
+          method: "POST",
+          headers: resultHeaders,
+          body: JSON.stringify({
+            class_id: selectedClass.id,
+            session_id: Number(selectedSession),
+            term_id: Number(selectedTerm),
+            subject_id: subject.id,
+            results,
+          }),
+        });
+      }
+      status.textContent = "Results saved successfully.";
+      status.className = "form-status success";
+    } catch (error) {
+      status.textContent = error.message;
+      status.className = "form-status error";
+    } finally {
+      saveBtn.disabled = false;
+      publishBtn.disabled = false;
+      saveBtn.textContent = "Save Progress";
+    }
+  }
+
+  async function publishResults() {
+    const confirmed = await window.confirmAction({
+      title: "Publish results?",
+      message:
+        "Once published, students will be able to see these results " +
+        "on their dashboard and printed reports.",
+      confirmText: "Publish results",
+    });
+    if (!confirmed) return;
+    const saveBtn = document.getElementById("saveResultsBtn");
+    const publishBtn = document.getElementById("publishResultsBtn");
+    const status = document.getElementById("resultsStatus");
+    saveBtn.disabled = true;
+    publishBtn.disabled = true;
+    publishBtn.textContent = "Publishing...";
+    status.className = "form-status";
+    status.textContent = "Publishing results...";
+    try {
+      await getJSON("/result/publish", {
         method: "POST",
         headers: resultHeaders,
         body: JSON.stringify({
           class_id: selectedClass.id,
           session_id: Number(selectedSession),
           term_id: Number(selectedTerm),
-          subject_id: subject.id,
-          results,
         }),
       });
+      status.textContent = "Results published to students.";
+      status.className = "form-status success";
+    } catch (error) {
+      status.textContent = error.message;
+      status.className = "form-status error";
+    } finally {
+      saveBtn.disabled = false;
+      publishBtn.disabled = false;
+      publishBtn.textContent = "Publish Results";
     }
-    document.getElementById("resultsStatus").textContent =
-      "Results saved successfully.";
-  }
-
-  async function publishResults() {
-    await getJSON("/result/publish", {
-      method: "POST",
-      headers: resultHeaders,
-      body: JSON.stringify({
-        class_id: selectedClass.id,
-        session_id: Number(selectedSession),
-        term_id: Number(selectedTerm),
-      }),
-    });
-    document.getElementById("resultsStatus").textContent =
-      "Results published to students.";
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
@@ -270,9 +312,20 @@
       </div>
       <div id="resultTable" style="overflow-x: auto"></div>
       <div class="filter-row">
-        <button type="button" class="small-btn" onclick="saveResults()">
-          Save Progress</button
-        ><button type="button" class="small-btn" onclick="publishResults()">
+        <button
+          type="button"
+          id="saveResultsBtn"
+          class="small-btn"
+          onclick="saveResults()"
+        >
+          Save Progress
+        </button>
+        <button
+          type="button"
+          id="publishResultsBtn"
+          class="small-btn"
+          onclick="publishResults()"
+        >
           Publish Results
         </button>
       </div>

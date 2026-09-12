@@ -87,9 +87,10 @@
       const response = await fetch("/promotion/history?student_id=" + studentId, { headers });
       const data = await response.json();
       if (!response.ok) {
-        alert(data.error || "Failed to load history");
+        window.showToast(data.error || "Failed to load history.", "error");
         return;
       }
+
       document.getElementById("historyStudentName").textContent = name;
       const history = (data.history || []).map(function (h) {
         return "<li>" + h.promoted_at + ": " + h.previous_class + " &rarr; " + (h.new_class || "GRADUATED") + " (" + h.session + ")</li>";

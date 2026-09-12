@@ -871,6 +871,281 @@ body {
   transform: translateX(22px);
 }
 
+.setup-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.setup-modal[hidden] {
+  display: none;
+}
+
+.setup-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 32, 69, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.setup-modal-card {
+  position: relative;
+  width: min(100%, 480px);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: var(--card-shadow-hover);
+  padding: 28px;
+}
+
+.setup-modal-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--secondary-color);
+  color: var(--primary-color);
+  font-weight: 800;
+  font-size: 1.3rem;
+  margin-bottom: 14px;
+}
+
+.setup-modal-title {
+  font-family: var(--font-heading);
+  color: var(--primary-color);
+}
+
+.setup-modal-card p {
+  color: var(--on-surface-variant);
+}
+
+.toast-region {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(92vw, 420px);
+}
+
+.toast {
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--primary-color);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  box-shadow: var(--card-shadow-hover);
+  white-space: pre-line;
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+.toast-success {
+  background: #18794e;
+}
+
+.toast-error {
+  background: #bd3b3b;
+}
+
+.toast-hide {
+  opacity: 0;
+}
+
+.confirm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.confirm-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 32, 69, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.confirm-card {
+  position: relative;
+  width: min(100%, 440px);
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: var(--card-shadow-hover);
+  padding: 28px;
+}
+
+.confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--secondary-color);
+  color: var(--primary-color);
+  font-weight: 800;
+  font-size: 1.3rem;
+  margin-bottom: 14px;
+}
+
+.confirm-title {
+  font-family: var(--font-heading);
+  color: var(--primary-color);
+}
+
+.confirm-message {
+  color: var(--on-surface-variant);
+}
+
+.login-btn.danger {
+  background: #bd3b3b;
+}
+
+.login-btn.danger:hover {
+  background: #a02f2f;
+}
+
+/* Result report printing: the printable header is hidden on screen and
+   shown only when printing, where the whole dashboard chrome is removed
+   and the report fits a clean A4 sheet. */
+.print-banner {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000;
+  }
+
+  .sidebar,
+  .topbar,
+  .page-intro,
+  .toast-region,
+  .hamburger,
+  .setup-modal,
+  .confirm-modal {
+    display: none !important;
+  }
+
+  .main-content {
+    margin-left: 0 !important;
+    padding: 0 !important;
+  }
+
+  .page-body {
+    gap: 0;
+  }
+
+  .card {
+    box-shadow: none !important;
+    border: none;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .card-header,
+  #resultsStatus,
+  .stats-grid,
+  .print-banner ~ * {
+    display: none !important;
+  }
+
+  .print-banner {
+    display: block !important;
+    border-bottom: 2px solid #002045;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+
+  .print-school {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .print-school img {
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 50%;
+  }
+
+  .print-school-name {
+    font-family: var(--font-heading);
+    font-size: 1.2rem;
+    font-weight: 800;
+    color: #002045;
+  }
+
+  .print-school-motto {
+    font-size: 0.75rem;
+    color: #43474e;
+    font-style: italic;
+  }
+
+  .print-student {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+    margin-top: 12px;
+    font-size: 0.85rem;
+  }
+
+  .print-term {
+    margin-top: 8px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #43474e;
+  }
+
+  .data-table {
+    border-collapse: collapse;
+  }
+
+  .data-table th {
+    background: #002045;
+    color: #fff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    font-size: 0.72rem;
+    padding: 8px 10px;
+  }
+
+  .data-table td {
+    background: #fff !important;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    border-bottom: 1px solid rgba(0, 32, 69, 0.15);
+    color: #000;
+  }
+
+  .data-table tbody tr:nth-child(even) td {
+    background: #fff !important;
+  }
+
+  a,
+  a:visited {
+    color: #000;
+    text-decoration: none;
+  }
+}
+
 @media (max-width: 980px) {
   .sidebar {
     left: -270px;
