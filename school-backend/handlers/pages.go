@@ -71,17 +71,17 @@ func currentSessionName(db *sql.DB) string {
 // defaultAvatar is the image shown on a profile card when the user has not
 // uploaded one. Using a real file (rather than an empty src) means the card
 // never renders a broken-image icon.
-const defaultAvatar = "/static/assets/img/default-avatar.svg"
+const defaultAvatar = "/static/assets/img/pngwing.com.png"
 
 // roleLabel maps an internal role to the label shown on the dashboard profile
-// card. AdminStaff is spelled "AdminStaff" (no space) to match how the school
-// refers to that account.
+// card. AdminStaff is spelled "Admin Staff" (with a space) to match how the
+// school refers to that account on the profile card.
 func roleLabel(role string) string {
 	switch role {
 	case "admin":
-		return "Admin"
+		return "Administrator"
 	case "staff":
-		return "AdminStaff"
+		return "Admin Staff"
 	case "teacher":
 		return "Teacher"
 	case "student":
@@ -129,16 +129,10 @@ func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 			return profile
 		}
 	case "admin":
-		name = strings.TrimSpace(os.Getenv("ADMIN_ID"))
-		if name == "" {
-			name = "Administrator"
-		}
+		name = "Admin"
 		_ = h.DB.QueryRow("SELECT COALESCE(avatar_path, '') FROM admin_credentials WHERE account_id = $1", "admin").Scan(&avatar)
 	case "staff":
-		name = strings.TrimSpace(os.Getenv("ADMIN_STAFF_ID"))
-		if name == "" {
-			name = "Admin Staff"
-		}
+		name = "AdminStaff"
 		_ = h.DB.QueryRow("SELECT COALESCE(avatar_path, '') FROM admin_credentials WHERE account_id = $1", "admin_staff").Scan(&avatar)
 	default:
 		// Public pages have no authenticated role.
@@ -357,7 +351,7 @@ func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
 	// (Graduated Students); the normal student directory only ever shows
 	// currently active students.
 	students := make([]models.Student, 0)
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, status, COALESCE(gender, ''), created_at FROM students WHERE status = 'active' ORDER BY full_name")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, status, COALESCE(gender, ''), created_at, COALESCE(avatar_path, '') FROM students WHERE status = 'active' ORDER BY full_name")
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to query students", err)
 		return
@@ -366,7 +360,7 @@ func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
 	var firstLoginPending, maleCount, femaleCount int
 	for rows.Next() {
 		var student models.Student
-		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt); err != nil {
+		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt, &student.AvatarPath); err != nil {
 			writePageError(w, http.StatusInternalServerError, "Database error: failed to scan student row", err)
 			return
 		}
@@ -397,7 +391,7 @@ func (h *PageHandler) Teachers(w http.ResponseWriter, r *http.Request) {
 
 func (h *PageHandler) teacherList() []models.Teacher {
 	teachers := make([]models.Teacher, 0)
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, is_present, role, created_at FROM teachers")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, is_present, role, created_at, COALESCE(avatar_path, '') FROM teachers")
 	if err != nil {
 		log.Printf("Database error: failed to query teachers: %v", err)
 		return teachers
@@ -405,7 +399,7 @@ func (h *PageHandler) teacherList() []models.Teacher {
 	defer rows.Close()
 	for rows.Next() {
 		var teacher models.Teacher
-		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.PasswordHashed, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt); err != nil {
+		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.PasswordHashed, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt, &teacher.AvatarPath); err != nil {
 			log.Printf("Database error: failed to scan teacher row: %v", err)
 			continue
 		}
@@ -429,8 +423,20 @@ func (h *PageHandler) Results(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/results.html"}, "dashboard-layout", map[string]interface{}{"Title": "Results", "Role": "admin", "UserName": "Admin"})
 }
 
+// AdminSettings serves the account settings page for both the admin and the
+// admin-staff accounts. The two are configured the same way (environment
+// credentials with a database override) and share the same avatar/password
+// endpoints, so they share one page instead of a duplicated staff copy.
 func (h *PageHandler) AdminSettings(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Settings", "Role": "admin", "UserName": "Admin"})
+	role, _ := middleware.RoleFromContext(r)
+	if role != "staff" {
+		role = "admin"
+	}
+	name := "Admin"
+	if role == "staff" {
+		name = "AdminStaff"
+	}
+	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Settings", "Role": role, "UserName": name})
 }
 
 func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
@@ -777,9 +783,11 @@ func (h *PageHandler) currentParent(r *http.Request) (models.Parent, bool) {
 }
 
 type childSummary struct {
-	ID       int
-	FullName string
-	Class    string
+	ID         int
+	FullName   string
+	RegNumber  string
+	Class      string
+	AvatarPath string
 }
 
 // linkedChildren returns every student linked to the given parent via
@@ -787,7 +795,7 @@ type childSummary struct {
 func (h *PageHandler) linkedChildren(parentID int) []childSummary {
 	children := make([]childSummary, 0)
 	rows, err := h.DB.Query(`
-		SELECT s.id, s.full_name, s.class
+		SELECT s.id, s.full_name, s.reg_number, s.class, COALESCE(s.avatar_path, '')
 		FROM students s
 		JOIN parent_children pc ON s.id = pc.student_id
 		WHERE pc.parent_id = $1
@@ -799,7 +807,7 @@ func (h *PageHandler) linkedChildren(parentID int) []childSummary {
 	defer rows.Close()
 	for rows.Next() {
 		var c childSummary
-		if rows.Scan(&c.ID, &c.FullName, &c.Class) == nil {
+		if rows.Scan(&c.ID, &c.FullName, &c.RegNumber, &c.Class, &c.AvatarPath) == nil {
 			children = append(children, c)
 		}
 	}

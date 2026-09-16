@@ -11,64 +11,55 @@
       <div>
         <div class="page-pill">Academic records</div>
         <h2>Enter subject results</h2>
-        <p>Select the academic session, term, class, and subject before entering marks.</p>
+        <p>Pick the session, term, class and subject, then enter each student&rsquo;s CA and Exam scores.</p>
       </div>
       <div class="page-intro-meta">
         <span class="page-chip accent">Authorized staff</span>
       </div>
     </section>
 
-    <section class="card" style="max-width: 980px; margin: 0 auto;">
-      <div class="field-row">
+    <section class="card result-entry-card">
+      <div class="field-row result-entry-filters">
         <div class="field-wrap">
           <label for="resultSession">Academic Session</label>
-          <select id="resultSession">
-            <option value="">Select Session</option>
-          </select>
+          <select id="resultSession" aria-label="Academic session"></select>
         </div>
         <div class="field-wrap">
           <label for="resultTerm">Term</label>
-          <select id="resultTerm">
-            <option value="">Select Term</option>
-          </select>
+          <select id="resultTerm" aria-label="Term" disabled></select>
         </div>
       </div>
-
-      <div class="field-row">
+      <div class="field-row result-entry-filters">
         <div class="field-wrap">
           <label for="resultClass">Class</label>
-          <select id="resultClass">
-            <option value="">Select Class</option>
-            <option>Primary 1</option>
-            <option>Primary 2</option>
-            <option>Primary 3</option>
-            <option>Primary 4</option>
-            <option>Primary 5</option>
-            <option>Primary 6</option>
-            <option>JSS 1</option>
-            <option>JSS 2</option>
-            <option>JSS 3</option>
-            <option>SS 1</option>
-            <option>SS 2</option>
-            <option>SS 3</option>
-          </select>
+          <select id="resultClass" aria-label="Class" disabled></select>
         </div>
         <div class="field-wrap">
           <label for="resultSubject">Subject</label>
-          <select id="resultSubject" disabled>
-            <option value="">Select Subject</option>
-          </select>
+          <select id="resultSubject" aria-label="Subject" disabled></select>
         </div>
       </div>
 
       <div id="resultStatus" class="form-status" role="status" aria-live="polite"></div>
+    </section>
 
-      <div id="studentResultTableWrapper" style="display:none; margin-top:20px; overflow-x:auto;">
-        <table class="data-table" style="min-width: 720px;">
+    <section class="card result-entry-card" id="studentResultTableWrapper" hidden>
+      <div class="result-entry-header">
+        <div class="result-entry-heading">
+          <h3 id="resultSubjectLabel" class="card-title">Subject results</h3>
+          <p class="result-entry-context" id="resultContext">Class &middot; Session &middot; Term</p>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" id="saveResultBtn" class="login-btn">Save Subject Results</button>
+        </div>
+      </div>
+
+      <div class="result-workspace" id="resultWorkspace">
+        <table class="result-table">
           <thead>
             <tr>
               <th>Student</th>
-              <th>Admission No.</th>
+              <th>Reg No</th>
               <th>CA / 30</th>
               <th>Exam / 70</th>
               <th>Total</th>
@@ -78,10 +69,11 @@
           </thead>
           <tbody id="studentResultTableBody"></tbody>
         </table>
-        <div class="form-actions" style="margin-top:18px;">
-          <button type="button" id="saveResultBtn" class="login-btn">Save Subject Results</button>
-        </div>
       </div>
+      <p class="result-entry-note">
+        CA scores accept 0 &ndash; 30, exam scores 0 &ndash; 70. Totals and grades
+        recalculate as you type; the server recomputes them when you save.
+      </p>
     </section>
   </div>
 </main>
@@ -101,18 +93,74 @@
     const subjectSelect = document.getElementById('resultSubject');
     const statusBox = document.getElementById('resultStatus');
     const wrapper = document.getElementById('studentResultTableWrapper');
+    const workspace = document.getElementById('resultWorkspace');
     const tbody = document.getElementById('studentResultTableBody');
     const saveButton = document.getElementById('saveResultBtn');
+    const contextLabel = document.getElementById('resultContext');
+    const subjectLabel = document.getElementById('resultSubjectLabel');
+
+    const classList = []; // official classes from the backend API
     let currentSubjectName = '';
+    let classIdForSelection = null;
+    // Shared escape helper -- student names come from the database and are
+    // written straight into the table markup below.
+    const esc = window.escapeHTML;
 
     function setStatus(message, kind) {
       statusBox.textContent = message || '';
       statusBox.className = 'form-status' + (kind ? ' ' + kind : '');
     }
 
+    // Grade boundaries mirror services/result_service.go (GradeThresholds).
+    function gradeFor(total) {
+      if (total >= 75) return 'A';
+      if (total >= 65) return 'B';
+      if (total >= 55) return 'C';
+      if (total >= 40) return 'D';
+      return 'E';
+    }
+
+    // Remark mapping mirrors services/result_service.go (CalculateRemark).
+    function remarkFor(grade) {
+      return {
+        A: 'Excellent',
+        B: 'Very Good',
+        C: 'Good',
+        D: 'Pass',
+        E: 'Fail'
+      }[grade] || '';
+    }
+
+    function defaultAvatar() {
+      return '/static/assets/img/default-avatar.svg';
+    }
+
+    async function api(path, options) {
+      const response = await fetch(path, Object.assign({
+        headers: { Authorization: 'Bearer ' + token }
+      }, options || {}));
+      return response;
+    }
+
+    async function loadClasses() {
+      try {
+        const response = await api('/result/classes');
+        const classes = await response.json();
+        if (!Array.isArray(classes)) return;
+        classList.length = 0;
+        classList.push.apply(classList, classes);
+        classSelect.innerHTML = '<option value="">Select Class</option>' +
+          classes.map(function (c) { return '<option value="' + c.name + '">' + c.name + '</option>'; }).join('');
+        classSelect.disabled = false;
+      } catch (error) {
+        console.error('Failed to load classes', error);
+        setStatus('Unable to load classes.', 'error');
+      }
+    }
+
     async function loadSessions() {
       try {
-        const response = await fetch('/result/sessions', { headers: { Authorization: 'Bearer ' + token } });
+        const response = await api('/result/sessions');
         const sessions = await response.json();
         if (!Array.isArray(sessions)) return;
         sessionSelect.innerHTML = '<option value="">Select Session</option>' + sessions.map(function (s) {
@@ -127,15 +175,17 @@
       const sessionId = sessionSelect.value;
       if (!sessionId) {
         termSelect.innerHTML = '<option value="">Select Term</option>';
+        termSelect.disabled = true;
         return;
       }
       try {
-        const response = await fetch('/result/terms?session_id=' + sessionId, { headers: { Authorization: 'Bearer ' + token } });
+        const response = await api('/result/terms?session_id=' + sessionId);
         const terms = await response.json();
         if (!Array.isArray(terms)) return;
         termSelect.innerHTML = '<option value="">Select Term</option>' + terms.map(function (t) {
           return '<option value="' + t.id + '">' + t.name + '</option>';
         }).join('');
+        termSelect.disabled = terms.length === 0;
       } catch (error) {
         console.error('Failed to load terms', error);
       }
@@ -148,17 +198,15 @@
         subjectSelect.disabled = true;
         return;
       }
+      const selectedClass = classList.find(function (item) { return item.name === className; });
+      classIdForSelection = selectedClass ? selectedClass.id : null;
+      if (!selectedClass) {
+        subjectSelect.disabled = true;
+        return;
+      }
       try {
-const response = await fetch('/result/classes', { headers: { Authorization: 'Bearer ' + token } });
-      const classes = await response.json();
-      window.__classes = Array.isArray(classes) ? classes : [];
-      const selectedClass = window.__classes.find(function (item) { return item.name === className; });
-        if (!selectedClass) {
-          subjectSelect.disabled = true;
-          return;
-        }
-        const subjectsResponse = await fetch('/result/subjects-for-class?class_id=' + selectedClass.id, { headers: { Authorization: 'Bearer ' + token } });
-        const subjects = await subjectsResponse.json();
+        const response = await api('/result/subjects-for-class?class_id=' + selectedClass.id);
+        const subjects = await response.json();
         if (!Array.isArray(subjects) || subjects.length === 0) {
           subjectSelect.innerHTML = '<option value="">No subject assigned</option>';
           subjectSelect.disabled = true;
@@ -176,6 +224,65 @@ const response = await fetch('/result/classes', { headers: { Authorization: 'Bea
       }
     }
 
+    function renderRow(student) {
+      const avatar = student.avatar_path || defaultAvatar();
+      const name = esc(student.name || '-');
+      return '<tr data-student-id="' + Number(student.id) + '">' +
+        '<td class="result-student-cell">' +
+        '<img src="' + esc(avatar) + '" alt="" class="table-avatar" onerror="this.onerror=null;this.src=window.__defaultAvatar();" />' +
+        '<span class="result-student-name">' + name + '</span>' +
+        '</td>' +
+        '<td>' + esc(student.reg_number || '-') + '</td>' +
+        '<td><input type="number" inputmode="decimal" min="0" max="30" step="0.5" value="' + Number(student.ca_score || 0) + '" data-student-id="' + Number(student.id) + '" data-field="ca_score" aria-label="CA score for ' + name + '" /></td>' +
+        '<td><input type="number" inputmode="decimal" min="0" max="70" step="0.5" value="' + Number(student.exam_score || 0) + '" data-student-id="' + Number(student.id) + '" data-field="exam_score" aria-label="Exam score for ' + name + '" /></td>' +
+        '<td class="result-live-total" data-student-id="' + Number(student.id) + '">' + Number(student.total_score || 0) + '</td>' +
+        '<td class="result-live-grade" data-student-id="' + Number(student.id) + '">' + esc(student.grade || '') + '</td>' +
+        '<td class="result-live-remark" data-student-id="' + Number(student.id) + '">' + esc(student.remark || '') + '</td>' +
+        '</tr>';
+    }
+
+    // A number input still accepts "e", "+" and "-" from the keyboard, and
+    // reports an empty value for them -- so a typo silently became a 0 on
+    // save. Blocking the keystroke keeps the field honest as it is typed.
+    function blockNonNumericKeys(event) {
+      if (['e', 'E', '+', '-'].includes(event.key)) event.preventDefault();
+    }
+
+    // Pasting is the other way junk arrives. Keep only digits and one dot,
+    // then clamp to the field's own min/max rather than a hard-coded range.
+    function sanitizePaste(event) {
+      const input = event.target;
+      const pasted = (event.clipboardData || window.clipboardData).getData('text');
+      const cleaned = pasted.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+      event.preventDefault();
+      if (!cleaned) return;
+      const max = Number(input.max);
+      const value = Math.min(Math.max(Number(cleaned) || 0, 0), isNaN(max) ? Infinity : max);
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function updateLive(rowEl) {
+      const caInput = rowEl.querySelector('[data-field="ca_score"]');
+      const examInput = rowEl.querySelector('[data-field="exam_score"]');
+      const ca = Number(caInput.value || 0);
+      const exam = Number(examInput.value || 0);
+      const total = ca + exam;
+      const grade = gradeFor(total);
+      const remark = remarkFor(grade);
+      rowEl.querySelector('.result-live-total').textContent = total;
+      rowEl.querySelector('.result-live-grade').textContent = grade;
+      rowEl.querySelector('.result-live-remark').textContent = remark;
+      // Flag out-of-range entries per field, so the offending input is
+      // obvious rather than the whole row being vaguely "wrong".
+      const caBad = caInput.value !== '' && (ca < 0 || ca > 30);
+      const examBad = examInput.value !== '' && (exam < 0 || exam > 70);
+      caInput.classList.toggle('input-invalid', caBad);
+      examInput.classList.toggle('input-invalid', examBad);
+      rowEl.classList.toggle('result-row-invalid', caBad || examBad);
+      rowEl.classList.toggle('result-row-edited', true);
+    }
+
     async function loadStudents() {
       const className = classSelect.value;
       const subjectId = subjectSelect.value;
@@ -183,55 +290,53 @@ const response = await fetch('/result/classes', { headers: { Authorization: 'Bea
       const termId = termSelect.value;
 
       if (!className || !subjectId || !sessionId || !termId) {
-        wrapper.style.display = 'none';
+        wrapper.hidden = true;
         return;
       }
 
       setStatus('Loading students...', '');
       try {
-        const response = await fetch('/result/students-for-class?class=' + encodeURIComponent(className) + '&subject_id=' + subjectId + '&session_id=' + sessionId + '&term_id=' + termId, {
-          headers: { Authorization: 'Bearer ' + token }
-        });
+        const response = await api('/result/students-for-class?class=' + encodeURIComponent(className) +
+          '&subject_id=' + subjectId + '&session_id=' + sessionId + '&term_id=' + termId);
         const students = await response.json();
         if (!Array.isArray(students)) {
-          wrapper.style.display = 'none';
+          wrapper.hidden = true;
           setStatus('Unable to load students for this selection.', 'error');
           return;
         }
         if (!students.length) {
           tbody.innerHTML = '<tr><td colspan="7" class="empty-table">No students found in this class.</td></tr>';
-          wrapper.style.display = 'block';
+          wrapper.hidden = false;
           setStatus('No students are available for this class.', 'error');
           return;
         }
 
         currentSubjectName = subjectSelect.options[subjectSelect.selectedIndex]?.text || '';
-        tbody.innerHTML = students.map(function (student) {
-          const total = Number(student.ca_score || 0) + Number(student.exam_score || 0);
-          const grade = total >= 75 ? 'A' : total >= 65 ? 'B' : total >= 55 ? 'C' : total >= 40 ? 'D' : 'E';
-          const remark = grade === 'A' ? 'Excellent' : grade === 'B' ? 'Good' : grade === 'C' ? 'Satisfactory' : grade === 'D' ? 'Fair' : 'Poor';
-          return '<tr>' +
-            '<td>' + (student.name || '-') + '</td>' +
-            '<td>' + (student.reg_number || '-') + '</td>' +
-            '<td><input type="number" min="0" max="30" step="0.5" value="' + Number(student.ca_score || 0) + '" data-student-id="' + student.id + '" data-field="ca_score" style="width:70px;" /></td>' +
-            '<td><input type="number" min="0" max="70" step="0.5" value="' + Number(student.exam_score || 0) + '" data-student-id="' + student.id + '" data-field="exam_score" style="width:70px;" /></td>' +
-            '<td>' + total + '</td>' +
-            '<td>' + grade + '</td>' +
-            '<td>' + remark + '</td>' +
-            '</tr>';
-        }).join('');
+        subjectLabel.textContent = currentSubjectName;
+        const sessionText = sessionSelect.options[sessionSelect.selectedIndex]?.text || '';
+        const termText = termSelect.options[termSelect.selectedIndex]?.text || '';
+        contextLabel.textContent = className + ' \u00b7 ' + sessionText + ' \u00b7 ' + termText;
 
-        wrapper.style.display = 'block';
+        tbody.innerHTML = students.map(renderRow).join('');
+        tbody.querySelectorAll('tr').forEach(function (row) {
+          row.addEventListener('input', function () { updateLive(row); });
+          row.querySelectorAll('input[type="number"]').forEach(function (input) {
+            input.addEventListener('keydown', blockNonNumericKeys);
+            input.addEventListener('paste', sanitizePaste);
+          });
+        });
+
+        wrapper.hidden = false;
         setStatus('Students loaded. Enter scores and save the subject results.', 'success');
       } catch (error) {
-        wrapper.style.display = 'none';
+        wrapper.hidden = true;
         setStatus('Failed to load students.', 'error');
       }
     }
 
     saveButton.addEventListener('click', async function () {
       const className = classSelect.value;
-      const classId = Array.isArray(window.__classes) ? window.__classes.find(function (item) { return item.name === className; })?.id : null;
+      const classId = classIdForSelection;
       const subjectId = subjectSelect.value;
       const sessionId = sessionSelect.value;
       const termId = termSelect.value;
@@ -241,9 +346,9 @@ const response = await fetch('/result/classes', { headers: { Authorization: 'Bea
         return;
       }
 
-      const rows = Array.from(document.querySelectorAll('[data-field="ca_score"]')).map(function (input) {
+      const rows = Array.from(tbody.querySelectorAll('[data-field="ca_score"]')).map(function (input) {
         const studentId = Number(input.dataset.studentId);
-        const examInput = document.querySelector('[data-student-id="' + studentId + '"][data-field="exam_score"]');
+        const examInput = tbody.querySelector('[data-student-id="' + studentId + '"][data-field="exam_score"]');
         return {
           student_id: studentId,
           ca_score: Number(input.value || 0),
@@ -251,19 +356,34 @@ const response = await fetch('/result/classes', { headers: { Authorization: 'Bea
         };
       });
 
-      const invalidRow = rows.find(function (row) {
-        return row.ca_score < 0 || row.ca_score > 30 || row.exam_score < 0 || row.exam_score > 70;
-      });
-      if (invalidRow) {
-        setStatus('CA scores must be between 0 and 30, and exam scores between 0 and 70.', 'error');
+      if (!rows.length) {
+        setStatus('There are no students to save for this selection.', 'error');
+        return;
+      }
+
+      // Name the students who are out of range: on a class of thirty, a
+      // generic "some scores are invalid" leaves the entry clerk hunting.
+      const invalidNames = rows
+        .filter(function (row) {
+          return row.ca_score < 0 || row.ca_score > 30 || row.exam_score < 0 || row.exam_score > 70;
+        })
+        .map(function (row) {
+          const rowEl = tbody.querySelector('tr[data-student-id="' + row.student_id + '"]');
+          const nameEl = rowEl && rowEl.querySelector('.result-student-name');
+          return nameEl ? nameEl.textContent : 'student #' + row.student_id;
+        });
+      if (invalidNames.length) {
+        setStatus(
+          'CA must be 0–30 and exam 0–70. Check: ' + invalidNames.join(', ') + '.',
+          'error',
+        );
         return;
       }
 
       setStatus('Saving subject results...', '');
-      saveButton.disabled = true;
-      saveButton.textContent = 'Saving...';
+      window.setButtonLoading(saveButton, true, 'Saving...');
       try {
-        const response = await fetch('/result/save', {
+        const response = await api('/result/save', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
           body: JSON.stringify({ class_id: classId, session_id: Number(sessionId), term_id: Number(termId), subject_id: Number(subjectId), results: rows })
@@ -277,33 +397,27 @@ const response = await fetch('/result/classes', { headers: { Authorization: 'Bea
       } catch (error) {
         setStatus('Unable to save results.', 'error');
       } finally {
-        saveButton.disabled = false;
-        saveButton.textContent = 'Save Subject Results';
+        window.setButtonLoading(saveButton, false);
       }
     });
 
     sessionSelect.addEventListener('change', function () {
+      wrapper.hidden = true;
       loadTerms();
     });
     termSelect.addEventListener('change', function () {
       if (classSelect.value && subjectSelect.value) loadStudents();
     });
     classSelect.addEventListener('change', function () {
+      wrapper.hidden = true;
       loadSubjects();
-      wrapper.style.display = 'none';
     });
     subjectSelect.addEventListener('change', function () {
       loadStudents();
     });
 
-    fetch('/result/classes', { headers: { Authorization: 'Bearer ' + token } }).then(function (response) {
-      return response.json();
-    }).then(function (classes) {
-      window.__classes = classes || [];
-    }).catch(function () {
-      window.__classes = [];
-    });
-
+    window.__defaultAvatar = defaultAvatar;
+    loadClasses();
     loadSessions();
   })();
 </script>

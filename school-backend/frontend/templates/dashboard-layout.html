@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="/static/assets/css/global.css" />
     <link rel="stylesheet" href="/static/assets/css/page.css" />
     <link rel="stylesheet" href="/static/assets/css/dashboard.css" />
+    <link rel="stylesheet" href="/static/assets/css/print.css" />
     <link rel="stylesheet" href="/static/assets/css/media.css" />
     <title>{{ .Title }}</title>
   </head>
@@ -28,21 +29,43 @@
         <div class="sidebar-logo-name">RCCU</div>
         <div class="sidebar-logo-sub">
           {{ if eq .Role "admin" }}Admin Portal{{ else if eq .Role "staff"
-          }}Staff Portal{{ else if eq .Role "student"
-          }}Student Portal{{ else if eq .Role "parent" }}Parent Portal{{ end }}
+          }}Staff Portal{{ else if eq .Role "teacher" }}Teacher Portal{{ else if
+          eq .Role "student" }}Student Portal{{ else if eq .Role "parent"
+          }}Parent Portal{{ end }}
         </div>
       </div>
 
-      {{ if eq .Role "admin" }}
-      <div class="admin-profile">
-        <div class="admin-img">
-          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
+      {{ $sidebarName := .ProfileName }}
+      {{ if not $sidebarName }}
+        {{ if eq .Role "admin" }}{{ $sidebarName = "Admin" }}
+        {{ else if eq .Role "staff" }}{{ $sidebarName = "AdminStaff" }}
+        {{ else if eq .Role "student" }}{{ if .RegNumber }}{{ $sidebarName = .RegNumber }}{{ else }}{{ $sidebarName = "Student" }}{{ end }}
+        {{ else if eq .Role "teacher" }}{{ if .Teacher.FullName }}{{ $sidebarName = .Teacher.FullName }}{{ else }}{{ $sidebarName = "Teacher" }}{{ end }}
+        {{ else if eq .Role "parent" }}{{ if .ParentName }}{{ $sidebarName = .ParentName }}{{ else }}{{ $sidebarName = "Parent" }}{{ end }}{{ end }}
+      {{ end }}
+      <div class="admin-profile profile-card">
+        <button
+          type="button"
+          class="profile-card-close"
+          id="profileCardClose"
+          aria-label="Close menu"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+        <div class="admin-img profile-card-avatar">
+          <img
+            src="{{ .ProfileAvatar }}"
+            alt="Profile picture"
+            loading="lazy"
+            onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
+          />
         </div>
-        <div class="sidebar-admin-name">
-          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .UserName }}{{ .UserName }}{{ else }}Admin User{{ end }}{{ end }}
-        </div>
-        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
+        <div class="profile-card-name">{{ $sidebarName }}</div>
+        <div class="profile-card-divider" aria-hidden="true"></div>
+        <div class="profile-card-role">{{ .ProfileRoleLabel }}</div>
       </div>
+
+      {{ if eq .Role "admin" }}
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
         <a href="/admin/dashboard" class="sidebar-nav-link">Dashboard</a>
@@ -61,15 +84,6 @@
         <a href="/admin/settings" class="sidebar-nav-link">Settings</a>
       </nav>
       {{ else if eq .Role "staff" }}
-      <div class="admin-profile">
-        <div class="admin-img">
-          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
-        </div>
-        <div class="sidebar-admin-name">
-          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .UserName }}{{ .UserName }}{{ else }}Admin Staff{{ end }}{{ end }}
-        </div>
-        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
-      </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
         <a href="/admin-staff/dashboard" class="sidebar-nav-link"
@@ -93,17 +107,10 @@
         <a href="/admin-staff/graduated-students" class="sidebar-nav-link"
           >Graduated Students</a
         >
+        <div class="sidebar-nav-label" style="margin-top: 20px">Account</div>
+        <a href="/admin-staff/settings" class="sidebar-nav-link">Settings</a>
       </nav>
       {{ else if eq .Role "student" }}
-      <div class="admin-profile">
-        <div class="admin-img">
-          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
-        </div>
-        <div class="sidebar-admin-name">
-          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .RegNumber }}{{ .RegNumber }}{{ else }}Student{{ end }}{{ end }}
-        </div>
-        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
-      </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
         <a href="/student/dashboard" class="sidebar-nav-link"
@@ -119,15 +126,6 @@
         <a href="/student/settings" class="sidebar-nav-link">Settings</a>
       </nav>
       {{ else if eq .Role "teacher" }}
-      <div class="admin-profile">
-        <div class="admin-img">
-          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
-        </div>
-        <div class="sidebar-admin-name">
-          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .Teacher.FullName }}{{ .Teacher.FullName }}{{ else }}Teacher{{ end }}{{ end }}
-        </div>
-        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
-      </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
         <a href="/teacher/dashboard" class="sidebar-nav-link"
@@ -136,15 +134,6 @@
         <a href="/teacher/settings" class="sidebar-nav-link">Settings</a>
       </nav>
       {{ else if eq .Role "parent" }}
-      <div class="admin-profile">
-        <div class="admin-img">
-          <img src="{{ .ProfileAvatar }}" alt="Profile avatar" />
-        </div>
-        <div class="sidebar-admin-name">
-          {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ if .ParentName }}{{ .ParentName }}{{ else }}Parent{{ end }}{{ end }}
-        </div>
-        <div class="sidebar-admin-role">{{ .ProfileRoleLabel }}</div>
-      </div>
       <nav class="sidebar-nav">
         <div class="sidebar-nav-label">Main Menu</div>
         <a href="/parent/dashboard" class="sidebar-nav-link"
@@ -165,47 +154,89 @@
     <div class="setup-modal" id="setupModal" role="dialog" aria-modal="true" aria-labelledby="setupModalTitle">
       <div class="setup-modal-backdrop"></div>
       <div class="setup-modal-card">
-        <div class="setup-modal-icon">!</div>
-        <h3 id="setupModalTitle" class="setup-modal-title">Set up your account</h3>
+        <div class="setup-modal-icon" id="setupModalIcon">✎</div>
+        <h3 id="setupModalTitle" class="setup-modal-title">Welcome! Complete your account setup</h3>
         <p>
-          This is your first login. Please choose a password you will
-          remember -- your temporary password will stop working after this
-          change.
+          This is your first login. Choose a password you will remember &mdash;
+          your temporary password will stop working after this change &mdash;
+          and add a profile photo so your records carry your identity.
         </p>
-        <form id="setupForm">
-          <div class="field-wrap">
-            <label for="setupOldPass">Current password</label>
-            <input
-              id="setupOldPass"
-              type="password"
-              autocomplete="current-password"
-              required
-            />
-          </div>
-          <div class="field-wrap">
-            <label for="setupNewPass">New password</label>
-            <input
-              id="setupNewPass"
-              type="password"
-              minlength="6"
-              autocomplete="new-password"
-              required
-            />
-          </div>
-          <div class="field-wrap">
-            <label for="setupConfirmPass">Confirm new password</label>
-            <input
-              id="setupConfirmPass"
-              type="password"
-              minlength="6"
-              autocomplete="new-password"
-              required
-            />
-          </div>
+        <form id="setupForm" novalidate>
+          <fieldset class="setup-step" id="setupPasswordStep">
+            <legend class="setup-step-label">
+              <span class="setup-step-num">1</span> Set your password
+            </legend>
+            <div class="field-wrap">
+              <label for="setupOldPass">Current password</label>
+              <input
+                id="setupOldPass"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+            </div>
+            <div class="field-row">
+              <div class="field-wrap">
+                <label for="setupNewPass">New password</label>
+                <input
+                  id="setupNewPass"
+                  type="password"
+                  minlength="6"
+                  autocomplete="new-password"
+                  required
+                />
+              </div>
+              <div class="field-wrap">
+                <label for="setupConfirmPass">Confirm new password</label>
+                <input
+                  id="setupConfirmPass"
+                  type="password"
+                  minlength="6"
+                  autocomplete="new-password"
+                  required
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="setup-step" id="setupPhotoStep">
+            <legend class="setup-step-label">
+              <span class="setup-step-num">2</span> Add your profile photo
+              <span class="setup-step-optional">(optional)</span>
+            </legend>
+            <div class="setup-photo-row">
+              <div class="setup-photo-preview">
+                <img
+                  id="setupPhotoPreview"
+                  src="{{ .ProfileAvatar }}"
+                  alt="Profile photo preview"
+                />
+              </div>
+              <div class="setup-photo-controls">
+                <!-- Only the formats the server can actually decode
+                     (validateAvatarFile). Offering WebP here only produced a
+                     rejection after the upload. -->
+                <input
+                  id="setupPhotoInput"
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif"
+                  hidden
+                />
+                <button type="button" class="small-btn" id="setupPhotoBtn">
+                  Choose photo
+                </button>
+                <button type="button" class="small-btn secondary" id="setupPhotoUploadBtn" disabled>
+                  Upload
+                </button>
+                <p id="setupPhotoStatus" class="field-note" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+          </fieldset>
+
           <p id="setupStatus" class="form-status" role="status" aria-live="polite"></p>
           <div class="form-actions">
             <button type="submit" class="login-btn" id="setupSubmitBtn">
-              Save new password
+              Save &amp; continue
             </button>
             <button type="button" class="small-btn secondary" id="setupSkipBtn">
               Skip for now
@@ -216,10 +247,14 @@
     </div>
     {{ end }}
 
-    {{ block "content" . }}{{ end }}
-
+    <!-- Shared helpers load before the page content so any inline page script
+         can rely on showToast / setButtonLoading / openModal / printResultSheet
+         being defined. dashboard.js does its own work on DOMContentLoaded. -->
     <script src="/static/js/dashboard.js"></script>
     <script src="/static/js/notify.js"></script>
+
+    {{ block "content" . }}{{ end }}
+
     <script>
       document
         .getElementById("logoutBtn")
@@ -277,11 +312,107 @@
       // password -- skipping only hides it for the current page load.
       const setupModal = document.getElementById("setupModal");
       if (setupModal) {
+        const setupRole =
+          localStorage.getItem("role") || sessionStorage.getItem("role");
+        const photoStep = document.getElementById("setupPhotoStep");
+
+        // Students, teachers, and parents each have their own avatar endpoint.
+        // Admin and admin-staff accounts are environment-configured and change
+        // their photo from the Settings page instead, so that step is removed
+        // for them.
+        if (setupRole === "admin" || setupRole === "staff") {
+          if (photoStep) photoStep.hidden = true;
+        }
+
         document
           .getElementById("setupSkipBtn")
           .addEventListener("click", function () {
             setupModal.hidden = true;
           });
+
+        // Photo picker: choosing a file previews it and enables the upload.
+        const photoInput = document.getElementById("setupPhotoInput");
+        const photoPreview = document.getElementById("setupPhotoPreview");
+        const photoUploadBtn = document.getElementById("setupPhotoUploadBtn");
+        const photoStatus = document.getElementById("setupPhotoStatus");
+        let selectedPhoto = null;
+
+        if (photoInput) {
+          document
+            .getElementById("setupPhotoBtn")
+            .addEventListener("click", function () {
+              photoInput.click();
+            });
+          photoInput.addEventListener("change", function () {
+            const file = photoInput.files && photoInput.files[0];
+            if (!file) return;
+            photoStatus.textContent = "";
+            photoStatus.className = "field-note";
+            photoUploadBtn.disabled = false;
+            selectedPhoto = file;
+            const reader = new FileReader();
+            reader.onload = function (event) {
+              photoPreview.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+          });
+
+          photoUploadBtn.addEventListener("click", async function () {
+            if (!selectedPhoto) return;
+            const avatarToken =
+              localStorage.getItem("token") || sessionStorage.getItem("token");
+            const avatarEndpoint =
+              setupRole === "student"
+                ? "/student/avatar"
+                : setupRole === "teacher"
+                  ? "/teacher/avatar"
+                  : setupRole === "parent"
+                    ? "/parent/avatar"
+                    : null;
+            if (!avatarEndpoint) return;
+
+            window.setButtonLoading(photoUploadBtn, true, "Uploading...");
+            try {
+              const formData = new FormData();
+              formData.append("avatar", selectedPhoto);
+              const response = await fetch(avatarEndpoint, {
+                method: "POST",
+                headers: { Authorization: "Bearer " + avatarToken },
+                body: formData,
+              });
+              if (response.ok) {
+                const data = await response.json().catch(function () {
+                  return {};
+                });
+                if (data.avatar_path) {
+                  photoPreview.src = data.avatar_path;
+                  const sidebarImg = document.querySelector(
+                    ".admin-img img"
+                  );
+                  if (sidebarImg) sidebarImg.src = data.avatar_path;
+                }
+                photoStatus.textContent = "Photo uploaded successfully.";
+                photoStatus.className = "field-note";
+                photoUploadBtn.disabled = true;
+                photoInput.value = "";
+                selectedPhoto = null;
+              } else {
+                const result = await response.json().catch(function () {
+                  return {};
+                });
+                photoStatus.textContent =
+                  result.error || "Unable to upload that photo.";
+                photoStatus.className = "field-note";
+              }
+            } catch (error) {
+              photoStatus.textContent = "Unable to upload that photo.";
+              photoStatus.className = "field-note";
+            } finally {
+              window.setButtonLoading(photoUploadBtn, false);
+            }
+          });
+        }
+
         document
           .getElementById("setupForm")
           .addEventListener("submit", async function (event) {
@@ -299,8 +430,7 @@
               return;
             }
 
-            submitBtn.disabled = true;
-            submitBtn.textContent = "Saving...";
+            window.setButtonLoading(submitBtn, true, "Saving...");
             try {
               const setupToken =
                 localStorage.getItem("token") || sessionStorage.getItem("token");
@@ -335,8 +465,7 @@
                 "Unable to change your password at the moment.";
               status.className = "form-status error";
             } finally {
-              submitBtn.disabled = false;
-              submitBtn.textContent = "Save new password";
+              window.setButtonLoading(submitBtn, false);
             }
           });
       }

@@ -173,7 +173,7 @@ func isUniqueViolation(err error) bool {
 func (h *StudentHandler) GetAllStudents(w http.ResponseWriter, r *http.Request) {
 	// Only active students are returned by default; graduated, inactive, and
 	// transferred students have their own dedicated views.
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, status, COALESCE(gender, ''), created_at FROM students WHERE status = 'active' ORDER BY full_name")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, status, COALESCE(gender, ''), created_at, COALESCE(avatar_path, '') FROM students WHERE status = 'active' ORDER BY full_name")
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
@@ -182,7 +182,7 @@ func (h *StudentHandler) GetAllStudents(w http.ResponseWriter, r *http.Request) 
 	students := make([]models.Student, 0)
 	for rows.Next() {
 		var student models.Student
-		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt); err != nil {
+		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt, &student.AvatarPath); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan student")
 			return
 		}

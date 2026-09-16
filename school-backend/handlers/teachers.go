@@ -276,16 +276,22 @@ func (h *TeacherHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "Avatar must be 5 MB or smaller")
 		return
 	}
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" {
-		writeJSONError(w, http.StatusBadRequest, "Avatar must be JPG, PNG, or WEBP")
+	// Same validation the student and admin uploads use: extension, sniffed
+	// MIME type, and a real image decode. The previous extension-only check
+	// let arbitrary bytes be written into a publicly served static directory.
+	if err := validateAvatarFile(file, header.Filename); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := os.MkdirAll("frontend/static/uploads/teachers", 0755); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to prepare avatar storage")
 		return
 	}
-	filename := "teacher-" + userID + ext
+	// The timestamp gives each upload its own URL. With a fixed name the
+	// browser kept serving the previously cached photo, so a teacher who
+	// uploaded a new picture appeared to see no change at all.
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	filename := fmt.Sprintf("teacher-%s-%d%s", userID, time.Now().Unix(), ext)
 	path := filepath.Join("frontend/static/uploads/teachers", filename)
 	destination, err := os.Create(path)
 	if err != nil {

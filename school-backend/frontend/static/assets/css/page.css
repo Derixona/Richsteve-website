@@ -100,7 +100,10 @@ h1, h2, h3, h4, h5, h6 {
 .main-header nav ul a {
   color: var(--primary-color);
   font-weight: 600;
+  
 }
+
+
 
 .hero {
   background: linear-gradient(135deg, rgba(0,32,69,0.92), rgba(26,54,93,0.9)),
@@ -277,6 +280,7 @@ h1, h2, h3, h4, h5, h6 {
 .news-grid,
 .card-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+
 }
 
 .news-card,
@@ -466,5 +470,118 @@ footer {
 
   .nl-form {
     grid-template-columns: 1fr;
+  }
+}
+/* ---------------------------------------------------------------------------
+   Subtle academic motion on the public pages (home + login).
+   Kept deliberately restrained: a handful of low-opacity line-art shapes that
+   drift slowly behind the hero text. Everything is disabled under
+   prefers-reduced-motion so the page is still for anyone who asks for calm.
+   --------------------------------------------------------------------------- */
+.hero {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: rgba(254, 214, 91, 0.28);
+}
+
+.hero-decor-item {
+  position: absolute;
+  width: 68px;
+  height: 68px;
+  animation: decor-float 16s ease-in-out infinite;
+}
+
+.hero-decor-1 { top: 12%; left: 7%; width: 78px; height: 78px; animation-delay: 0s; }
+.hero-decor-2 { top: 62%; left: 12%; width: 60px; height: 60px; animation-delay: -3s; }
+.hero-decor-3 { top: 20%; right: 10%; width: 70px; height: 70px; animation-delay: -6s; }
+.hero-decor-4 { bottom: 14%; right: 16%; width: 56px; height: 56px; animation-delay: -9s; }
+.hero-decor-5 { top: 46%; right: 30%; width: 46px; height: 46px; animation-delay: -12s; }
+
+@keyframes decor-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(0, -18px, 0) rotate(4deg);
+  }
+}
+
+/* The stat strip numbers are real database counts that animate up on load. */
+.stat-strip strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Login page: a very light drifting backdrop so the card does not sit on a
+   completely flat surface. */
+.login-page {
+  position: relative;
+  overflow: hidden;
+}
+
+.login-page::before,
+.login-page::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(2px);
+}
+
+.login-page::before {
+  width: 340px;
+  height: 340px;
+  top: -120px;
+  left: -110px;
+  background: radial-gradient(circle, rgba(254, 214, 91, 0.28), transparent 68%);
+  animation: decor-drift 22s ease-in-out infinite;
+}
+
+.login-page::after {
+  width: 300px;
+  height: 300px;
+  bottom: -130px;
+  right: -110px;
+  background: radial-gradient(circle, rgba(0, 32, 69, 0.14), transparent 68%);
+  animation: decor-drift 26s ease-in-out infinite reverse;
+}
+
+@keyframes decor-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(24px, 18px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-decor-item,
+  .login-page::before,
+  .login-page::after {
+    animation: none !important;
+  }
+
+  .hero-decor-item {
+    opacity: 0.5;
+  }
+}
+
+@media (max-width: 720px) {
+  .hero-decor-item {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .hero-decor-2,
+  .hero-decor-5 {
+    display: none;
   }
 }

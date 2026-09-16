@@ -73,145 +73,371 @@
           id="studentSearch"
           placeholder="Search name, email, or registration number"
         />
-        <select class="class-filter">
-          <option value="all">All records</option>
+        <!-- Populated from the classes actually present in the table below,
+             so the options can never drift from the rendered records. -->
+        <select class="class-filter" id="classFilter" aria-label="Filter by class">
+          <option value="all">All classes</option>
         </select>
       </div>
 
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Reg Number</th>
-            <th>Name</th>
-            <th>Class</th>
-            <th>Gender</th>
-            <th>Phone</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{ range .Students }}
-          <tr
-            data-student-row
-            data-search="{{ .FullName }} {{ .Email }} {{ .RegNumber }}"
-          >
-            <td><strong>{{ .RegNumber }}</strong></td>
-            <td>{{ .FullName }}</td>
-            <td>{{ .Class }}</td>
-            <td>{{ if .Gender }}{{ .Gender }}{{ else }}-{{ end }}</td>
-            <td>{{ .PhoneNumber }}</td>
-            <td>{{ if .IsFirstLogin }}<span class="badge badge-pending">Pending first login</span>{{ else }}<span class="badge badge-paid">Active</span>{{ end }}</td>
-            <td class="action-cell">
-              <button
-                class="small-btn"
-                type="button"
-                onclick="viewStudent({{ .ID }})"
-              >
-                View
-              </button>
-              <button
-                class="small-btn secondary"
-                type="button"
-                onclick="deleteStudent({{ .ID }})"
-              >
-                Delete
-              </button>
-            </td>
-          </tr>
-          {{ else }}
-          <tr>
-            <td colspan="7" class="empty-table">No student records found.</td>
-          </tr>
-          {{ end }}
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Reg Number</th>
+              <th>Name</th>
+              <th>Class</th>
+              <th>Gender</th>
+              <th>Phone</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="studentsBody">
+            {{ range .Students }}
+            <tr
+              data-student-row
+              data-student-id="{{ .ID }}"
+              data-name="{{ .FullName }}"
+              data-class="{{ .Class }}"
+              data-search="{{ .FullName }} {{ .Email }} {{ .RegNumber }}"
+            >
+              <td><strong>{{ .RegNumber }}</strong></td>
+              <td>{{ .FullName }}</td>
+              <td>{{ .Class }}</td>
+              <td>{{ if .Gender }}{{ .Gender }}{{ else }}-{{ end }}</td>
+              <td>{{ .PhoneNumber }}</td>
+              <td>{{ if .IsFirstLogin }}<span class="badge badge-pending">Pending first login</span>{{ else }}<span class="badge badge-paid">Active</span>{{ end }}</td>
+              <td>
+                <div class="row-actions">
+                  <button class="small-btn" type="button" data-action="view">View</button>
+                  <button class="small-btn secondary" type="button" data-action="depart">Record departure</button>
+                  <button class="small-btn danger" type="button" data-action="delete">Delete</button>
+                </div>
+              </td>
+            </tr>
+            {{ else }}
+            <tr id="studentsEmptyRow">
+              <td colspan="7" class="empty-table">No student records found.</td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </main>
 <script>
-  const studentToken = localStorage.getItem("token");
-  const studentHeaders = {
-    Authorization: "Bearer " + studentToken,
-    "Content-Type": "application/json",
-  };
-  async function deleteStudent(studentID) {
-    const confirmed = await window.confirmAction({
-      title: "Delete this student?",
-      message:
-        "This will permanently remove the student record. They can " +
-        "no longer log in or view results.",
-      confirmText: "Delete student",
-      danger: true,
-    });
-    if (!confirmed) return;
-    const response = await fetch("/student/" + studentID, {
-      method: "DELETE",
-      headers: studentHeaders,
-    });
-    if (response.ok) window.location.reload();
-    else
-      window.showToast(
-        "Failed to delete student. Please try again.",
-        "error",
-      );
-  }
-  async function viewStudent(studentID) {
-    const response = await fetch("/student/" + studentID, {
-      headers: studentHeaders,
-    });
-    if (!response.ok) {
-      window.showToast("Failed to load student details.", "error");
-      return;
-    }
-    const student = await response.json();
-    window.showToast(
-      "Name: " +
-        student.full_name +
-        "\nEmail: " +
-        student.email +
-        "\nClass: " +
-        (student.class || "Not set") +
-        "\nPhone: " +
-        student.phone_number,
-      "info",
-    );
-  }
-  const studentSearch = document.getElementById("studentSearch");
-  studentSearch.addEventListener("input", function () {
-    const searchTerm = this.value.toLowerCase().trim();
-    document.querySelectorAll("[data-student-row]").forEach(function (row) {
-      row.hidden = !row.dataset.search.toLowerCase().includes(searchTerm);
-    });
-  });
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+    const esc = window.escapeHTML;
+    const tbody = document.getElementById("studentsBody");
 
-  document
-    .getElementById("exportStudents")
-    .addEventListener("click", function () {
-      const rows = [["Registration number", "Name", "Email", "Phone"]];
-      document.querySelectorAll("[data-student-row]").forEach(function (row) {
-        rows.push(
-          Array.from(row.cells)
-            .slice(0, 4)
-            .map(function (cell) {
-              return cell.textContent.trim();
-            }),
+    async function readJSON(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return {};
+      }
+    }
+
+    function dash(value) {
+      return value ? esc(value) : "&mdash;";
+    }
+
+    function detailRow(label, value) {
+      return "<dt>" + esc(label) + "</dt><dd>" + dash(value) + "</dd>";
+    }
+
+    // View opens a modal rather than a toast: a student record is a set of
+    // labelled fields, which a one-line notification cannot present.
+    async function viewStudent(row, button) {
+      window.setButtonLoading(button, true, "Loading...");
+      try {
+        const response = await fetch(
+          "/promotion/history?student_id=" + encodeURIComponent(row.dataset.studentId),
+          { headers },
         );
-      });
-      const csv = rows
-        .map(function (row) {
-          return row
-            .map(function (value) {
-              return '"' + value.replaceAll('"', '""') + '"';
+        const data = await readJSON(response);
+        if (!response.ok) {
+          window.showToast(data.error || "Failed to load student details.", "error");
+          return;
+        }
+        const student = data.student || {};
+        const parents = data.parents || [];
+        const guardians = parents.length
+          ? parents
+              .map(function (p) {
+                return (
+                  "<li>" + dash(p.full_name) +
+                  " <span class='muted-note'>" + dash(p.email) + " &middot; " + dash(p.phone_number) + "</span></li>"
+                );
+              })
+              .join("")
+          : "";
+
+        window.showModal({
+          title: student.full_name || row.dataset.name,
+          size: "medium",
+          bodyHTML:
+            '<div class="history-profile">' +
+            '<img class="history-avatar" src="' + esc(student.avatar_path || "") + '" alt="" ' +
+            "onerror=\"this.onerror=null;this.src='/static/assets/img/default-avatar.svg';\" />" +
+            '<div class="history-identity"><h4>' + dash(student.full_name) + "</h4>" +
+            "<p class='muted-note'>" + dash(student.reg_number) + " &middot; " + dash(student.class) + "</p>" +
+            '<span class="badge badge-paid">' + dash(student.status_label) + "</span>" +
+            "</div></div>" +
+            "<h4 class='modal-subheading'>Details</h4>" +
+            "<dl class='detail-list'>" +
+            detailRow("Email", student.email) +
+            detailRow("Phone", student.phone_number) +
+            detailRow("Gender", student.gender) +
+            detailRow("Class", student.class) +
+            detailRow("Registered", student.registered_at) +
+            "</dl>" +
+            "<h4 class='modal-subheading'>Parent / guardian</h4>" +
+            (guardians
+              ? "<ul class='plain-list'>" + guardians + "</ul>"
+              : "<p class='muted-note'>No parent or guardian account is linked yet.</p>"),
+          footerHTML:
+            '<button type="button" class="small-btn secondary" data-value="close">Close</button>',
+        });
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+    }
+
+    // Recording a departure archives the student instead of deleting them:
+    // their results and history stay intact, and the reason is stored so a
+    // transfer is never later mistaken for a graduation.
+    async function recordDeparture(row, button) {
+      const name = row.dataset.name || "this student";
+      window.setButtonLoading(button, true, "Loading...");
+      let reasons = [];
+      try {
+        const response = await fetch("/promotion/departure-reasons", { headers });
+        if (response.ok) reasons = (await readJSON(response)) || [];
+      } catch (error) {
+        // Fall through: the modal still opens, and the server validates.
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+      if (!Array.isArray(reasons) || !reasons.length) {
+        window.showToast("Could not load the departure reasons. Please try again.", "error");
+        return;
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const modal = window.openModal({
+        title: "Record departure",
+        size: "medium",
+        bodyHTML:
+          "<p class='muted-note'>Archiving <strong>" + esc(name) + "</strong>. " +
+          "Their record, results and history are kept &mdash; only their status changes.</p>" +
+          "<form id='departureForm' class='student-form' style='margin-top:16px'>" +
+          "<div class='field-wrap'><label for='departureReason'>Reason</label>" +
+          "<select id='departureReason' required>" +
+          "<option value=''>Select a reason</option>" +
+          reasons
+            .map(function (r) {
+              return "<option value='" + esc(r.value) + "'>" + esc(r.label) + "</option>";
             })
-            .join(",");
-        })
-        .join("\n");
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-      link.download = "students.csv";
-      link.click();
-      URL.revokeObjectURL(link.href);
+            .join("") +
+          "</select></div>" +
+          "<div class='field-wrap'><label for='departureDate'>Departure date</label>" +
+          "<input id='departureDate' type='date' value='" + today + "' max='" + today + "' required /></div>" +
+          "<div class='field-wrap'><label for='departureNotes'>Admin note</label>" +
+          "<textarea id='departureNotes' rows='3' placeholder='Optional context for this record'></textarea></div>" +
+          "<p id='departureStatus' class='form-status' role='status' aria-live='polite'></p>" +
+          "</form>",
+        footerHTML:
+          '<button type="button" class="small-btn secondary" data-close>Cancel</button>' +
+          '<button type="button" class="small-btn danger" id="departureSubmit">Save record</button>',
+      });
+
+      const form = modal.body.querySelector("#departureForm");
+      const status = modal.body.querySelector("#departureStatus");
+      const submit = modal.footer.querySelector("#departureSubmit");
+      modal.footer
+        .querySelector("[data-close]")
+        .addEventListener("click", function () {
+          modal.close();
+        });
+
+      async function save() {
+        const reason = form.querySelector("#departureReason").value;
+        const notes = form.querySelector("#departureNotes").value.trim();
+        const departedAt = form.querySelector("#departureDate").value;
+        if (!reason) {
+          status.textContent = "Please choose a reason.";
+          status.className = "form-status error";
+          return;
+        }
+        if (reason === "other" && !notes) {
+          status.textContent = "Please add a note explaining the reason.";
+          status.className = "form-status error";
+          return;
+        }
+
+        window.setButtonLoading(submit, true, "Saving...");
+        try {
+          const response = await fetch("/promotion/departure", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              student_id: Number(row.dataset.studentId),
+              reason: reason,
+              notes: notes,
+              departed_at: departedAt,
+            }),
+          });
+          const result = await readJSON(response);
+          if (!response.ok) {
+            status.textContent = result.error || "Could not save the departure record.";
+            status.className = "form-status error";
+            return;
+          }
+          window.showToast(result.message || "Departure recorded.", "success");
+          modal.close();
+          // The student is no longer active, so drop the row in place rather
+          // than reloading -- the directory only lists active students.
+          row.remove();
+          if (!tbody.querySelector("[data-student-row]")) {
+            tbody.innerHTML =
+              '<tr id="studentsEmptyRow"><td colspan="7" class="empty-table">No student records found.</td></tr>';
+          }
+        } catch (error) {
+          status.textContent = "Could not reach the server. Please try again.";
+          status.className = "form-status error";
+        } finally {
+          window.setButtonLoading(submit, false);
+        }
+      }
+
+      submit.addEventListener("click", save);
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        save();
+      });
+    }
+
+    async function deleteStudent(row, button) {
+      const name = row.dataset.name || "this student";
+      const confirmed = await window.confirmAction({
+        title: "Delete this student?",
+        message:
+          "This permanently removes <strong>" + esc(name) + "</strong> and their results. " +
+          "If they are leaving the school, use <strong>Record departure</strong> instead " +
+          "so their history is preserved.",
+        confirmText: "Delete student",
+        danger: true,
+      });
+      if (!confirmed) return;
+
+      window.setButtonLoading(button, true, "Deleting...");
+      try {
+        const response = await fetch("/student/" + row.dataset.studentId, {
+          method: "DELETE",
+          headers,
+        });
+        const result = await readJSON(response);
+        if (!response.ok) {
+          window.showToast(result.error || "Failed to delete student. Please try again.", "error");
+          return;
+        }
+        window.showToast(result.message || "Student deleted.", "success");
+        row.remove();
+        if (!tbody.querySelector("[data-student-row]")) {
+          tbody.innerHTML =
+            '<tr id="studentsEmptyRow"><td colspan="7" class="empty-table">No student records found.</td></tr>';
+        }
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+    }
+
+    tbody.addEventListener("click", function (event) {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const row = button.closest("[data-student-row]");
+      if (!row) return;
+      if (button.dataset.action === "view") viewStudent(row, button);
+      else if (button.dataset.action === "depart") recordDeparture(row, button);
+      else if (button.dataset.action === "delete") deleteStudent(row, button);
     });
+
+    // Search and class filter are applied together, so narrowing by class
+    // does not silently discard an active search term (or the reverse).
+    const searchInput = document.getElementById("studentSearch");
+    const classFilter = document.getElementById("classFilter");
+
+    const classes = Array.from(
+      new Set(
+        Array.from(tbody.querySelectorAll("[data-student-row]"))
+          .map(function (row) {
+            return (row.dataset.class || "").trim();
+          })
+          .filter(Boolean),
+      ),
+    ).sort();
+    classes.forEach(function (className) {
+      const option = document.createElement("option");
+      option.value = className;
+      option.textContent = className;
+      classFilter.appendChild(option);
+    });
+
+    function applyFilters() {
+      const term = searchInput.value.toLowerCase().trim();
+      const selected = classFilter.value;
+      tbody.querySelectorAll("[data-student-row]").forEach(function (row) {
+        const matchesSearch = !term || row.dataset.search.toLowerCase().includes(term);
+        const matchesClass = selected === "all" || row.dataset.class === selected;
+        row.hidden = !(matchesSearch && matchesClass);
+      });
+    }
+
+    searchInput.addEventListener("input", applyFilters);
+    classFilter.addEventListener("change", applyFilters);
+
+    // Export what the admin is currently looking at, not the unfiltered list.
+    document
+      .getElementById("exportStudents")
+      .addEventListener("click", function () {
+        const rows = [["Registration number", "Name", "Class", "Gender"]];
+        tbody.querySelectorAll("[data-student-row]").forEach(function (row) {
+          if (row.hidden) return;
+          rows.push(
+            Array.from(row.cells)
+              .slice(0, 4)
+              .map(function (cell) {
+                return cell.textContent.trim();
+              }),
+          );
+        });
+        const csv = rows
+          .map(function (row) {
+            return row
+              .map(function (value) {
+                return '"' + value.replaceAll('"', '""') + '"';
+              })
+              .join(",");
+          })
+          .join("\n");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        link.download = "students.csv";
+        link.click();
+        URL.revokeObjectURL(link.href);
+      });
+  })();
 </script>
 {{ end }}

@@ -122,8 +122,10 @@ func (ns *NotificationService) NotifyResultPublication(classID int, sessionID in
 		return fmt.Errorf("get term: %w", err)
 	}
 
-	// Get all students in the class
-	query := "SELECT id FROM students WHERE class = $1 AND is_active = TRUE"
+	// Get all students in the class. Filtered by status like every other
+	// class roster, so a graduated or departed student is never notified
+	// about a result published for their old class.
+	query := "SELECT id FROM students WHERE class = $1 AND status = 'active'"
 	rows, err := ns.DB.Query(query, className)
 	if err != nil {
 		return fmt.Errorf("query students: %w", err)

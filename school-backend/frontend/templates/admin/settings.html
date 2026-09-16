@@ -4,7 +4,7 @@
     <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">
       &#9776;
     </button>
-    <div class="topbar-title">Admin Settings</div>
+    <div class="topbar-title">{{ .ProfileRoleLabel }} Settings</div>
     <div class="topbar-date">Account & Security</div>
   </div>
 
@@ -44,20 +44,27 @@
               background: #f8f9ff;
             "
           >
+            <!-- The signed-in account's own picture, falling back to the
+                 neutral placeholder. Never another person's photograph. -->
             <img
-              src="/static/assets/img/proprietor.jpg"
-              alt="Admin avatar"
+              id="adminAvatarPreview"
+              src="{{ .ProfileAvatar }}"
+              alt="Profile picture"
+              onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
               style="
                 width: 120px;
                 height: 120px;
                 border-radius: 50%;
                 object-fit: cover;
+                object-position: center;
                 margin: 0 auto 16px;
                 border: 3px solid rgba(0, 32, 69, 0.08);
+                display: block;
+                background: #f1f4fa;
               "
             />
             <div style="font-weight: 700; color: var(--primary-color)">
-              {{ if .UserName }}{{ .UserName }}{{ else }}Admin User{{ end }}
+              {{ if .ProfileName }}{{ .ProfileName }}{{ else }}{{ .UserName }}{{ end }}
             </div>
             <div
               style="
@@ -67,16 +74,29 @@
                 color: var(--muted-color);
               "
             >
-              Admin
+              {{ .ProfileRoleLabel }}
             </div>
           </div>
 
           <form id="adminAvatarForm" style="margin-top: 20px">
             <div class="field-wrap">
               <label for="adminAvatarFile">Choose new avatar</label>
-              <input id="adminAvatarFile" type="file" accept="image/*" />
+              <!-- Only what the server can decode (see validateAvatarFile). -->
+              <input
+                id="adminAvatarFile"
+                type="file"
+                accept="image/jpeg,image/png,image/gif"
+              />
             </div>
-            <button type="submit" class="login-btn">Upload Avatar</button>
+            <button type="submit" class="login-btn" id="adminAvatarSubmit">
+              Upload Avatar
+            </button>
+            <p
+              id="avatarStatus"
+              class="form-status"
+              role="status"
+              aria-live="polite"
+            ></p>
           </form>
         </div>
 
@@ -115,7 +135,9 @@
               role="status"
               aria-live="polite"
             ></div>
-            <button type="submit" class="login-btn">Update Password</button>
+            <button type="submit" class="login-btn" id="adminPasswordSubmit">
+              Update Password
+            </button>
           </form>
         </div>
       </div>
@@ -128,98 +150,145 @@
     const token =
       localStorage.getItem("token") || sessionStorage.getItem("token");
     const role = localStorage.getItem("role") || sessionStorage.getItem("role");
-    if (!token || role !== "admin") {
+    // Admin staff manages its own account here too -- same endpoints, and the
+    // server only ever touches the account that is actually signed in.
+    if (!token || (role !== "admin" && role !== "staff")) {
       window.location.href = "/login";
       return;
     }
 
     const passwordStatus = document.getElementById("passwordStatus");
+    const passwordForm = document.getElementById("adminPasswordForm");
+    const passwordSubmit = document.getElementById("adminPasswordSubmit");
+    const avatarForm = document.getElementById("adminAvatarForm");
+    const avatarSubmit = document.getElementById("adminAvatarSubmit");
+    const avatarStatus = document.getElementById("avatarStatus");
+    const avatarPreview = document.getElementById("adminAvatarPreview");
 
-    document
-      .getElementById("adminPasswordForm")
-      .addEventListener("submit", async function (event) {
-        event.preventDefault();
-        const currentPassword = document
-          .getElementById("currentPassword")
-          .value.trim();
-        const newPassword = document.getElementById("newPassword").value.trim();
-        const confirmPassword = document
-          .getElementById("confirmPassword")
-          .value.trim();
+    function setStatus(node, message, ok) {
+      node.textContent = message;
+      node.className = "form-status " + (ok ? "success" : "error");
+    }
 
-        if (!currentPassword || !newPassword || !confirmPassword) {
-          passwordStatus.textContent = "Please complete all password fields.";
-          passwordStatus.className = "form-status error";
+    async function readJSON(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return {};
+      }
+    }
+
+    passwordForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const currentPassword = document
+        .getElementById("currentPassword")
+        .value.trim();
+      const newPassword = document.getElementById("newPassword").value.trim();
+      const confirmPassword = document
+        .getElementById("confirmPassword")
+        .value.trim();
+
+      if (!currentPassword || !newPassword || !confirmPassword) {
+        setStatus(passwordStatus, "Please complete all password fields.", false);
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setStatus(
+          passwordStatus,
+          "New password and confirmation do not match.",
+          false,
+        );
+        return;
+      }
+      if (newPassword.length < 6) {
+        setStatus(
+          passwordStatus,
+          "New password must be at least 6 characters.",
+          false,
+        );
+        return;
+      }
+
+      window.setButtonLoading(passwordSubmit, true, "Saving...");
+      try {
+        const response = await fetch("/admin/password", {
+          method: "PUT",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword,
+            confirm_password: confirmPassword,
+          }),
+        });
+        const result = await readJSON(response);
+        if (!response.ok) {
+          const message = result.error || "Unable to update password.";
+          setStatus(passwordStatus, message, false);
+          window.showToast(message, "error");
           return;
         }
-        if (newPassword !== confirmPassword) {
-          passwordStatus.textContent =
-            "New password and confirmation do not match.";
-          passwordStatus.className = "form-status error";
+        setStatus(
+          passwordStatus,
+          result.message || "Password changed successfully.",
+          true,
+        );
+        window.showToast("Password changed successfully.", "success");
+        passwordForm.reset();
+      } catch (error) {
+        setStatus(
+          passwordStatus,
+          "Unable to update password at the moment.",
+          false,
+        );
+      } finally {
+        window.setButtonLoading(passwordSubmit, false);
+      }
+    });
+
+    avatarForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const fileInput = document.getElementById("adminAvatarFile");
+      const file = fileInput.files[0];
+      if (!file) {
+        setStatus(avatarStatus, "Please choose an image file.", false);
+        return;
+      }
+      const formData = new FormData();
+      formData.append("avatar", file);
+
+      window.setButtonLoading(avatarSubmit, true, "Uploading...");
+      try {
+        const response = await fetch("/admin/avatar", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token },
+          body: formData,
+        });
+        const result = await readJSON(response);
+        if (!response.ok) {
+          const message = result.error || "Failed to upload avatar.";
+          setStatus(avatarStatus, message, false);
+          window.showToast(message, "error");
           return;
         }
-
-        try {
-          const response = await fetch("/admin/password", {
-            method: "PUT",
-            headers: {
-              Authorization: "Bearer " + token,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              current_password: currentPassword,
-              new_password: newPassword,
-              confirm_password: confirmPassword,
-            }),
-          });
-          const result = await response.json();
-          if (!response.ok) {
-            passwordStatus.textContent =
-              result.error || "Unable to update password.";
-            passwordStatus.className = "form-status error";
-            return;
-          }
-          passwordStatus.textContent =
-            result.message || "Password changed successfully.";
-          passwordStatus.className = "form-status success";
-          this.reset();
-        } catch (error) {
-          passwordStatus.textContent =
-            "Unable to update password at the moment.";
-          passwordStatus.className = "form-status error";
+        setStatus(avatarStatus, "Profile picture updated.", true);
+        window.showToast("Profile picture updated.", "success");
+        // Swap the picture in place -- both here and in the sidebar card --
+        // rather than reloading the whole page for one image.
+        if (result.avatar_path) {
+          avatarPreview.src = result.avatar_path;
+          const sidebarImg = document.querySelector(".admin-img img");
+          if (sidebarImg) sidebarImg.src = result.avatar_path;
         }
-      });
-
-    document
-      .getElementById("adminAvatarForm")
-      .addEventListener("submit", async function (event) {
-        event.preventDefault();
-        const fileInput = document.getElementById("adminAvatarFile");
-        const file = fileInput.files[0];
-        if (!file) {
-          window.showToast("Please choose an image file.", "error");
-          return;
-        }
-        const formData = new FormData();
-        formData.append("avatar", file);
-
-        try {
-          const response = await fetch("/admin/avatar", {
-            method: "POST",
-            headers: { Authorization: "Bearer " + token },
-            body: formData,
-          });
-          const result = await response.json();
-          if (!response.ok) {
-            window.showToast(result.error || "Failed to upload avatar.", "error");
-            return;
-          }
-          window.showToast(result.message || "Avatar updated successfully.", "success");
-          window.location.reload();
-        } catch (error) {
-          window.showToast("Unable to update avatar.", "error");
-        }
-      });
+        avatarForm.reset();
+      } catch (error) {
+        setStatus(avatarStatus, "Unable to update avatar.", false);
+      } finally {
+        window.setButtonLoading(avatarSubmit, false);
+      }
+    });
   })();
 </script>
 {{ end }}

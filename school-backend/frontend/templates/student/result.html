@@ -33,7 +33,7 @@
       <div id="childPicker" class="filter-row">
         {{ if .Children }}
           {{ range $index, $child := .Children }}
-          <button type="button" class="small-btn{{ if ne $index 0 }} secondary{{ end }}" data-child-id="{{ $child.ID }}" data-name="{{ $child.FullName }}" data-class="{{ $child.Class }}">{{ $child.FullName }} ({{ $child.Class }})</button>
+          <button type="button" class="small-btn{{ if ne $index 0 }} secondary{{ end }}" data-child-id="{{ $child.ID }}" data-name="{{ $child.FullName }}" data-reg="{{ $child.RegNumber }}" data-class="{{ $child.Class }}" data-avatar="{{ $child.AvatarPath }}">{{ $child.FullName }} ({{ $child.Class }})</button>
           {{ end }}
         {{ else }}
           <p>No children linked to your account yet.</p>
@@ -67,39 +67,19 @@
     <div class="card">
       <div class="card-header">
         <div class="card-title">Academic Results</div>
-        <button
-          type="button"
-          class="small-btn"
-          id="printResultsBtn"
-          onclick="window.print()"
-        >
-          Print report
-        </button>
-      </div>
-
-      <div class="print-banner">
-        <div class="print-school">
-          <img src="/static/assets/img/Rcculogo.png" alt="RCCU logo" />
-          <div>
-            <div class="print-school-name">
-              Richsteve Academy Nur/Pri &amp; Comprehensive College
-            </div>
-            <div class="print-school-motto">
-              Utonkon, Benue State &mdash; Enhancing Human Dignity
-            </div>
-          </div>
-        </div>
-        <div class="print-student" id="printStudentInfo">
-          <span>Student: <strong id="printStudentName">{{ .UserName }}</strong></span>
-          <span>Reg No: <strong id="printRegNumber">{{ if .RegNumber }}{{ .RegNumber }}{{ else }}&mdash;{{ end }}</strong></span>
-          <span>Class: <strong id="printClass">{{ if .Class }}{{ .Class }}{{ else }}&mdash;{{ end }}</strong></span>
-        </div>
-        <div class="print-term">
-          Session / Term: <span id="printTermValue">&mdash;</span>
+        <div class="toolbar-actions">
+          <label class="sr-only" for="printTermSelect">Term to print</label>
+          <select id="printTermSelect" aria-label="Term to print" disabled>
+            <option value="">No published term yet</option>
+          </select>
+          <button type="button" class="small-btn" id="printResultsBtn" disabled>
+            Print Result
+          </button>
         </div>
       </div>
 
       <div id="resultsStatus" class="form-status" role="status" aria-live="polite">Loading results...</div>
+      <div class="table-scroll">
       <table class="data-table" id="resultsTable" style="display:none;">
         <thead>
           <tr>
@@ -114,6 +94,7 @@
         </thead>
         <tbody id="resultsBody"></tbody>
       </table>
+      </div>
     </div>
   </div>
 </main>
@@ -127,17 +108,81 @@
     const resultsTable = document.getElementById("resultsTable");
     const resultsBody = document.getElementById("resultsBody");
     const resultMetaChip = document.getElementById("resultMetaChip");
+    const printButton = document.getElementById("printResultsBtn");
+    const printTermSelect = document.getElementById("printTermSelect");
+
+    // Who the sheet is for. For a student it is themselves; for a parent it
+    // is whichever child is selected. Never placeholder text -- these come
+    // from the authenticated user's own records.
+    const subject = {
+      name: {{ if eq .Role "parent" }}""{{ else }}"{{ .UserName }}"{{ end }},
+      regNumber: {{ if eq .Role "parent" }}""{{ else }}"{{ .RegNumber }}"{{ end }},
+      className: {{ if eq .Role "parent" }}""{{ else }}"{{ .Class }}"{{ end }},
+      avatar: {{ if eq .Role "parent" }}""{{ else }}"{{ .ProfileAvatar }}"{{ end }},
+    };
+
+    // Published results grouped by "session | term" so one term prints as one
+    // sheet, which is what a school result sheet actually is.
+    let termGroups = [];
+
+    function escapeText(value) {
+      return window.escapeHTML ? window.escapeHTML(value) : String(value == null ? "" : value);
+    }
+
+    function groupByTerm(results) {
+      const order = [];
+      const byKey = {};
+      results.forEach(function (r) {
+        const key = (r.session || "") + " | " + (r.term || "");
+        if (!byKey[key]) {
+          byKey[key] = { key: key, session: r.session || "", term: r.term || "", rows: [], position: 0, className: r.class || "" };
+          order.push(key);
+        }
+        byKey[key].rows.push(r);
+        if (!byKey[key].position && Number(r.position)) {
+          byKey[key].position = Number(r.position);
+        }
+      });
+      return order.map(function (key) { return byKey[key]; });
+    }
+
+    function refreshPrintControls() {
+      if (!termGroups.length) {
+        printTermSelect.innerHTML = '<option value="">No published term yet</option>';
+        printTermSelect.disabled = true;
+        printButton.disabled = true;
+        return;
+      }
+      printTermSelect.innerHTML = termGroups
+        .map(function (group, index) {
+          return '<option value="' + index + '">' +
+            escapeText(group.session + " · " + group.term) + "</option>";
+        })
+        .join("");
+      printTermSelect.disabled = termGroups.length < 2;
+      printButton.disabled = false;
+    }
+
+    function clearStats() {
+      document.getElementById("statAverage").textContent = "-";
+      document.getElementById("statBestGrade").textContent = "-";
+      document.getElementById("statBestSubject").textContent = "-";
+      document.getElementById("statSubjectCount").textContent = "0";
+      document.getElementById("statPosition").textContent = "-";
+    }
 
     function renderResults(results) {
       results = results || [];
+      termGroups = groupByTerm(results);
+      refreshPrintControls();
+
       if (!results.length) {
+        resultsStatus.style.display = "block";
+        resultsStatus.className = "form-status";
         resultsStatus.textContent = "No published results yet. Check back once the school publishes this term's results.";
         resultsTable.style.display = "none";
-        document.getElementById("statAverage").textContent = "-";
-        document.getElementById("statBestGrade").textContent = "-";
-        document.getElementById("statBestSubject").textContent = "-";
-        document.getElementById("statSubjectCount").textContent = "0";
-        document.getElementById("statPosition").textContent = "-";
+        clearStats();
+        resultMetaChip.textContent = "No published results";
         return;
       }
 
@@ -145,13 +190,13 @@
       resultsTable.style.display = "table";
       resultsBody.innerHTML = results.map(function (r) {
         return "<tr>" +
-          "<td>" + r.subject + "</td>" +
-          "<td>" + r.ca_score + "</td>" +
-          "<td>" + r.exam_score + "</td>" +
-          "<td><strong>" + r.total_score + "</strong></td>" +
-          '<td><span class="badge badge-paid">' + r.grade + "</span></td>" +
-          "<td>" + r.session + "</td>" +
-          "<td>" + r.term + "</td>" +
+          "<td>" + escapeText(r.subject) + "</td>" +
+          "<td>" + escapeText(r.ca_score) + "</td>" +
+          "<td>" + escapeText(r.exam_score) + "</td>" +
+          "<td><strong>" + escapeText(r.total_score) + "</strong></td>" +
+          '<td><span class="badge badge-paid">' + escapeText(r.grade) + "</span></td>" +
+          "<td>" + escapeText(r.session) + "</td>" +
+          "<td>" + escapeText(r.term) + "</td>" +
         "</tr>";
       }).join("");
 
@@ -167,12 +212,31 @@
       document.getElementById("statSubjectCount").textContent = String(results.length);
       document.getElementById("statPosition").textContent = latestWithPosition ? String(latestWithPosition.position) : "-";
       resultMetaChip.textContent = results[0].session + " - " + results[0].term;
-      document.getElementById("printTermValue").textContent =
-        results[0].session + " - " + results[0].term;
-      if (results[0].class) {
-        document.getElementById("printClass").textContent = results[0].class;
+
+      // The class on the result row is the class the student sat the term in,
+      // which is the one that belongs on that term's sheet.
+      if (!subject.className && results[0].class) {
+        subject.className = results[0].class;
       }
     }
+
+    printButton.addEventListener("click", function () {
+      const group = termGroups[Number(printTermSelect.value || 0)];
+      if (!group) {
+        window.showToast("There is no published result to print yet.", "error");
+        return;
+      }
+      window.printResultSheet({
+        studentName: subject.name,
+        regNumber: subject.regNumber,
+        className: group.className || subject.className,
+        session: group.session,
+        term: group.term,
+        avatar: subject.avatar,
+        position: group.position,
+        rows: group.rows,
+      });
+    });
 
     async function loadMyResults() {
       try {
@@ -201,6 +265,14 @@
       }
     }
 
+    function selectChild(btn) {
+      subject.name = btn.getAttribute("data-name") || "";
+      subject.regNumber = btn.getAttribute("data-reg") || "";
+      subject.className = btn.getAttribute("data-class") || "";
+      subject.avatar = btn.getAttribute("data-avatar") || "";
+      loadChildResults(btn.getAttribute("data-child-id"));
+    }
+
     function initParentView() {
       const picker = document.getElementById("childPicker");
       const buttons = picker.querySelectorAll("button[data-child-id]");
@@ -212,20 +284,10 @@
         btn.addEventListener("click", function () {
           buttons.forEach(function (b) { b.classList.add("secondary"); });
           btn.classList.remove("secondary");
-          document.getElementById("printStudentName").textContent =
-            btn.getAttribute("data-name") || "-";
-          document.getElementById("printRegNumber").textContent = "-";
-          document.getElementById("printClass").textContent =
-            btn.getAttribute("data-class") || "-";
-          loadChildResults(btn.getAttribute("data-child-id"));
+          selectChild(btn);
         });
       });
-      document.getElementById("printStudentName").textContent =
-        buttons[0].getAttribute("data-name") || "-";
-      document.getElementById("printRegNumber").textContent = "-";
-      document.getElementById("printClass").textContent =
-        buttons[0].getAttribute("data-class") || "-";
-      loadChildResults(buttons[0].getAttribute("data-child-id"));
+      selectChild(buttons[0]);
     }
 
     if (role === "parent") {

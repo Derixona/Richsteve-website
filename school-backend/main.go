@@ -8,7 +8,7 @@ import (
 	"school-backend/handlers"
 	"school-backend/middleware"
 	"school-backend/services"
-
+"os"
 	"github.com/gorilla/mux"
 )
 
@@ -100,6 +100,9 @@ func main() {
 	staffPage("/admin-staff/classes", pageHandler.ClassManagement)
 	staffPage("/admin-staff/promotion", pageHandler.Promotion)
 	staffPage("/admin-staff/graduated-students", pageHandler.GraduatedStudents)
+	// Admin staff shares the admin settings page: same environment-configured
+	// account model, same avatar and password endpoints.
+	staffPage("/admin-staff/settings", pageHandler.AdminSettings)
 	studentPage("/student/dashboard", pageHandler.StudentDashboard)
 	studentPage("/student/result", pageHandler.Result)
 	studentPage("/student/payment", pageHandler.Payment)
@@ -140,7 +143,11 @@ func main() {
 	protected.Handle("/student/avatar", middleware.RequireAnyRole("student")(http.HandlerFunc(adminSettingsHandler.UpdateStudentAvatar))).Methods("POST")
 
 	protected.Handle("/teacher/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(teacherHandler.RegisterTeachers))).Methods("POST")
-	protected.HandleFunc("/teacher/avatar", teacherHandler.UpdateAvatar).Methods("POST")
+	// Teachers may upload their own avatar. Without the role guard any signed-in
+	// account could POST here, and the handler resolves the teachers row from
+	// the context user ID alone -- a student whose ID matched a teacher ID would
+	// have overwritten that teacher's photo.
+	protected.Handle("/teacher/avatar", middleware.RequireAnyRole("teacher")(http.HandlerFunc(teacherHandler.UpdateAvatar))).Methods("POST")
 	protected.Handle("/teacher/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(teacherHandler.GetAllTeachers))).Methods("GET")
 	protected.HandleFunc("/teacher/{id}", teacherHandler.GetTeacherByID).Methods("GET")
 	protected.Handle("/teacher/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(teacherHandler.DeleteTeacherByID))).Methods("DELETE")
@@ -148,6 +155,9 @@ func main() {
 
 	protected.Handle("/parent/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(parentHandler.RegisterParent))).Methods("POST")
 	protected.Handle("/parent/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(parentHandler.GetAllParents))).Methods("GET")
+	// Parents may upload their own avatar, like every other role. Registered
+	// above /parent/{id} so the literal path always wins the match.
+	protected.Handle("/parent/avatar", middleware.RequireAnyRole("parent")(http.HandlerFunc(parentHandler.UpdateAvatar))).Methods("POST")
 	protected.HandleFunc("/parent/{id}", parentHandler.GetParentByID).Methods("GET")
 	protected.Handle("/parent/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(parentHandler.DeleteParent))).Methods("DELETE")
 	protected.HandleFunc("/parent/{id}/children", parentHandler.GetParentChildren).Methods("GET")
@@ -171,10 +181,13 @@ func main() {
 	// here on the backend, and re-checked inside the handler.
 	protected.Handle("/result/{id}", middleware.RequireRole("admin")(http.HandlerFunc(resultHandler.DeleteResult))).Methods("DELETE")
 
-	// Admin settings routes
-	protected.Handle("/admin/avatar", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.UpdateAdminAvatar))).Methods("POST")
-	protected.Handle("/admin/password", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.ChangeAdminPassword))).Methods("PUT")
-	protected.Handle("/admin/profile", middleware.RequireAnyRole("admin")(http.HandlerFunc(adminSettingsHandler.GetAdminProfile))).Methods("GET")
+	// Admin settings routes. Admin staff shares them: both accounts are
+	// environment-configured with a database override, so the same handlers
+	// serve both. Each handler re-checks which of the two is calling and only
+	// ever touches that account's own row.
+	protected.Handle("/admin/avatar", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.UpdateAdminAvatar))).Methods("POST")
+	protected.Handle("/admin/password", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.ChangeAdminPassword))).Methods("PUT")
+	protected.Handle("/admin/profile", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.GetAdminProfile))).Methods("GET")
 
 	// Academic session & term management (admin/staff)
 	protected.Handle("/academic/current", middleware.RequireAnyRole("admin", "staff", "teacher", "student", "parent")(http.HandlerFunc(academicSessionHandler.CurrentAcademic))).Methods("GET")
@@ -197,8 +210,13 @@ func main() {
 	protected.Handle("/promotion/graduated", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.ListGraduatedStudents))).Methods("GET")
 	protected.Handle("/promotion/history", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.StudentAcademicHistory))).Methods("GET")
 
-	// Student avatar route
-	protected.Handle("/student/avatar", middleware.RequireAnyRole("student")(http.HandlerFunc(adminSettingsHandler.UpdateStudentAvatar))).Methods("POST")
+	// Departure records for students who leave without graduating (transfer,
+	// withdrawal, relocation). Kept separate from /promotion/graduate so a
+	// departing student is never recorded as an academic graduate.
+	protected.Handle("/promotion/departure-reasons", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.DepartureReasonOptions))).Methods("GET")
+	protected.Handle("/promotion/departure", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(promotionHandler.RecordStudentDeparture))).Methods("POST")
+
+	// Student avatar route is registered with the other student routes above.
 
 	protected.Handle("/payment/record", middleware.RequireAnyRole("student", "admin")(http.HandlerFunc(paymentHandler.RecordPayment))).Methods("POST")
 	protected.Handle("/payment/all", middleware.RequireAnyRole("student", "admin", "staff", "parent")(http.HandlerFunc(paymentHandler.GetAllPayment))).Methods("GET")
@@ -213,6 +231,18 @@ func main() {
 	protected.Handle("/fees", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.CreateFeeStructure))).Methods("POST")
 	protected.Handle("/fees/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.DeleteFeeStructure))).Methods("DELETE")
 
-	log.Print("Server Running on http://localhost:9000")
-	log.Fatal(http.ListenAndServe(":9000", r))
+	// log.Print("Server Running on http://localhost:9000")
+	// log.Fatal(http.ListenAndServe(":9000", r))
+
+
+
+port := os.Getenv("PORT")
+if port == "" {
+    port = "3000"
+}
+
+addr := ":" + port
+
+log.Printf("Server listening on %s", addr)
+log.Fatal(http.ListenAndServe(addr, r))
 }

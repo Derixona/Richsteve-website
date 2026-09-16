@@ -232,6 +232,12 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 // ChangePassword lets a logged-in user update their password after validating the old one.
 // It receives the current user ID from the request context and the old/new password values,
 // verifies the current hash, stores the new bcrypt hash, and marks the first-login flag as false.
+//
+// Every failure replies with JSON ({"error": ...}), because that is what the
+// settings pages parse. This handler previously used http.Error, which writes
+// plain text: the browser's response.json() then threw, the real reason was
+// discarded, and every failure -- wrong current password, expired session,
+// missing row -- surfaced as the same generic "Password update failed".
 func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
@@ -241,20 +247,20 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	userID, ok := middleware.UserIDFromContext(r)
 	if !ok {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if userID == "admin" {
-		http.Error(w, "Admin password changes are not yet configured", http.StatusNotImplemented)
+		writeJSONError(w, http.StatusUnauthorized, "Your session has expired. Please log in again.")
 		return
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 	if strings.TrimSpace(req.OldPassword) == "" || strings.TrimSpace(req.NewPassword) == "" {
-		http.Error(w, "Old and new passwords are required", http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "Old and new passwords are required")
+		return
+	}
+	if len(strings.TrimSpace(req.NewPassword)) < 6 {
+		writeJSONError(w, http.StatusBadRequest, "New password must be at least 6 characters")
 		return
 	}
 
@@ -274,39 +280,50 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		lookupTable = "teachers"
 	case "parent":
 		lookupTable = "parents"
+	case "admin", "staff":
+		// The admin and admin-staff accounts are environment-configured, not
+		// rows in these tables. They change their password through
+		// AdminSettingsHandler.ChangeAdminPassword instead.
+		writeJSONError(w, http.StatusBadRequest, "Please use the Settings page to change the administrator password")
+		return
 	default:
-		// admin/staff don't change their password through this handler.
-		http.Error(w, "Unsupported account type for this action", http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "Unsupported account type for this action")
 		return
 	}
 	if err := h.DB.QueryRow("SELECT password_hashed, role FROM "+lookupTable+" WHERE id = $1", userID).Scan(&passwordHash, &role); err != nil {
-		http.Error(w, "User not found", http.StatusUnauthorized)
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusUnauthorized, "Your account could not be found. Please log in again.")
+			return
+		}
+		log.Printf("change password lookup failed for %s %s: %v", tokenRole, userID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not read your account right now. Please try again.")
 		return
 	}
 	role = strings.ToLower(strings.TrimSpace(role))
 	if role != "student" && role != "teacher" && role != "parent" {
-		http.Error(w, "User not found", http.StatusUnauthorized)
+		writeJSONError(w, http.StatusUnauthorized, "Your account could not be found. Please log in again.")
 		return
 	}
 
 	if !helpers.CheckPasswordMatch(passwordHash, req.OldPassword) {
-		http.Error(w, "Old password is incorrect", http.StatusUnauthorized)
+		writeJSONError(w, http.StatusUnauthorized, "Your current password is incorrect")
 		return
 	}
 	newHash, err := helpers.HashPassword(req.NewPassword)
 	if err != nil {
-		http.Error(w, "Failed to hash password", http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to secure your new password")
 		return
 	}
 
 	tableName := role + "s"
 	result, err := h.DB.Exec("UPDATE "+tableName+" SET password_hashed = $1, is_first_login = $2 WHERE id = $3", newHash, false, userID)
 	if err != nil {
-		http.Error(w, "Failed to update password", http.StatusInternalServerError)
+		log.Printf("change password update failed for %s %s: %v", role, userID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update password")
 		return
 	}
 	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
-		http.Error(w, "User not found", http.StatusUnauthorized)
+		writeJSONError(w, http.StatusUnauthorized, "Your account could not be found. Please log in again.")
 		return
 	}
 	if role == "student" {
@@ -318,6 +335,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
