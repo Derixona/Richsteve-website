@@ -26,6 +26,7 @@
       <div class="filter-row">
         <input type="text" class="table-search" id="parentSearch" placeholder="Search parent name or email" />
       </div>
+      <div class="table-scroll">
       <table class="data-table">
         <thead>
           <tr>
@@ -36,33 +37,194 @@
             <th>Actions</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="parentsBody">
           {{ range .Parents }}
-          <tr data-parent-row data-search="{{ .FullName }} {{ .Email }}">
+          <tr data-parent-row data-parent-id="{{ .ID }}" data-name="{{ .FullName }}" data-search="{{ .FullName }} {{ .Email }}">
             <td>{{ .FullName }}</td>
             <td>{{ .Email }}</td>
             <td>{{ .PhoneNumber }}</td>
             <td>{{ .ChildrenCount }}</td>
-            <td><button type="button" class="small-btn" onclick="window.showToast('Name: {{ .FullName }}\nEmail: {{ .Email }}\nPhone: {{ .PhoneNumber }}\nLinked children: {{ .ChildrenCount }}');">View</button></td>
+            <td>
+              <div class="row-actions">
+                <button type="button" class="small-btn" data-action="view">View</button>
+                <button type="button" class="small-btn danger" data-action="delete">Delete</button>
+              </div>
+            </td>
           </tr>
           {{ else }}
-          <tr><td colspan="5" class="empty-table">No parents found.</td></tr>
+          <tr id="parentsEmptyRow"><td colspan="5" class="empty-table">No parents found.</td></tr>
           {{ end }}
         </tbody>
       </table>
+      </div>
     </div>
   </div>
 </main>
 
 <script>
-  const searchInput = document.getElementById('parentSearch');
-  if (searchInput) {
-    searchInput.addEventListener('input', function () {
-      const query = this.value.toLowerCase().trim();
-      document.querySelectorAll('[data-parent-row]').forEach(function (row) {
-        row.hidden = !row.dataset.search.toLowerCase().includes(query);
+  (function () {
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token");
+    const authHeaders = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+    const esc = window.escapeHTML;
+    const tbody = document.getElementById("parentsBody");
+
+    const searchInput = document.getElementById("parentSearch");
+    if (searchInput) {
+      searchInput.addEventListener("input", function () {
+        const query = this.value.toLowerCase().trim();
+        document.querySelectorAll("[data-parent-row]").forEach(function (row) {
+          row.hidden = !row.dataset.search.toLowerCase().includes(query);
+        });
       });
+    }
+
+    async function readJSON(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return {};
+      }
+    }
+
+    function detailRow(label, value) {
+      return (
+        "<dt>" + esc(label) + "</dt><dd>" + (esc(value) || "&mdash;") + "</dd>"
+      );
+    }
+
+    // Dates arrive as RFC3339 from the API; show them the way the rest of the
+    // dashboard does rather than as a raw timestamp.
+    function formatDate(value) {
+      if (!value) return "";
+      const date = new Date(value);
+      return isNaN(date.getTime()) ? "" : date.toLocaleDateString();
+    }
+
+    function childrenHTML(children) {
+      if (!children || !children.length) {
+        return "<p class='muted-note'>No children are linked to this parent yet.</p>";
+      }
+      return (
+        "<div class='table-scroll'><table class='data-table'>" +
+        "<thead><tr><th>Child</th><th>Reg No</th><th>Class</th><th>Session</th></tr></thead><tbody>" +
+        children
+          .map(function (child) {
+            return (
+              "<tr>" +
+              "<td>" + esc(child.full_name) + "</td>" +
+              "<td>" + esc(child.reg_number) + "</td>" +
+              "<td>" + esc(child.class) + "</td>" +
+              "<td>" + esc(child.session) + "</td>" +
+              "</tr>"
+            );
+          })
+          .join("") +
+        "</tbody></table></div>"
+      );
+    }
+
+    // View opens a modal instead of navigating away, so the admin keeps their
+    // place in the list. Both requests go out together -- the parent record
+    // and their linked children are shown on the same panel.
+    async function viewParent(row, button) {
+      const parentID = row.dataset.parentId;
+      window.setButtonLoading(button, true, "Loading...");
+      try {
+        const [parentResponse, childrenResponse] = await Promise.all([
+          fetch("/parent/" + parentID, { headers: authHeaders }),
+          fetch("/parent/" + parentID + "/children", { headers: authHeaders }),
+        ]);
+        const parent = await readJSON(parentResponse);
+        if (!parentResponse.ok) {
+          window.showToast(parent.error || "Could not load that parent.", "error");
+          return;
+        }
+        const children = childrenResponse.ok
+          ? (await readJSON(childrenResponse)) || []
+          : [];
+
+        window.showModal({
+          title: parent.full_name || row.dataset.name,
+          size: "medium",
+          bodyHTML:
+            "<dl class='detail-list'>" +
+            detailRow("Full name", parent.full_name) +
+            detailRow("Email", parent.email) +
+            detailRow("Phone", parent.phone_number) +
+            detailRow("Username", parent.user_name) +
+            detailRow("Registered", formatDate(parent.created_at)) +
+            detailRow("Linked children", String(children.length)) +
+            "</dl>" +
+            "<h4 class='modal-subheading'>Children</h4>" +
+            childrenHTML(children),
+          footerHTML:
+            '<button type="button" class="small-btn secondary" data-value="close">Close</button>',
+        });
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+    }
+
+    // Deleting a parent removes the parent account and its child *links* only.
+    // The students themselves are separate records and are never touched --
+    // parent_children cascades on parent_id, not on student_id.
+    async function deleteParent(row, button) {
+      const parentID = row.dataset.parentId;
+      const name = row.dataset.name || "this parent";
+      const confirmed = await window.confirmAction({
+        title: "Delete parent account",
+        message:
+          "Delete <strong>" + esc(name) + "</strong>? Their login and their links to " +
+          "any children will be removed. The children's own student records are not deleted.",
+        confirmText: "Delete parent",
+        danger: true,
+      });
+      if (!confirmed) return;
+
+      window.setButtonLoading(button, true, "Deleting...");
+      try {
+        const response = await fetch("/parent/" + parentID, {
+          method: "DELETE",
+          headers: authHeaders,
+        });
+        const result = await readJSON(response);
+        if (!response.ok) {
+          window.showToast(result.error || "Could not delete that parent.", "error");
+          return;
+        }
+        window.showToast(result.message || "Parent deleted.", "success");
+        // Drop the row in place rather than reloading the whole page.
+        row.remove();
+        if (!tbody.querySelector("[data-parent-row]")) {
+          tbody.innerHTML =
+            '<tr id="parentsEmptyRow"><td colspan="5" class="empty-table">No parents found.</td></tr>';
+        }
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        // The row may already be gone on success; setButtonLoading no-ops then.
+        window.setButtonLoading(button, false);
+      }
+    }
+
+    // One delegated listener covers every row, including rows added later.
+    tbody.addEventListener("click", function (event) {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const row = button.closest("[data-parent-row]");
+      if (!row) return;
+      if (button.dataset.action === "view") {
+        viewParent(row, button);
+      } else if (button.dataset.action === "delete") {
+        deleteParent(row, button);
+      }
     });
-  }
+  })();
 </script>
 {{ end }}

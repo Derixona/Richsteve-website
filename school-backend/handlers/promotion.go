@@ -257,7 +257,9 @@ func (h *PromotionHandler) GraduateStudents(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// graduatedStudent is a row returned by ListGraduatedStudents.
+// graduatedStudent is a row returned by ListGraduatedStudents. It covers both
+// graduates and students who left for another reason, so the archive page can
+// list them side by side without a second endpoint.
 type graduatedStudent struct {
 	ID                int    `json:"id"`
 	FullName          string `json:"full_name"`
@@ -266,31 +268,53 @@ type graduatedStudent struct {
 	LastClass         string `json:"last_class"`
 	GraduationSession string `json:"graduation_session"`
 	GraduatedAt       string `json:"graduated_at"`
+	Status            string `json:"status"`
+	StatusLabel       string `json:"status_label"`
+	DepartedAt        string `json:"departed_at"`
+	DepartureReason   string `json:"departure_reason"`
 }
 
-// ListGraduatedStudents returns every graduated student (optionally
-// filtered by a search term against name/reg number), for the dedicated
-// Graduated Students admin page. Graduated students never appear in normal
-// active-class listings.
+// ListGraduatedStudents returns archived students for the Graduated Students
+// admin page: graduates by default, or -- with ?status=left / ?status=all --
+// the students who transferred or otherwise left. An optional ?q= filters on
+// name or registration number.
+//
+// The default is unchanged ('graduated' only) so existing callers keep the
+// behaviour they had; the extra statuses are opt-in.
 func (h *PromotionHandler) ListGraduatedStudents(w http.ResponseWriter, r *http.Request) {
 	search := strings.TrimSpace(r.URL.Query().Get("q"))
 
+	// Departed students are those recorded through RecordStudentDeparture.
+	// 'graduated' is deliberately a separate bucket: leaving the school is not
+	// the same as completing it.
+	var statusFilter string
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status"))) {
+	case "left", "departed":
+		statusFilter = "s.status IN ('transferred', 'inactive')"
+	case "all":
+		statusFilter = "s.status IN ('graduated', 'transferred', 'inactive')"
+	default:
+		statusFilter = "s.status = 'graduated'"
+	}
+
 	query := `
 		SELECT s.id, s.full_name, s.reg_number, COALESCE(s.gender, ''), s.class,
-		       COALESCE(a.name, ''), COALESCE(s.graduated_at::text, '')
+		       COALESCE(a.name, ''), s.graduated_at, s.status,
+		       s.departed_at, COALESCE(s.departure_reason, '')
 		FROM students s
 		LEFT JOIN academic_sessions a ON a.id = s.graduation_session_id
-		WHERE s.status = 'graduated'
-	`
+		WHERE ` + statusFilter
 	args := []interface{}{}
 	if search != "" {
 		query += " AND (s.full_name ILIKE $1 OR s.reg_number ILIKE $1)"
 		args = append(args, "%"+search+"%")
 	}
-	query += " ORDER BY s.graduated_at DESC NULLS LAST, s.full_name"
+	// Most recent departure first, whichever kind it was.
+	query += " ORDER BY COALESCE(s.graduated_at, s.departed_at) DESC NULLS LAST, s.full_name"
 
 	rows, err := h.DB.Query(query, args...)
 	if err != nil {
+		log.Printf("archived student list failed: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to fetch graduated students")
 		return
 	}
@@ -298,10 +322,22 @@ func (h *PromotionHandler) ListGraduatedStudents(w http.ResponseWriter, r *http.
 
 	students := make([]graduatedStudent, 0)
 	for rows.Next() {
-		var s graduatedStudent
-		if err := rows.Scan(&s.ID, &s.FullName, &s.RegNumber, &s.Gender, &s.LastClass, &s.GraduationSession, &s.GraduatedAt); err != nil {
+		var (
+			s           graduatedStudent
+			graduatedAt sql.NullTime
+			departedAt  sql.NullTime
+			reason      string
+		)
+		if err := rows.Scan(&s.ID, &s.FullName, &s.RegNumber, &s.Gender, &s.LastClass,
+			&s.GraduationSession, &graduatedAt, &s.Status, &departedAt, &reason); err != nil {
 			log.Printf("Error scanning graduated student: %v", err)
 			continue
+		}
+		s.StatusLabel = models.StudentStatusLabel(s.Status)
+		s.GraduatedAt = historyDate(graduatedAt)
+		s.DepartedAt = historyDate(departedAt)
+		if reason != "" {
+			s.DepartureReason = models.DepartureReasonLabel(reason)
 		}
 		students = append(students, s)
 	}
@@ -311,23 +347,272 @@ func (h *PromotionHandler) ListGraduatedStudents(w http.ResponseWriter, r *http.
 	json.NewEncoder(w).Encode(students)
 }
 
-// StudentAcademicHistory returns a student's full promotion/graduation
-// history plus their published results, for admin review of a graduated
-// (or active) student's academic record.
-func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http.Request) {
-	studentID := r.URL.Query().Get("student_id")
-	if studentID == "" {
-		writeJSONError(w, http.StatusBadRequest, "Student ID is required")
+// RecordStudentDeparture archives a student who is leaving the school without
+// graduating -- a transfer, a withdrawal, a relocation, or another approved
+// reason -- capturing when they left, why, and the staff note explaining it.
+//
+// It deliberately never sets status = 'graduated': graduation is a separate
+// academic outcome recorded by GraduateStudents, and classifying a student who
+// transferred out as a graduate would misstate their record. The student row
+// itself is preserved (never deleted) so results and history survive.
+func (h *PromotionHandler) RecordStudentDeparture(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok || userID == "" {
+		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
-	var student models.Student
+	var req struct {
+		StudentID  int    `json:"student_id"`
+		Reason     string `json:"reason"`
+		Notes      string `json:"notes"`
+		DepartedAt string `json:"departed_at"` // optional YYYY-MM-DD; defaults to today
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if req.StudentID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "A student must be selected")
+		return
+	}
+
+	reason := strings.ToLower(strings.TrimSpace(req.Reason))
+	if _, valid := models.DepartureReasons[reason]; !valid {
+		writeJSONError(w, http.StatusBadRequest, "Choose an approved departure reason")
+		return
+	}
+	notes := strings.TrimSpace(req.Notes)
+	// "Other" is meaningless without an explanation, so the note is required
+	// there and optional everywhere else.
+	if reason == "other" && notes == "" {
+		writeJSONError(w, http.StatusBadRequest, "Please add a note explaining the reason")
+		return
+	}
+
+	departedAt := time.Now()
+	if raw := strings.TrimSpace(req.DepartedAt); raw != "" {
+		parsed, err := time.Parse("2006-01-02", raw)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "Departure date must be a valid date")
+			return
+		}
+		if parsed.After(time.Now().AddDate(0, 0, 1)) {
+			writeJSONError(w, http.StatusBadRequest, "Departure date cannot be in the future")
+			return
+		}
+		departedAt = parsed
+	}
+
+	var currentClass, fullName, currentStatus string
 	if err := h.DB.QueryRow(
-		"SELECT id, full_name, reg_number, class, status, COALESCE(gender, ''), created_at FROM students WHERE id = $1",
-		studentID,
-	).Scan(&student.ID, &student.FullName, &student.RegNumber, &student.Class, &student.Status, &student.Gender, &student.CreatedAt); err != nil {
+		"SELECT class, full_name, status FROM students WHERE id = $1",
+		req.StudentID,
+	).Scan(&currentClass, &fullName, &currentStatus); err != nil {
+		if err != sql.ErrNoRows {
+			log.Printf("departure lookup failed for student %d: %v", req.StudentID, err)
+		}
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
+	}
+	if currentStatus == models.StudentStatusGraduated {
+		writeJSONError(w, http.StatusBadRequest, fullName+" has already graduated. Graduation cannot be replaced with a departure record.")
+		return
+	}
+
+	status := models.DepartureStatusForReason(reason)
+	if _, err := h.DB.Exec(`
+		UPDATE students
+		SET status = $1, is_active = FALSE, departure_reason = $2,
+		    departure_notes = NULLIF($3, ''), departed_at = $4
+		WHERE id = $5
+	`, status, reason, notes, departedAt, req.StudentID); err != nil {
+		log.Printf("failed to record departure for student %d: %v", req.StudentID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to save the departure record")
+		return
+	}
+
+	// Mirror the change into promotion_history so the academic trail shows the
+	// student leaving from their last class. The session is whichever one is
+	// active; if none is configured the record still stands on the students
+	// row, so a missing session is logged rather than failing the request.
+	if sessionID, _, err := helpers.ActiveAcademicSession(h.DB); err == nil {
+		if _, err := h.DB.Exec(
+			"INSERT INTO promotion_history (student_id, previous_class, new_class, academic_session_id, promoted_by, status) VALUES ($1, $2, NULL, $3, $4, $5)",
+			req.StudentID, currentClass, sessionID, userID, status,
+		); err != nil {
+			log.Printf("failed to record departure history for student %d: %v", req.StudentID, err)
+		}
+	} else {
+		log.Printf("no active academic session while recording departure for student %d: %v", req.StudentID, err)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message":      fullName + " has been recorded as " + strings.ToLower(models.StudentStatusLabel(status)) + ".",
+		"student_id":   req.StudentID,
+		"status":       status,
+		"status_label": models.StudentStatusLabel(status),
+		"reason":       models.DepartureReasonLabel(reason),
+		"departed_at":  departedAt.Format("January 2, 2006"),
+	})
+}
+
+// DepartureReasonOptions lists the approved departure reasons so the admin UI
+// builds its dropdown from the same source the server validates against,
+// instead of a hard-coded copy that can drift.
+func (h *PromotionHandler) DepartureReasonOptions(w http.ResponseWriter, r *http.Request) {
+	type option struct {
+		Value string `json:"value"`
+		Label string `json:"label"`
+	}
+	// Fixed order: map iteration order is random, and a dropdown that
+	// reshuffles on every load is disorienting.
+	order := []string{"transfer", "withdrawal", "relocation", "other"}
+	options := make([]option, 0, len(order))
+	for _, value := range order {
+		options = append(options, option{Value: value, Label: models.DepartureReasons[value]})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(options)
+}
+
+// historyProfile is the student half of the academic-history payload. It is a
+// purpose-built struct rather than models.Student because the history modal
+// needs the departure columns (migration 013) and the resolved graduation
+// session name, and must never carry the password hash or login fields.
+type historyProfile struct {
+	ID                int    `json:"id"`
+	FullName          string `json:"full_name"`
+	RegNumber         string `json:"reg_number"`
+	Class             string `json:"class"`
+	Gender            string `json:"gender"`
+	Email             string `json:"email"`
+	PhoneNumber       string `json:"phone_number"`
+	Status            string `json:"status"`
+	StatusLabel       string `json:"status_label"`
+	AvatarPath        string `json:"avatar_path"`
+	RegisteredAt      string `json:"registered_at"`
+	GraduatedAt       string `json:"graduated_at"`
+	GraduationSession string `json:"graduation_session"`
+	DepartedAt        string `json:"departed_at"`
+	DepartureReason   string `json:"departure_reason"`
+	DepartureNotes    string `json:"departure_notes"`
+}
+
+// historyParent is a guardian linked to the student through parent_children.
+// Only contact details are exposed -- never the parent's credentials.
+type historyParent struct {
+	ID             int    `json:"id"`
+	FullName       string `json:"full_name"`
+	Email          string `json:"email"`
+	PhoneNumber    string `json:"phone_number"`
+	ChildRegNumber string `json:"child_reg_number"`
+	LinkedAt       string `json:"linked_at"`
+}
+
+// historyEntry is one row of promotion_history.
+type historyEntry struct {
+	ID            int    `json:"id"`
+	PreviousClass string `json:"previous_class"`
+	NewClass      string `json:"new_class"`
+	Session       string `json:"session"`
+	PromotedAt    string `json:"promoted_at"`
+	Status        string `json:"status"`
+}
+
+// historyDate formats a nullable timestamp the way the rest of the dashboard
+// shows dates, and returns "" when the column is NULL so the frontend can show
+// a dash instead of inventing a date.
+func historyDate(t sql.NullTime) string {
+	if !t.Valid {
+		return ""
+	}
+	return t.Time.Format("January 2, 2006")
+}
+
+// StudentAcademicHistory returns everything the admin "View History" modal
+// shows for a student: their profile and departure record, their linked
+// parents' contact details, their full promotion/graduation trail, and their
+// published results. Every field comes from the database -- a student with no
+// departure record simply returns empty strings for those fields.
+func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http.Request) {
+	studentID, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("student_id")))
+	if err != nil || studentID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "A valid student ID is required")
+		return
+	}
+
+	var (
+		student     historyProfile
+		registered  time.Time
+		graduatedAt sql.NullTime
+		departedAt  sql.NullTime
+		reason      string
+	)
+	// One round trip: the graduation session name is joined in rather than
+	// fetched separately, because Neon round trips dominate this request.
+	if err := h.DB.QueryRow(`
+		SELECT s.id, s.full_name, s.reg_number, s.class, COALESCE(s.gender, ''), s.status,
+		       COALESCE(s.email, ''), COALESCE(s.phone_number, ''),
+		       COALESCE(s.avatar_path, ''), s.created_at,
+		       s.graduated_at, COALESCE(a.name, ''),
+		       s.departed_at, COALESCE(s.departure_reason, ''), COALESCE(s.departure_notes, '')
+		FROM students s
+		LEFT JOIN academic_sessions a ON a.id = s.graduation_session_id
+		WHERE s.id = $1
+	`, studentID).Scan(
+		&student.ID, &student.FullName, &student.RegNumber, &student.Class, &student.Gender, &student.Status,
+		&student.Email, &student.PhoneNumber,
+		&student.AvatarPath, &registered,
+		&graduatedAt, &student.GraduationSession,
+		&departedAt, &reason, &student.DepartureNotes,
+	); err != nil {
+		if err != sql.ErrNoRows {
+			log.Printf("student history lookup failed for %d: %v", studentID, err)
+		}
+		writeJSONError(w, http.StatusNotFound, "Student not found")
+		return
+	}
+
+	student.StatusLabel = models.StudentStatusLabel(student.Status)
+	student.RegisteredAt = registered.Format("January 2, 2006")
+	student.GraduatedAt = historyDate(graduatedAt)
+	student.DepartedAt = historyDate(departedAt)
+	if reason != "" {
+		student.DepartureReason = models.DepartureReasonLabel(reason)
+	}
+	if student.AvatarPath == "" {
+		student.AvatarPath = defaultAvatar
+	}
+
+	// Linked guardians. A student may have none (not every student has a
+	// registered parent account), which is shown as such rather than faked.
+	parents := make([]historyParent, 0)
+	parentRows, err := h.DB.Query(`
+		SELECT p.id, p.full_name, COALESCE(p.email, ''), COALESCE(p.phone_number, ''),
+		       COALESCE(p.child_reg_number, ''), pc.created_at
+		FROM parent_children pc
+		JOIN parents p ON p.id = pc.parent_id
+		WHERE pc.student_id = $1
+		ORDER BY p.full_name
+	`, studentID)
+	if err != nil {
+		log.Printf("parent lookup failed for student %d: %v", studentID, err)
+	} else {
+		defer parentRows.Close()
+		for parentRows.Next() {
+			var p historyParent
+			var linkedAt time.Time
+			if err := parentRows.Scan(&p.ID, &p.FullName, &p.Email, &p.PhoneNumber, &p.ChildRegNumber, &linkedAt); err != nil {
+				log.Printf("scanning parent for student %d: %v", studentID, err)
+				continue
+			}
+			p.LinkedAt = linkedAt.Format("January 2, 2006")
+			parents = append(parents, p)
+		}
 	}
 
 	historyRows, err := h.DB.Query(`
@@ -343,14 +628,6 @@ func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http
 	}
 	defer historyRows.Close()
 
-	type historyEntry struct {
-		ID            int    `json:"id"`
-		PreviousClass string `json:"previous_class"`
-		NewClass      string `json:"new_class"`
-		Session       string `json:"session"`
-		PromotedAt    string `json:"promoted_at"`
-		Status        string `json:"status"`
-	}
 	history := make([]historyEntry, 0)
 	for historyRows.Next() {
 		var e historyEntry
@@ -362,12 +639,21 @@ func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http
 		history = append(history, e)
 	}
 
-	results, _ := services.NewResultService(h.DB).GetStudentResults(student.ID)
+	results, err := services.NewResultService(h.DB).GetStudentResults(student.ID)
+	if err != nil {
+		// A results failure should not blank out the rest of the record, but
+		// it must be visible in the log rather than silently swallowed.
+		log.Printf("results lookup failed for student %d: %v", studentID, err)
+	}
+	if results == nil {
+		results = make([]map[string]interface{}, 0)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"student": student,
+		"parents": parents,
 		"history": history,
 		"results": results,
 	})

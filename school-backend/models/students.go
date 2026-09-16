@@ -12,6 +12,56 @@ const (
 	StudentStatusTransferred = "transferred"
 )
 
+// DepartureReasons are the approved reasons a student may leave the school
+// without graduating, keyed by the value stored in students.departure_reason.
+// Graduation is deliberately not in this list: it is recorded through the
+// status/graduated_at/graduation_session_id columns instead, so a student who
+// transferred or withdrew is never reported as an academic graduate.
+var DepartureReasons = map[string]string{
+	"transfer":   "School transfer",
+	"withdrawal": "Withdrawal",
+	"relocation": "Family relocation",
+	"other":      "Other (see note)",
+}
+
+// DepartureStatusForReason maps an approved departure reason to the lifecycle
+// status it sets. Only a genuine move to another school becomes
+// 'transferred'; every other reason becomes 'inactive', so the two are not
+// conflated in reports.
+func DepartureStatusForReason(reason string) string {
+	if reason == "transfer" {
+		return StudentStatusTransferred
+	}
+	return StudentStatusInactive
+}
+
+// DepartureReasonLabel is the human-readable form of a stored reason. Unknown
+// values (e.g. a reason recorded before this list existed) are returned
+// unchanged rather than hidden.
+func DepartureReasonLabel(reason string) string {
+	if label, ok := DepartureReasons[reason]; ok {
+		return label
+	}
+	return reason
+}
+
+// StudentStatusLabel is the human-readable form of a lifecycle status, used
+// wherever a status is shown to staff.
+func StudentStatusLabel(status string) string {
+	switch status {
+	case StudentStatusActive:
+		return "Active"
+	case StudentStatusGraduated:
+		return "Graduated"
+	case StudentStatusTransferred:
+		return "Transferred"
+	case StudentStatusInactive:
+		return "Left school"
+	default:
+		return status
+	}
+}
+
 type Student struct {
 	FullName            string     `json:"full_name" db:"full_name"`
 	PhoneNumber         string     `json:"phone_number" db:"phone_number"`

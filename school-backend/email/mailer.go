@@ -77,12 +77,12 @@ func SendWelcomeEmailToParent(parent models.Parent) error {
 		passwordLine = fmt.Sprintf("\nTemporary password: %s\n", parent.TempPassword)
 	}
 	body := fmt.Sprintf(
-		"Dear %s,\n\nWelcome to Richsteve Academy!\n\n"+
+		"Dear %s,\n\nWelcome to Richsteve School!\n\n"+
 			"Your parent portal account has been created.\n"+
 			"Your child's registration number: %s\n"+
 			"Username: %s%s\n"+
 			"Please login and change your password.\n\n"+
-			"Regards,\nRichsteve Academy",
+			"Regards,\nRichsteve School",
 		parent.FullName,
 		parent.ChildRegNumber,
 		parent.UserName,

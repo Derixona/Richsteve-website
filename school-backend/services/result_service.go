@@ -188,9 +188,12 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 		return false, 0, nil, fmt.Errorf("no subjects found for class")
 	}
 
-	// For each subject, check if all students in the class have a result
+	// For each subject, check if all students in the class have a result.
+	// Counted by status, matching the roster the scores were entered against
+	// (see GetStudentsForClassAndSubject) -- a mismatch here would make a
+	// fully-entered class look permanently incomplete.
 	studentCount := 0
-	if err := rs.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND is_active = TRUE", className).Scan(&studentCount); err != nil {
+	if err := rs.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND status = 'active'", className).Scan(&studentCount); err != nil {
 		return false, 0, nil, fmt.Errorf("count students: %w", err)
 	}
 
@@ -328,7 +331,11 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 	for rows.Next() {
 		var subject, grade, remark, term, session, class string
 		var caScore, examScore, totalScore float64
-		var position int
+		// results.position is nullable: a row can be published before the
+		// class position is computed, or edited afterwards. Scanning it into a
+		// plain int made the whole request fail with "scan result: converting
+		// NULL to int is unsupported", so the student saw no results at all.
+		var position sql.NullInt64
 		var publishedAt sql.NullTime
 
 		if err := rows.Scan(&subject, &caScore, &examScore, &totalScore, &grade, &remark, &term, &session, &class, &position, &publishedAt); err != nil {
@@ -345,7 +352,7 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 			"term":         term,
 			"session":      session,
 			"class":        class,
-			"position":     position,
+			"position":     position.Int64, // 0 when not yet ranked
 			"published_at": publishedAt.Time,
 		}
 		results = append(results, result)

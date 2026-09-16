@@ -16,6 +16,13 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
+  function closeSidebar() {
+    if (!sidebar) return;
+    sidebar.classList.remove('active', 'open');
+    sidebar.classList.add('collapsed');
+    if (hamburger) hamburger.setAttribute('aria-expanded', 'false');
+  }
+
   if (sidebar && hamburger) {
     hamburger.addEventListener('click', function () {
       const isOpen = sidebar.classList.toggle('open');
@@ -24,27 +31,36 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
+  // The profile card's close control is the drawer's own way out, so people
+  // who opened the menu don't have to reach back up to the hamburger.
+  const profileCardClose = document.getElementById('profileCardClose');
+  if (profileCardClose) {
+    profileCardClose.addEventListener('click', function () {
+      closeSidebar();
+      if (hamburger) hamburger.focus();
+    });
+  }
+
   navLinks.forEach(function (link) {
     link.addEventListener('click', function () {
-      if (window.innerWidth <= 980 && sidebar) {
-        sidebar.classList.remove('active', 'open');
-        sidebar.classList.add('collapsed');
-        hamburger && hamburger.setAttribute('aria-expanded', 'false');
+      if (window.innerWidth <= 980) {
+        closeSidebar();
       }
     });
   });
 
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && sidebar) {
-      sidebar.classList.remove('active', 'open');
-      sidebar.classList.add('collapsed');
-      hamburger && hamburger.setAttribute('aria-expanded', 'false');
+    // A dialog owns Escape while it is open, so the sidebar must not swallow
+    // the same keypress and collapse behind the user's back.
+    if (
+      event.key === 'Escape' &&
+      !document.querySelector('.modal, .setup-modal:not([hidden])')
+    ) {
+      closeSidebar();
     }
   });
 
-  if (window.innerWidth <= 980 && sidebar) {
-    sidebar.classList.remove('active', 'open');
-    sidebar.classList.add('collapsed');
-    hamburger && hamburger.setAttribute('aria-expanded', 'false');
+  if (window.innerWidth <= 980) {
+    closeSidebar();
   }
 });

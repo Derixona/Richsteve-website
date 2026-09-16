@@ -173,15 +173,23 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 		return
 	}
 
-	// Get all students in the class
+	// Get all students in the class.
+	//
+	// The roster filters on status, not is_active. status is the documented
+	// source of truth for the student lifecycle (migration 009, and every
+	// other class query in the codebase reads it); is_active is the older
+	// boolean kept alongside it. Filtering on the boolean here meant the
+	// result-entry roster could list a different set of students than the
+	// class page and the promotion preview, which both read status.
 	query := `
 		SELECT s.id, s.full_name, s.reg_number, s.email,
+		       COALESCE(s.avatar_path, ''),
 		       COALESCE(r.ca_score, 0), COALESCE(r.exam_score, 0),
 		       COALESCE(r.total_score, 0), COALESCE(r.grade, ''), COALESCE(r.remark, '')
 		FROM students s
 		LEFT JOIN results r ON s.id = r.student_id
 		  AND r.subject = $1 AND r.class = $2 AND r.session = $3 AND r.term = $4
-		WHERE s.class = $2 AND s.is_active = TRUE
+		WHERE s.class = $2 AND s.status = 'active'
 		ORDER BY s.full_name
 	`
 
@@ -198,6 +206,7 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 		Name       string  `json:"name"`
 		RegNumber  string  `json:"reg_number"`
 		Email      string  `json:"email"`
+		AvatarPath string  `json:"avatar_path"`
 		CAScore    float64 `json:"ca_score"`
 		ExamScore  float64 `json:"exam_score"`
 		TotalScore float64 `json:"total_score"`
@@ -208,7 +217,7 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 	var students []StudentResult
 	for rows.Next() {
 		var s StudentResult
-		if err := rows.Scan(&s.ID, &s.Name, &s.RegNumber, &s.Email, &s.CAScore, &s.ExamScore, &s.TotalScore, &s.Grade, &s.Remark); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.RegNumber, &s.Email, &s.AvatarPath, &s.CAScore, &s.ExamScore, &s.TotalScore, &s.Grade, &s.Remark); err != nil {
 			log.Printf("Error scanning student: %v", err)
 			continue
 		}
@@ -362,9 +371,11 @@ func (h *ResultHandler) CompileResults(w http.ResponseWriter, r *http.Request) {
 	h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionIDInt).Scan(&sessionName)
 	h.DB.QueryRow("SELECT name FROM terms WHERE id = $1", termIDInt).Scan(&termName)
 
-	// Get student count
+	// Get student count. Must use the same filter as the roster above, or a
+	// class can never be "complete": the roster would return N students while
+	// the count expected a different number.
 	var studentCount int
-	h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND is_active = TRUE", className).Scan(&studentCount)
+	h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND status = 'active'", className).Scan(&studentCount)
 
 	if complete {
 		// Calculate averages and positions

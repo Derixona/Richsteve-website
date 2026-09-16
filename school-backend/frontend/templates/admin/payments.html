@@ -1,61 +1,19 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
     if (!token || role !== "admin") {
       window.location.href = "/login";
     }
   })();
-
-  const paymentToken = localStorage.getItem("token");
-  const paymentHeaders = {
-    Authorization: "Bearer " + paymentToken,
-    "Content-Type": "application/json",
-  };
-
-  async function updatePayment(paymentID, approved) {
-    const action = approved ? "Approve" : "Reject";
-    const confirmed = await window.confirmAction({
-      title: action + " this payment?",
-      message: approved
-        ? "The payment will be marked as approved and receipts " +
-          "will be sent to the student."
-        : "The payment will be marked as rejected. This can be " +
-          "reversed later.",
-      confirmText: action,
-      danger: !approved,
-    });
-    if (!confirmed) return;
-    try {
-      const response = await fetch("/payment/" + paymentID + "/update", {
-        method: "PUT",
-        headers: paymentHeaders,
-        body: JSON.stringify({ payment_succeed: approved }),
-      });
-      const result = await response.json();
-      if (!response.ok)
-        throw new Error(
-          result.error || result.message || "Payment update failed.",
-        );
-      window.showToast(
-        approved
-          ? "Payment approved and receipts sent."
-          : "Payment rejected.",
-        "success",
-      );
-      window.location.reload();
-    } catch (error) {
-      window.showToast("Error: " + error.message, "error");
-    }
-  }
 </script>
 
 <main class="main-content">
   <div class="topbar">
-    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
     <div class="topbar-title">Payments</div>
-    <div class="topbar-count">{{ .PendingCount }} pending</div>
+    <div class="topbar-count" data-pending-count>{{ .PendingCount }} pending</div>
   </div>
   <div class="page-body">
     <section class="page-intro">
@@ -68,67 +26,154 @@
         </p>
       </div>
       <div class="page-intro-meta">
-        <span class="page-chip accent">{{ .PendingCount }} pending</span>
+        <span class="page-chip accent" data-pending-count>{{ .PendingCount }} pending</span>
       </div>
     </section>
 
     <div class="card">
       <div class="card-header"><div class="card-title">All Payments</div></div>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Student Name</th>
-            <th>Reg Number</th>
-            <th>Class</th>
-            <th>Amount</th>
-            <th>Method</th>
-            <th>Date</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{ range .Payments }}
-          <tr>
-            <td>{{ .StudentName }}</td>
-            <td>{{ .StudentRegNumber }}</td>
-            <td>{{ .StudentClass }}</td>
-            <td>NGN {{ printf "%.2f" .AmountPaid }}</td>
-            <td>{{ .PaymentMethod }}</td>
-            <td>{{ .DatePaid }}</td>
-            <td>
-              {{ if .PaymentSucceed }}<span class="badge badge-paid"
-                >Approved</span
-              >{{ else }}<span class="badge badge-pending">Pending</span>{{ end
-              }}
-            </td>
-            <td class="action-cell">
-              {{ if not .PaymentSucceed }}
-              <button
-                class="btn-submit"
-                type="button"
-                onclick="updatePayment({{ .ID }}, true)"
-              >
-                Approve
-              </button>
-              <button
-                class="small-btn secondary"
-                type="button"
-                onclick="updatePayment({{ .ID }}, false)"
-              >
-                Reject
-              </button>
-              {{ else }}<span class="badge badge-paid">Done</span>{{ end }}
-            </td>
-          </tr>
-          {{ else }}
-          <tr>
-            <td colspan="8" style="text-align: center">No payments found</td>
-          </tr>
-          {{ end }}
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Student Name</th>
+              <th>Reg Number</th>
+              <th>Class</th>
+              <th>Amount</th>
+              <th>Method</th>
+              <th>Date</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="paymentsBody">
+            {{ range .Payments }}
+            <tr data-payment-row data-payment-id="{{ .ID }}">
+              <td>{{ .StudentName }}</td>
+              <td>{{ .StudentRegNumber }}</td>
+              <td>{{ .StudentClass }}</td>
+              <td>NGN {{ printf "%.2f" .AmountPaid }}</td>
+              <td>{{ .PaymentMethod }}</td>
+              <td>{{ .DatePaid }}</td>
+              <td data-status-cell>
+                {{ if .PaymentSucceed }}<span class="badge badge-paid">Approved</span>
+                {{ else }}<span class="badge badge-pending">Pending</span>{{ end }}
+              </td>
+              <td data-action-cell>
+                {{ if not .PaymentSucceed }}
+                <div class="row-actions">
+                  <button class="small-btn" type="button" data-action="approve">Approve</button>
+                  <button class="small-btn danger" type="button" data-action="reject">Reject</button>
+                </div>
+                {{ else }}<span class="badge badge-paid">Done</span>{{ end }}
+              </td>
+            </tr>
+            {{ else }}
+            <tr>
+              <td colspan="8" class="empty-table">No payments found</td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </main>
+
+<script>
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+    const tbody = document.getElementById("paymentsBody");
+    if (!tbody) return;
+
+    async function readJSON(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return {};
+      }
+    }
+
+    // The header and the intro chip both show the pending total, so they are
+    // updated together when a payment leaves the queue.
+    function adjustPendingCount(delta) {
+      document.querySelectorAll("[data-pending-count]").forEach(function (node) {
+        const current = parseInt(node.textContent, 10);
+        if (isNaN(current)) return;
+        node.textContent = Math.max(0, current + delta) + " pending";
+      });
+    }
+
+    async function updatePayment(row, button, approved) {
+      const action = approved ? "Approve" : "Reject";
+      const confirmed = await window.confirmAction({
+        title: action + " this payment?",
+        message: approved
+          ? "The payment will be marked as approved and receipts will be sent to the student."
+          : "The payment will be marked as rejected. This can be reversed later.",
+        confirmText: action,
+        danger: !approved,
+      });
+      if (!confirmed) return;
+
+      // Both buttons are disabled while the request is in flight so a
+      // double-click cannot approve and reject the same payment.
+      const siblings = Array.from(row.querySelectorAll("button[data-action]"));
+      siblings.forEach(function (btn) {
+        if (btn !== button) btn.disabled = true;
+      });
+      window.setButtonLoading(button, true, approved ? "Approving..." : "Rejecting...");
+      try {
+        const response = await fetch("/payment/" + row.dataset.paymentId + "/update", {
+          method: "PUT",
+          headers: headers,
+          body: JSON.stringify({ payment_succeed: approved }),
+        });
+        const result = await readJSON(response);
+        if (!response.ok) {
+          window.showToast(
+            result.error || result.message || "Payment update failed.",
+            "error",
+          );
+          return;
+        }
+        window.showToast(
+          approved ? "Payment approved and receipts sent." : "Payment rejected.",
+          "success",
+        );
+        // Update the row in place instead of reloading the whole page.
+        const statusCell = row.querySelector("[data-status-cell]");
+        const actionCell = row.querySelector("[data-action-cell]");
+        if (approved) {
+          statusCell.innerHTML = '<span class="badge badge-paid">Approved</span>';
+          actionCell.innerHTML = '<span class="badge badge-paid">Done</span>';
+        } else {
+          statusCell.innerHTML = '<span class="badge badge-pending">Rejected</span>';
+          actionCell.innerHTML =
+            '<div class="row-actions"><button class="small-btn" type="button" data-action="approve">Approve</button></div>';
+        }
+        adjustPendingCount(-1);
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        window.setButtonLoading(button, false);
+        siblings.forEach(function (btn) {
+          btn.disabled = false;
+        });
+      }
+    }
+
+    tbody.addEventListener("click", function (event) {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const row = button.closest("[data-payment-row]");
+      if (!row) return;
+      updatePayment(row, button, button.dataset.action === "approve");
+    });
+  })();
+</script>
 {{ end }}

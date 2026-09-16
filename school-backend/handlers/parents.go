@@ -4,8 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"school-backend/email"
 	"school-backend/helpers"
 	"school-backend/middleware"
@@ -297,6 +300,66 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 // but the role is re-checked here too (defence in depth) so a future route
 // change cannot silently open deletion up to staff.
 //
+// UpdateAvatar stores a parent's profile photo, mirroring the student, teacher,
+// and admin uploads (same 5 MB ceiling and same validateAvatarFile check:
+// extension, sniffed MIME type, and a real image decode).
+//
+// Parents reach the first-login setup card just like every other role, and the
+// parents table has carried an avatar_path column since migrations/013, but no
+// route ever wrote to it -- so the card's "Upload Profile Picture" step had no
+// endpoint to call and silently did nothing for parents alone.
+func (h *ParentHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok || userID == "" {
+		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if err := r.ParseMultipartForm(5 << 20); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid avatar upload")
+		return
+	}
+	file, header, err := r.FormFile("avatar")
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Avatar file is required")
+		return
+	}
+	defer file.Close()
+	if header.Size > 5<<20 {
+		writeJSONError(w, http.StatusBadRequest, "Avatar must be 5 MB or smaller")
+		return
+	}
+	if err := validateAvatarFile(file, header.Filename); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := os.MkdirAll("frontend/static/uploads/parents", 0755); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to prepare avatar storage")
+		return
+	}
+	// The timestamp gives each upload its own URL so a replaced photo is not
+	// masked by the browser's cached copy of the previous one.
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	filename := fmt.Sprintf("parent-%s-%d%s", userID, time.Now().Unix(), ext)
+	path := filepath.Join("frontend/static/uploads/parents", filename)
+	destination, err := os.Create(path)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to save avatar")
+		return
+	}
+	defer destination.Close()
+	if _, err := io.Copy(destination, file); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to save avatar")
+		return
+	}
+	avatarPath := "/static/uploads/parents/" + filename
+	if _, err := h.DB.Exec("UPDATE parents SET avatar_path = $1 WHERE id = $2", avatarPath, userID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update avatar")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"avatar_path": avatarPath})
+}
+
 // NOTE: the parent's row is removed, and its parent_children links cascade
 // away with it (see migrations/003). Student records, results, and payments
 // are NOT touched -- those belong to the student, not the parent -- so no

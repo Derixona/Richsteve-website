@@ -31,28 +31,97 @@ func NewAdminSettingsHandler(db *sql.DB) *AdminSettingsHandler {
 	return &AdminSettingsHandler{DB: db}
 }
 
+// adminAccount describes the signed-in admin-type account. Admin and admin
+// staff both authenticate against environment-configured credentials with an
+// optional database override (see helpers.EffectiveAdminPasswordHash), so
+// every settings action needs the same three pieces of information.
+type adminAccount struct {
+	// contextID is the user ID carried on the token: "admin" or
+	// "admin_staff". It is what dashboardProfile uses to look the avatar up,
+	// so avatars are keyed by it.
+	contextID string
+	// envID is the configured login ID (ADMIN_ID / ADMIN_STAFF_ID). The
+	// password override is keyed by it because that is the key the login
+	// handler checks.
+	envID string
+	// baselineHash is the environment-configured password hash.
+	baselineHash string
+}
+
+// envPasswordHash reads a password hash from the environment, accepting the
+// base64 form as a fallback (hashes contain "$" characters that some hosting
+// dashboards mangle).
+func envPasswordHash(plainKey, base64Key string) string {
+	if hash := strings.TrimSpace(os.Getenv(plainKey)); hash != "" {
+		return hash
+	}
+	if b64 := strings.TrimSpace(os.Getenv(base64Key)); b64 != "" {
+		if decoded, err := base64.StdEncoding.DecodeString(b64); err == nil {
+			return strings.TrimSpace(string(decoded))
+		}
+	}
+	return ""
+}
+
+// currentAdminAccount resolves the signed-in admin/admin-staff account from
+// the request. It returns false for every other caller, and for an admin-type
+// caller whose credentials are not configured.
+func currentAdminAccount(r *http.Request) (adminAccount, bool) {
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok {
+		return adminAccount{}, false
+	}
+	role, _ := middleware.RoleFromContext(r)
+
+	switch {
+	case role == "admin" && userID == "admin":
+		return adminAccount{
+			contextID:    "admin",
+			envID:        strings.TrimSpace(os.Getenv("ADMIN_ID")),
+			baselineHash: envPasswordHash("ADMIN_PASSWORD_HASH", "ADMIN_PASSWORD_HASH_B64"),
+		}, true
+	case role == "staff" && userID == "admin_staff":
+		return adminAccount{
+			contextID:    "admin_staff",
+			envID:        strings.TrimSpace(os.Getenv("ADMIN_STAFF_ID")),
+			baselineHash: envPasswordHash("ADMIN_STAFF_PASSWORD_HASH", "ADMIN_STAFF_PASSWORD_HASH_B64"),
+		}, true
+	}
+	return adminAccount{}, false
+}
+
 // GetAdminProfile returns the admin's profile information
 func (h *AdminSettingsHandler) GetAdminProfile(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID != "admin" {
-		writeJSONError(w, http.StatusUnauthorized, "Only admin can access this")
+	account, ok := currentAdminAccount(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Only admin accounts can access this")
 		return
 	}
 
-	// For admin, we don't store full profile in DB, but we can return basic info
+	role, _ := middleware.RoleFromContext(r)
+	var avatar string
+	_ = h.DB.QueryRow("SELECT COALESCE(avatar_path, '') FROM admin_credentials WHERE account_id = $1", account.contextID).Scan(&avatar)
+	if strings.TrimSpace(avatar) == "" {
+		avatar = defaultAvatar
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"role": "admin",
-		"id":   userID,
+		"role":        role,
+		"id":          account.contextID,
+		"avatar_path": avatar,
 	})
 }
 
-// UpdateAdminAvatar handles avatar upload for admin
+// UpdateAdminAvatar handles avatar upload for the admin and admin-staff
+// accounts. Those accounts have no row in students/teachers/parents, so the
+// picture is stored on their admin_credentials row -- the same row
+// dashboardProfile reads when it builds the sidebar profile card.
 func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID != "admin" {
-		writeJSONError(w, http.StatusUnauthorized, "Only admin can access this")
+	account, ok := currentAdminAccount(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Only admin accounts can access this")
 		return
 	}
 
@@ -76,17 +145,17 @@ func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.
 	}
 
 	// Generate safe filename
-	filename := fmt.Sprintf("admin_%d_%s", time.Now().Unix(), sanitizeFilename(handler.Filename))
+	filename := fmt.Sprintf("%s_%d_%s", account.contextID, time.Now().Unix(), sanitizeFilename(handler.Filename))
 	uploadDir := "./frontend/static/uploads/avatars"
 	if err := os.MkdirAll(uploadDir, 0755); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to create upload directory")
 		return
 	}
 
-	filepath := filepath.Join(uploadDir, filename)
+	destPath := filepath.Join(uploadDir, filename)
 
 	// Save file
-	dst, err := os.Create(filepath)
+	dst, err := os.Create(destPath)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save file")
 		return
@@ -98,22 +167,38 @@ func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.
 		return
 	}
 
-	// Store path in environment or log (admin profile stored in env, not DB)
-	log.Printf("Admin avatar updated: %s", filepath)
+	// Persist the path so the picture actually survives the request. This
+	// previously only wrote a log line, which is why an uploaded admin avatar
+	// never appeared in the sidebar. password_hashed is left empty when the
+	// row is created here: an empty override means "no override", so the
+	// environment-configured password keeps working (see
+	// helpers.EffectiveAdminPasswordHash).
+	avatarPath := "/static/uploads/avatars/" + filename
+	if _, err := h.DB.Exec(`
+		INSERT INTO admin_credentials (account_id, password_hashed, avatar_path, updated_at)
+		VALUES ($1, '', $2, NOW())
+		ON CONFLICT (account_id) DO UPDATE SET avatar_path = EXCLUDED.avatar_path, updated_at = NOW()
+	`, account.contextID, avatarPath); err != nil {
+		log.Printf("Warning: admin avatar saved to disk but not recorded: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"message":     "Avatar updated successfully",
-		"avatar_path": "/static/uploads/avatars/" + filename,
+		"avatar_path": avatarPath,
 	})
 }
 
-// ChangeAdminPassword allows admin to change their password
+// ChangeAdminPassword lets the admin and admin-staff accounts change their
+// own password. The new hash is stored as an override in admin_credentials so
+// it takes effect on the next login.
 func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID != "admin" {
-		writeJSONError(w, http.StatusUnauthorized, "Only admin can access this")
+	account, ok := currentAdminAccount(r)
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "Only admin accounts can access this")
 		return
 	}
 
@@ -121,6 +206,9 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`
 		ConfirmPassword string `json:"confirm_password"`
+		// old_password is the field name used by /change-password, so a form
+		// written against either endpoint works here.
+		OldPassword string `json:"old_password"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -129,10 +217,18 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 	}
 
 	req.CurrentPassword = strings.TrimSpace(req.CurrentPassword)
+	if req.CurrentPassword == "" {
+		req.CurrentPassword = strings.TrimSpace(req.OldPassword)
+	}
 	req.NewPassword = strings.TrimSpace(req.NewPassword)
 	req.ConfirmPassword = strings.TrimSpace(req.ConfirmPassword)
+	// Confirmation is optional so callers that already matched the two fields
+	// in the browser are not forced to send it twice.
+	if req.ConfirmPassword == "" {
+		req.ConfirmPassword = req.NewPassword
+	}
 
-	if req.CurrentPassword == "" || req.NewPassword == "" || req.ConfirmPassword == "" {
+	if req.CurrentPassword == "" || req.NewPassword == "" {
 		writeJSONError(w, http.StatusBadRequest, "All fields are required")
 		return
 	}
@@ -147,27 +243,14 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Resolve the admin account's baseline hash from the environment. The
-	// account is identified by ADMIN_ID (not the context user ID, which is
-	// always the literal string "admin" for session-tracking purposes) so
-	// this matches the key used by the login handler's override lookup.
-	adminID := strings.TrimSpace(os.Getenv("ADMIN_ID"))
-	baselineHash := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH"))
-	if baselineHash == "" {
-		if b64 := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_HASH_B64")); b64 != "" {
-			if decoded, err := base64.StdEncoding.DecodeString(b64); err == nil {
-				baselineHash = strings.TrimSpace(string(decoded))
-			}
-		}
-	}
-	if adminID == "" || baselineHash == "" {
-		writeJSONError(w, http.StatusInternalServerError, "Admin account is not configured")
+	if account.envID == "" || account.baselineHash == "" {
+		writeJSONError(w, http.StatusInternalServerError, "This account is not configured")
 		return
 	}
 
 	// Verify current password against whichever hash is authoritative right
 	// now: a previously-saved override, or the environment baseline.
-	effectiveHash := helpers.EffectiveAdminPasswordHash(h.DB, adminID, baselineHash)
+	effectiveHash := helpers.EffectiveAdminPasswordHash(h.DB, account.envID, account.baselineHash)
 	if !helpers.CheckPasswordMatch(effectiveHash, req.CurrentPassword) {
 		writeJSONError(w, http.StatusUnauthorized, "Current password is incorrect")
 		return
@@ -182,13 +265,13 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 	// Persist the override durably so this change actually takes effect on
 	// the next login -- previously this only logged the request and the
 	// environment-configured password kept working, which was misleading.
-	if err := helpers.SetAdminPasswordOverride(h.DB, adminID, newHash); err != nil {
-		log.Printf("failed to save admin password override: %v", err)
+	if err := helpers.SetAdminPasswordOverride(h.DB, account.envID, newHash); err != nil {
+		log.Printf("failed to save password override for %s: %v", account.contextID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save new password")
 		return
 	}
 
-	log.Printf("Admin password changed by request at %s", time.Now().Format(time.RFC3339))
+	log.Printf("%s password changed by request at %s", account.contextID, time.Now().Format(time.RFC3339))
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -270,8 +353,17 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 	})
 }
 
-// ValidateAvatarFile checks if uploaded file is a valid image
+// ValidateAvatarFile checks if uploaded file is a valid image.
+//
+// It always leaves the reader rewound to the start, because every caller
+// streams the same file to disk immediately afterwards. Without the rewind the
+// sniffing done here (512 bytes) and image.DecodeConfig (the image header)
+// would already have been consumed, and io.Copy would write a header-less,
+// unopenable file.
 func validateAvatarFile(file multipart.File, filename string) error {
+	// Whatever happens below, hand the caller a reader positioned at byte 0.
+	defer file.Seek(0, io.SeekStart)
+
 	// Check file extension
 	ext := strings.ToLower(filepath.Ext(filename))
 	validExts := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true}
@@ -299,9 +391,10 @@ func validateAvatarFile(file multipart.File, filename string) error {
 	}
 
 	// Verify it's actually decodable as an image
-	file.Seek(0, 0) // Reset file pointer
-	_, _, err := image.DecodeConfig(file)
-	if err != nil {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("failed to read file")
+	}
+	if _, _, err := image.DecodeConfig(file); err != nil {
 		return fmt.Errorf("file is not a valid image")
 	}
 

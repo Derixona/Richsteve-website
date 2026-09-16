@@ -27,6 +27,7 @@ body {
   padding: 24px 18px 18px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   box-shadow: 18px 0 32px rgba(0, 32, 69, 0.08);
   transform: translateX(0);
   transition: transform 0.3s ease;
@@ -58,46 +59,149 @@ body {
   letter-spacing: 0.06em;
 }
 
-.admin-profile {
+/* Sidebar identity card. `.admin-profile` is the historical class name and is
+   kept so older templates keep their layout; `.profile-card*` is the current
+   markup. Both resolve to the same compact card: avatar, name, hairline,
+   role. */
+.admin-profile,
+.profile-card {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 12px 10px;
-  margin-bottom: 10px;
+  gap: 6px;
+  text-align: center;
+  padding: 16px 10px 18px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  position: relative;
+  flex-shrink: 0;
 }
 
-.admin-img {
-  width: 44px;
-  height: 44px;
+.admin-img,
+.profile-card-avatar {
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
   overflow: hidden;
-  border: 2px solid rgba(255, 255, 255, 0.15);
+  border: 3px solid rgba(254, 214, 91, 0.55);
   background: rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
 }
 
-.admin-img img {
+.admin-img img,
+.profile-card-avatar img {
+  display: block;
   width: 100%;
   height: 100%;
+  /* cover keeps portraits and landscape uploads circular without squashing */
   object-fit: cover;
+  object-position: center;
 }
 
-.sidebar-admin-name {
+.sidebar-admin-name,
+.profile-card-name {
+  font-family: var(--font-heading);
   font-weight: 700;
   color: #fff;
+  font-size: 1.02rem;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.sidebar-admin-role {
-  font-size: 0.7rem;
+/* The gold hairline between name and role. Legacy markup draws it with
+   pseudo-elements; the current markup uses a real element so it can be
+   hidden independently. */
+.sidebar-admin-name::after,
+.sidebar-admin-role::before,
+.profile-card-divider {
+  content: "";
+  display: block;
+  width: 34px;
+  height: 2px;
+  background: var(--sidebar-active);
+  border-radius: 2px;
+  margin: 1px auto;
+  opacity: 0.75;
+}
+
+.sidebar-admin-name::after {
+  margin: 7px auto 0;
+}
+
+.sidebar-admin-role,
+.profile-card-role {
+  font-size: 0.68rem;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: rgba(255,255,255,0.68);
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* Collapse control. Hidden on desktop where the sidebar is always docked --
+   it only earns its place on the mobile drawer. */
+.profile-card-close {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.profile-card-close svg {
+  width: 15px;
+  height: 15px;
+}
+
+.profile-card-close:hover,
+.profile-card-close:focus-visible {
+  background: var(--sidebar-active);
+  color: var(--sidebar-active-text);
 }
 
 .sidebar-nav {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
   margin-top: 16px;
+  flex: 1 1 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  padding-right: 2px;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.42);
 }
 
 .sidebar-nav-label {
@@ -161,6 +265,33 @@ body {
 
   .hamburger {
     display: inline-block;
+  }
+
+  /* The drawer needs its own way out, so the card's collapse control appears
+     only at this width. */
+  .profile-card-close {
+    display: flex;
+  }
+}
+
+/* Short viewports (landscape phones, small laptops) -- shrink the identity
+   card so the navigation keeps the room it needs. */
+@media (max-height: 640px) {
+  .admin-profile,
+  .profile-card {
+    padding: 10px 10px 12px;
+    gap: 4px;
+  }
+
+  .admin-img,
+  .profile-card-avatar {
+    width: 46px;
+    height: 46px;
+    border-width: 2px;
+  }
+
+  .profile-card-name {
+    font-size: 0.94rem;
   }
 }
 
@@ -478,6 +609,184 @@ body {
   color: #854d0e;
 }
 
+/* Result entry workspace: the header row stays pinned while the score grid
+   scrolls on its own axis, so marks are always entered under the right
+   column on laptops and phones alike. */
+.result-entry-card {
+  padding: 24px;
+}
+
+.result-entry-filters .field-wrap select {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 32, 69, 0.08);
+  background: #f6f9ff;
+  color: var(--primary-color);
+}
+
+.result-entry-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.result-entry-heading h3 {
+  margin: 0;
+}
+
+.result-entry-context {
+  margin: 4px 0 0;
+  color: var(--on-surface-variant);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.result-entry-note {
+  margin: 14px 0 0;
+  color: var(--on-surface-variant);
+  font-size: 0.78rem;
+}
+
+.result-workspace {
+  max-height: min(68vh, 660px);
+  overflow: auto;
+  border: 1px solid rgba(0, 32, 69, 0.1);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.result-table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.result-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--primary-color);
+  color: #fff;
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 12px 14px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.result-table tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(0, 32, 69, 0.07);
+  background: #fff;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.result-table tbody tr:nth-child(even) td {
+  background: #f6f9ff;
+}
+
+.result-table tbody tr.result-row-edited td {
+  background: #fffbe8;
+}
+
+.result-table tbody tr.result-row-invalid td {
+  background: #fff1f2;
+}
+
+/* Marks the individual field that is out of range, so the clerk sees which
+   of CA / Exam to correct rather than just that the row is wrong. */
+.result-table input.input-invalid {
+  border-color: #bd3b3b;
+  box-shadow: 0 0 0 2px rgba(189, 59, 59, 0.15);
+}
+
+.result-table td:first-child,
+.result-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+}
+
+.result-table tbody tr:nth-child(even) td:first-child {
+  background: #f6f9ff;
+}
+
+.result-table tbody tr.result-row-edited td:first-child {
+  background: #fffbe8;
+}
+
+.result-table thead th:first-child {
+  z-index: 3;
+}
+
+.result-student-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left !important;
+}
+
+.result-student-name {
+  font-weight: 700;
+  color: var(--primary-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-table input[type="number"] {
+  width: 74px;
+  padding: 9px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 32, 69, 0.14);
+  background: #fff;
+  color: var(--primary-color);
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.result-table input[type="number"]:focus {
+  border-color: var(--secondary-dark);
+  box-shadow: 0 0 0 3px rgba(254, 214, 91, 0.25);
+}
+
+.result-table .result-live-total,
+.result-table .result-live-grade,
+.result-table .result-live-remark {
+  font-weight: 800;
+  color: var(--primary-color);
+}
+
+.result-table .result-live-grade {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(0, 32, 69, 0.08);
+}
+
+/* Hide the numeric input spinners so the tallest column stays tidy. */
+.result-table input[type="number"]::-webkit-outer-spin-button,
+.result-table input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.result-table input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 .action-card {
   display: flex;
   flex-direction: column;
@@ -501,6 +810,29 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Visible to screen readers only -- used for labels that would repeat text
+   the control already makes obvious on screen. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Wraps a wide table so it scrolls sideways inside its card instead of
+   pushing the whole page wider on small screens. */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .small-btn {
@@ -517,6 +849,31 @@ body {
 .small-btn.secondary {
   background: rgba(0, 32, 69, 0.08);
   color: var(--primary-color);
+}
+
+.small-btn.danger {
+  background: #bd3b3b;
+  color: #fff;
+}
+
+.small-btn.danger:hover,
+.small-btn.danger:focus-visible {
+  background: #a02f2f;
+}
+
+/* Table row action buttons. Wrapping (rather than a fixed row) keeps the
+   buttons from overlapping the cell next to them on a narrow screen, and the
+   gap stops them touching each other or the text beside them. */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-actions .small-btn {
+  padding: 0.5rem 0.8rem;
+  white-space: nowrap;
 }
 
 .filter-row {
@@ -804,29 +1161,72 @@ body {
   opacity: 0.78;
 }
 
+/* Teacher attendance row: avatar | name+email | subject | role | toggle |
+   actions. The template renders six children, so all six get an explicit
+   column -- with only four defined the last two wrapped onto an implicit row
+   and sat underneath the name, which is what made these rows look misaligned. */
 .attendance-row {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) minmax(90px, 0.8fr) auto;
+  grid-template-columns:
+    52px minmax(0, 1.4fr) minmax(90px, 0.9fr)
+    minmax(90px, 0.8fr) 48px auto;
   align-items: center;
-  gap: 16px;
+  gap: 12px 16px;
   padding: 12px 0;
   border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+}
+
+.attendance-row:last-child {
+  border-bottom: none;
 }
 
 .attendance-avatar {
   width: 42px;
   height: 42px;
   border-radius: 50%;
+  /* object-fit keeps an uploaded portrait circular instead of squashed. */
+  object-fit: cover;
+  object-position: center;
   background: linear-gradient(135deg, #dfe8ff, #bfd0ff);
+}
+
+.attendance-identity {
+  min-width: 0;
 }
 
 .attendance-name {
   font-weight: 700;
   color: var(--primary-color);
+  overflow-wrap: anywhere;
 }
 
 .attendance-subject {
   color: var(--on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+/* Tablet: drop the separate subject/role columns onto their own line so the
+   toggle and buttons keep their space instead of being squeezed. */
+@media (max-width: 900px) {
+  .attendance-row {
+    grid-template-columns: 52px minmax(0, 1fr) 48px auto;
+  }
+  .attendance-row .attendance-subject {
+    grid-column: 2 / -1;
+  }
+}
+
+/* Phone: one column per line, actions full width and easy to tap. */
+@media (max-width: 560px) {
+  .attendance-row {
+    grid-template-columns: 52px minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  .attendance-row .attendance-subject,
+  .attendance-row .toggle,
+  .attendance-row .row-actions {
+    grid-column: 2 / -1;
+  }
 }
 
 .toggle {
@@ -924,6 +1324,79 @@ body {
   color: var(--on-surface-variant);
 }
 
+.setup-step {
+  margin: 18px 0 0;
+  padding: 0;
+  border: none;
+  display: grid;
+  gap: 14px;
+}
+
+.setup-step[hidden] {
+  display: none;
+}
+
+.setup-step-label {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  color: var(--primary-color);
+  font-size: 0.98rem;
+  padding: 0;
+  margin-bottom: 2px;
+}
+
+.setup-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--secondary-color);
+  color: var(--primary-color);
+  font-size: 0.78rem;
+}
+
+.setup-step-optional {
+  color: var(--on-surface-variant);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.setup-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.setup-photo-preview {
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid rgba(0, 32, 69, 0.12);
+  background: rgba(0, 32, 69, 0.06);
+}
+
+.setup-photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.setup-photo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-photo-controls .field-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .toast-region {
   position: fixed;
   top: 16px;
@@ -960,51 +1433,317 @@ body {
   opacity: 0;
 }
 
-.confirm-modal {
+/* Shared modal system (used by notify.js openModal / showModal / confirmAction). */
+.modal {
   position: fixed;
   inset: 0;
   z-index: 2500;
   display: grid;
   place-items: center;
   padding: 20px;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.18s ease, visibility 0.18s ease;
 }
 
-.confirm-backdrop {
+.modal.modal-open {
+  visibility: visible;
+  opacity: 1;
+}
+
+.modal-backdrop {
   position: absolute;
   inset: 0;
   background: rgba(0, 32, 69, 0.55);
   backdrop-filter: blur(3px);
 }
 
-.confirm-card {
+.modal-card {
   position: relative;
-  width: min(100%, 440px);
+  width: 100%;
   background: #fff;
   border-radius: 16px;
   box-shadow: var(--card-shadow-hover);
-  padding: 28px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 40px);
+  transform: translateY(12px) scale(0.98);
+  transition: transform 0.18s ease;
 }
 
-.confirm-icon {
+.modal.modal-open .modal-card {
+  transform: translateY(0) scale(1);
+}
+
+.modal-small {
+  max-width: 440px;
+}
+
+.modal-medium {
+  max-width: 640px;
+}
+
+.modal-large {
+  max-width: 860px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid rgba(0, 32, 69, 0.08);
+}
+
+.modal-icon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   border-radius: 50%;
   background: var(--secondary-color);
   color: var(--primary-color);
   font-weight: 800;
-  font-size: 1.3rem;
-  margin-bottom: 14px;
+  font-size: 1.15rem;
 }
 
-.confirm-title {
+.modal-title {
   font-family: var(--font-heading);
+  color: var(--primary-color);
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+}
+
+.modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 32, 69, 0.06);
+  color: var(--primary-color);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.2s ease;
+  z-index: 2;
+}
+
+.modal-close:hover {
+  background: rgba(0, 32, 69, 0.14);
+}
+
+.modal-body {
+  padding: 22px 24px;
+  overflow-y: auto;
+  line-height: 1.6;
+  color: var(--on-surface-variant);
+}
+
+.modal-body h4 {
+  color: var(--primary-color);
+  margin: 0 0 10px;
+  font-family: var(--font-heading);
+}
+
+.modal-body p {
+  margin: 0 0 12px;
+}
+
+.modal-body ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 24px 20px;
+  border-top: 1px solid rgba(0, 32, 69, 0.08);
+  background: #fbfcff;
+}
+
+/* Compatibility aliases kept for older inline markup. */
+.confirm-message {
+  color: var(--on-surface-variant);
+}
+
+/* Label/value pairs inside a details modal (parent record, student history).
+   Two columns on a comfortable width, stacking on small screens so a long
+   email never forces the dialog to scroll sideways. */
+.detail-list {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 0 0 4px;
+}
+
+.detail-list dt {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted-color, rgba(0, 32, 69, 0.55));
+  align-self: center;
+}
+
+.detail-list dd {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--primary-color);
+  overflow-wrap: anywhere;
+}
+
+.modal-subheading {
+  font-family: var(--font-heading);
+  font-size: 0.86rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--primary-color);
+  margin: 20px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(0, 32, 69, 0.08);
+}
+
+.muted-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted-color, rgba(0, 32, 69, 0.55));
+}
+
+/* Unadorned list used inside modals (linked guardians, short summaries).
+   No bullet, but the rows still get breathing room. */
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plain-list li {
+  padding: 8px 0;
+  font-size: 0.9rem;
+  color: var(--primary-color);
+  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+}
+
+.plain-list li:last-child {
+  border-bottom: none;
+}
+
+/* Passport + identity strip at the top of a student history modal. The photo
+   is a fixed circle with object-fit: cover so a portrait or landscape upload
+   fills it without distorting the student's face. */.history-profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid rgba(0, 32, 69, 0.08);
+  border-radius: 16px;
+  background: #f8f9ff;
+}
+
+.history-avatar {
+  width: 72px;
+  height: 72px;
+  flex: 0 0 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center;
+  border: 3px solid #fff;
+  background: #f1f4fa;
+  box-shadow: 0 2px 8px rgba(0, 32, 69, 0.12);
+}
+
+.history-identity {
+  min-width: 0;
+}
+
+.history-identity h4 {
+  margin: 0 0 4px;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  color: var(--primary-color);
+  overflow-wrap: anywhere;
+}
+
+.history-identity .muted-note {
+  margin-bottom: 8px;
+}
+
+/* Class progression trail. The left rule plus a marker per entry reads as a
+   chronology rather than an undifferentiated bullet list. */
+.history-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 18px;
+  border-left: 2px solid rgba(0, 32, 69, 0.1);
+}
+
+.history-timeline li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 0 0 14px;
+}
+
+.history-timeline li:last-child {
+  padding-bottom: 0;
+}
+
+.history-timeline li::before {
+  content: "";
+  position: absolute;
+  left: -25px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sidebar-active, #fed65b);
+  border: 2px solid #fff;
+}
+
+.timeline-date {
+  flex: 0 0 auto;
+  min-width: 130px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-color, rgba(0, 32, 69, 0.55));
+}
+
+.timeline-text {
+  flex: 1 1 200px;
+  font-size: 0.9rem;
   color: var(--primary-color);
 }
 
-.confirm-message {
-  color: var(--on-surface-variant);
+@media (max-width: 520px) {
+  .detail-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+  .detail-list dd {
+    margin-bottom: 10px;
+  }
+  .history-profile {
+    flex-direction: column;
+    text-align: center;
+  }
+  .history-timeline li {
+    gap: 2px;
+  }
 }
 
 .login-btn.danger {
@@ -1015,135 +1754,68 @@ body {
   background: #a02f2f;
 }
 
-/* Result report printing: the printable header is hidden on screen and
-   shown only when printing, where the whole dashboard chrome is removed
-   and the report fits a clean A4 sheet. */
-.print-banner {
-  display: none;
+/* Button busy/loading states (setButtonLoading in notify.js). */
+.is-loading {
+  cursor: wait !important;
+  opacity: 0.75;
 }
 
-@media print {
-  @page {
-    size: A4;
-    margin: 14mm;
-  }
+.btn-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
 
-  body {
-    background: #fff !important;
-    color: #000;
-  }
+.small-btn .btn-spinner,
+.login-btn .btn-spinner {
+  border-color: rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+}
 
-  .sidebar,
-  .topbar,
-  .page-intro,
-  .toast-region,
-  .hamburger,
-  .setup-modal,
-  .confirm-modal {
-    display: none !important;
-  }
+.login-btn.secondary .btn-spinner,
+.small-btn.secondary .btn-spinner,
+.link-btn .btn-spinner {
+  border-color: rgba(0, 32, 69, 0.3);
+  border-top-color: var(--primary-color);
+}
 
-  .main-content {
-    margin-left: 0 !important;
-    padding: 0 !important;
-  }
+@keyframes btn-spin {
+  to { transform: rotate(360deg); }
+}
 
-  .page-body {
-    gap: 0;
+@media (prefers-reduced-motion: reduce) {
+  .btn-spinner {
+    animation-duration: 1.2s;
   }
+}
 
-  .card {
-    box-shadow: none !important;
-    border: none;
-    padding: 0;
-    border-radius: 0;
-  }
+/* Compact avatar cells used inside tables and result entry. */
+.table-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: inline-block;
+  vertical-align: middle;
+  background: rgba(0, 32, 69, 0.08);
+}
 
-  .card-header,
-  #resultsStatus,
-  .stats-grid,
-  .print-banner ~ * {
-    display: none !important;
-  }
+/* Result printing lives entirely in print.css. window.printResultSheet
+   (notify.js) builds a .report-sheet, attaches it to <body> and prints it, so
+   there is nothing to style here: the sheet never appears on screen. */
 
-  .print-banner {
-    display: block !important;
-    border-bottom: 2px solid #002045;
-    padding-bottom: 12px;
-    margin-bottom: 16px;
-  }
-
-  .print-school {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .print-school img {
-    width: 64px;
-    height: 64px;
-    object-fit: cover;
-    border-radius: 50%;
-  }
-
-  .print-school-name {
-    font-family: var(--font-heading);
-    font-size: 1.2rem;
-    font-weight: 800;
-    color: #002045;
-  }
-
-  .print-school-motto {
-    font-size: 0.75rem;
-    color: #43474e;
-    font-style: italic;
-  }
-
-  .print-student {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 24px;
-    margin-top: 12px;
-    font-size: 0.85rem;
-  }
-
-  .print-term {
-    margin-top: 8px;
-    font-size: 0.85rem;
-    font-weight: 700;
-    color: #43474e;
-  }
-
-  .data-table {
-    border-collapse: collapse;
-  }
-
-  .data-table th {
-    background: #002045;
-    color: #fff;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-    font-size: 0.72rem;
-    padding: 8px 10px;
-  }
-
-  .data-table td {
-    background: #fff !important;
-    padding: 8px 10px;
-    font-size: 0.82rem;
-    border-bottom: 1px solid rgba(0, 32, 69, 0.15);
-    color: #000;
-  }
-
-  .data-table tbody tr:nth-child(even) td {
-    background: #fff !important;
-  }
-
-  a,
-  a:visited {
-    color: #000;
-    text-decoration: none;
-  }
+.report-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 980px) {

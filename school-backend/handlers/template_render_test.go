@@ -30,7 +30,12 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			name:  "student results page (student role)",
 			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/result.html"},
 			tmpl:  "dashboard-layout",
-			data:  map[string]interface{}{"Title": "My Results", "Role": "student", "UserName": "Test Student", "RegNumber": "RC-001"},
+			data: map[string]interface{}{
+				"Title": "My Results", "Role": "student", "UserName": "Test Student", "RegNumber": "RC-001",
+				// Class and ProfileAvatar are what the print sheet reads, so the
+				// test supplies them exactly as the page handler does.
+				"Class": "JSS 1", "ProfileAvatar": "/static/assets/img/default-avatar.svg",
+			},
 		},
 		{
 			name:  "student results page (parent role, with children)",
@@ -38,7 +43,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Child Results", "Role": "parent", "UserName": "Test Parent", "ParentName": "Test Parent",
-				"Children": []childSummary{{ID: 1, FullName: "Test Child", Class: "JSS 1"}},
+				"Children": []childSummary{{ID: 1, FullName: "Test Child", RegNumber: "RC-101", Class: "JSS 1", AvatarPath: "/static/assets/img/default-avatar.svg"}},
 			},
 		},
 		{
@@ -77,6 +82,125 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-parent.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"},
+		},
+		{
+			name:  "admin parents page (view + delete actions)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Parents", "Role": "admin", "UserName": "Admin",
+				"Parents": []struct {
+					ID            int
+					FullName      string
+					Email         string
+					PhoneNumber   string
+					ChildrenCount int
+				}{
+					{ID: 3, FullName: "Test Parent", Email: "parent@example.com", PhoneNumber: "08000000000", ChildrenCount: 2},
+				},
+			},
+		},
+		{
+			name:  "admin parents page (no parents)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"},
+			tmpl:  "dashboard-layout",
+			data:  map[string]interface{}{"Title": "Parents", "Role": "admin", "UserName": "Admin", "Parents": []interface{}{}},
+		},
+		{
+			name:  "account settings page (admin role)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/settings.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Settings", "Role": "admin", "UserName": "Admin",
+				"ProfileName": "Admin", "ProfileRoleLabel": "Administrator",
+				"ProfileAvatar": "/static/assets/img/default-avatar.svg",
+			},
+		},
+		{
+			name:  "account settings page (admin staff role)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/settings.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Settings", "Role": "staff", "UserName": "AdminStaff",
+				"ProfileName": "AdminStaff", "ProfileRoleLabel": "Admin Staff",
+				"ProfileAvatar": "/static/assets/img/default-avatar.svg",
+			},
+		},
+		{
+			name:  "teacher settings page",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/settings.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Teacher Settings", "Role": "teacher", "UserName": "Test Teacher",
+				"ProfileRoleLabel": "Teacher",
+				"ProfileAvatar":    "/static/assets/img/default-avatar.svg",
+				"Teacher":          models.Teacher{ID: 4, FullName: "Test Teacher", EmployeeNumber: "EMP-004"},
+			},
+		},
+		{
+			name:  "admin students page (view / departure / delete actions)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/students.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Students", "Role": "admin", "UserName": "Admin",
+				"Students": []models.Student{
+					{ID: 9, FullName: "Test Student", Email: "s@example.com", RegNumber: "RC-009", Class: "JSS 1", Gender: "male"},
+				},
+				"FirstLoginPending": 1, "MaleCount": 1, "FemaleCount": 0,
+			},
+		},
+		{
+			name:  "admin students page (no students)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/students.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Students", "Role": "admin", "UserName": "Admin",
+				"Students":          []models.Student{},
+				"FirstLoginPending": 0, "MaleCount": 0, "FemaleCount": 0,
+			},
+		},
+		{
+			name:  "archived students page (history modal)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/graduated-students.html"},
+			tmpl:  "dashboard-layout",
+			data:  map[string]interface{}{"Title": "Archived Students", "Role": "admin", "UserName": "Admin"},
+		},
+		{
+			name:  "admin teachers page (attendance + actions)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/teachers.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Teachers", "Role": "admin", "UserName": "Admin",
+				"Teachers": []models.Teacher{
+					{ID: 4, FullName: "Test Teacher", Email: "t@example.com", EmployeeNumber: "EMP-004", Subject: "Mathematics", EmployeeRole: "Class teacher", IsPresent: true},
+				},
+			},
+		},
+		{
+			name:  "admin teachers page (no teachers)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/teachers.html"},
+			tmpl:  "dashboard-layout",
+			data:  map[string]interface{}{"Title": "Teachers", "Role": "admin", "UserName": "Admin", "Teachers": []models.Teacher{}},
+		},
+		{
+			name:  "admin payments page (approve / reject)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/payments.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Payments", "Role": "admin", "UserName": "Admin", "PendingCount": 1,
+				"Payments": []struct {
+					ID               int
+					StudentName      string
+					StudentRegNumber string
+					StudentClass     string
+					AmountPaid       float64
+					PaymentMethod    string
+					DatePaid         string
+					PaymentSucceed   bool
+				}{
+					{ID: 2, StudentName: "Test Student", StudentRegNumber: "RC-009", StudentClass: "JSS 1", AmountPaid: 25000, PaymentMethod: "Transfer", DatePaid: "2026-09-01"},
+				},
+			},
 		},
 	}
 

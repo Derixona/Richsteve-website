@@ -1,11 +1,9 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
-    const requiredRole = "admin";
-
-    if (!token || role !== requiredRole) {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
+    if (!token || role !== "admin") {
       window.location.href = "/login";
       return;
     }
@@ -13,7 +11,7 @@
 </script>
 <main class="main-content">
   <div class="topbar">
-    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
     <div class="topbar-title">Teachers</div>
     <div class="topbar-date">Attendance and records</div>
   </div>
@@ -26,14 +24,14 @@
         <p>Review staff records and update today's attendance.</p>
       </div>
       <div class="page-intro-meta">
-        <span class="page-chip accent">{{ len .Teachers }} staff records</span>
+        <span class="page-chip accent" data-staff-count>{{ len .Teachers }} staff records</span>
       </div>
     </section>
 
     <div class="stats-grid">
       <div class="stat-card navy">
         <div class="stat-label">Total Teachers</div>
-        <div class="stat-number">{{ len .Teachers }}</div>
+        <div class="stat-number" data-staff-total>{{ len .Teachers }}</div>
         <div class="stat-sub">Registered staff</div>
       </div>
       <div class="stat-card green">
@@ -43,7 +41,7 @@
       </div>
       <div class="stat-card">
         <div class="stat-label">Directory</div>
-        <div class="stat-number">{{ len .Teachers }}</div>
+        <div class="stat-number" data-staff-total>{{ len .Teachers }}</div>
         <div class="stat-sub">Staff records</div>
       </div>
       <div class="stat-card red">
@@ -64,103 +62,235 @@
         />
       </div>
 
-      {{ range .Teachers }}
-      <div
-        class="attendance-row"
-        data-teacher-row
-        data-search="{{ .FullName }} {{ .Subject }} {{ .Email }}"
-      >
-        <div class="attendance-avatar"></div>
-        <div>
-          <div class="attendance-name">{{ .FullName }}</div>
-          <div class="attendance-subject">{{ .Email }}</div>
-        </div>
-        <div class="attendance-subject">{{ .Subject }}</div>
-        <div class="attendance-subject">{{ .EmployeeRole }}</div>
-        <label class="toggle">
-          <input
-            type="checkbox"
-            data-teacher-id="{{ .ID }}"
-            {{
-            if
-            .IsPresent
-            }}checked{{
-            end
-            }}
-          />
-          <span class="toggle-slider"></span>
-        </label>
-        <button
-          class="small-btn secondary"
-          type="button"
-          onclick="deleteTeacher({{ .ID }})"
+      <div id="teacherList">
+        {{ range .Teachers }}
+        <div
+          class="attendance-row"
+          data-teacher-row
+          data-teacher-id="{{ .ID }}"
+          data-name="{{ .FullName }}"
+          data-search="{{ .FullName }} {{ .Subject }} {{ .Email }}"
         >
-          Delete
-        </button>
+          <!-- The teacher's own photo, falling back to the neutral
+               placeholder -- never another person's face. -->
+          <img
+            class="attendance-avatar"
+            src="{{ if .AvatarPath }}{{ .AvatarPath }}{{ else }}/static/assets/img/default-avatar.svg{{ end }}"
+            alt=""
+            onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
+          />
+          <div class="attendance-identity">
+            <div class="attendance-name">{{ .FullName }}</div>
+            <div class="attendance-subject">{{ .Email }}</div>
+          </div>
+          <div class="attendance-subject">{{ .Subject }}</div>
+          <div class="attendance-subject">{{ .EmployeeRole }}</div>
+          <label class="toggle" title="Mark present or absent">
+            <input type="checkbox" data-attendance-toggle {{ if .IsPresent }}checked{{ end }} />
+            <span class="toggle-slider"></span>
+          </label>
+          <div class="row-actions">
+            <button class="small-btn" type="button" data-action="view">View</button>
+            <button class="small-btn danger" type="button" data-action="delete">Delete</button>
+          </div>
+        </div>
+        {{ else }}
+        <p class="empty-state">No teacher records found.</p>
+        {{ end }}
       </div>
-      {{ else }}
-      <p class="empty-state">No teacher records found.</p>
-      {{ end }}
     </div>
   </div>
 </main>
 <script>
-  const teacherToken =
-    localStorage.getItem("token") || sessionStorage.getItem("token");
-  const teacherSearch = document.getElementById("teacherSearch");
-  const presentCount = document.getElementById("presentCount");
-  const teacherHeaders = {
-    Authorization: "Bearer " + teacherToken,
-    "Content-Type": "application/json",
-  };
+  (function () {
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const headers = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+    const esc = window.escapeHTML;
+    const list = document.getElementById("teacherList");
+    const presentCount = document.getElementById("presentCount");
 
-  async function deleteTeacher(teacherID) {
-    const confirmed = await window.confirmAction({
-      title: "Delete this teacher?",
-      message:
-        "This will permanently remove the teacher record and their " +
-        "attendance history.",
-      confirmText: "Delete teacher",
-      danger: true,
-    });
-    if (!confirmed) return;
-    const response = await fetch("/teacher/" + teacherID, {
-      method: "DELETE",
-      headers: teacherHeaders,
-    });
-    if (response.ok) window.location.reload();
-    else window.showToast("Failed to delete teacher. Please try again.", "error");
-  }
+    async function readJSON(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return {};
+      }
+    }
 
-  function updatePresentCount() {
-    presentCount.textContent = document.querySelectorAll(
-      "[data-teacher-row] input:checked",
-    ).length;
-  }
+    function dash(value) {
+      return value ? esc(value) : "&mdash;";
+    }
 
-  document
-    .querySelectorAll("[data-teacher-row] input")
-    .forEach(function (toggle) {
-      toggle.addEventListener("change", async function () {
+    function detailRow(label, value) {
+      return "<dt>" + esc(label) + "</dt><dd>" + dash(value) + "</dd>";
+    }
+
+    function formatDate(value) {
+      if (!value) return "";
+      const date = new Date(value);
+      // A zero timestamp means "never marked present", not January year 1.
+      if (isNaN(date.getTime()) || date.getFullYear() < 1970) return "";
+      return date.toLocaleDateString();
+    }
+
+    function updatePresentCount() {
+      presentCount.textContent = list.querySelectorAll(
+        "[data-teacher-row] input[data-attendance-toggle]:checked",
+      ).length;
+    }
+
+    function updateStaffTotals() {
+      const total = list.querySelectorAll("[data-teacher-row]").length;
+      document.querySelectorAll("[data-staff-total]").forEach(function (node) {
+        node.textContent = total;
+      });
+      document.querySelectorAll("[data-staff-count]").forEach(function (node) {
+        node.textContent = total + " staff records";
+      });
+    }
+
+    async function viewTeacher(row, button) {
+      window.setButtonLoading(button, true, "Loading...");
+      try {
+        const response = await fetch("/teacher/" + row.dataset.teacherId, { headers });
+        const teacher = await readJSON(response);
+        if (!response.ok) {
+          window.showToast(teacher.error || "Failed to load teacher details.", "error");
+          return;
+        }
+        window.showModal({
+          title: teacher.full_name || row.dataset.name,
+          size: "medium",
+          bodyHTML:
+            '<div class="history-profile">' +
+            '<img class="history-avatar" src="' +
+            esc(teacher.avatar_path || "/static/assets/img/default-avatar.svg") +
+            '" alt="" onerror="this.onerror=null;this.src=\'/static/assets/img/default-avatar.svg\';" />' +
+            '<div class="history-identity"><h4>' + dash(teacher.full_name) + "</h4>" +
+            "<p class='muted-note'>" + dash(teacher.employee_number) + " &middot; " + dash(teacher.subject) + "</p>" +
+            '<span class="badge ' + (teacher.is_present ? "badge-paid" : "badge-pending") + '">' +
+            (teacher.is_present ? "Present today" : "Not marked present") +
+            "</span></div></div>" +
+            "<h4 class='modal-subheading'>Staff record</h4>" +
+            "<dl class='detail-list'>" +
+            detailRow("Email", teacher.email) +
+            detailRow("Phone", teacher.phone_number) +
+            detailRow("Employee number", teacher.employee_number) +
+            detailRow("Subject", teacher.subject) +
+            detailRow("Role", teacher.employee_role) +
+            detailRow("Last present", formatDate(teacher.last_present_at)) +
+            detailRow("Joined", formatDate(teacher.created_at)) +
+            "</dl>",
+          footerHTML:
+            '<button type="button" class="small-btn secondary" data-value="close">Close</button>',
+        });
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+    }
+
+    async function deleteTeacher(row, button) {
+      const name = row.dataset.name || "this teacher";
+      const confirmed = await window.confirmAction({
+        title: "Delete this teacher?",
+        message:
+          "This permanently removes <strong>" + esc(name) + "</strong> and their attendance history.",
+        confirmText: "Delete teacher",
+        danger: true,
+      });
+      if (!confirmed) return;
+
+      window.setButtonLoading(button, true, "Deleting...");
+      try {
+        const response = await fetch("/teacher/" + row.dataset.teacherId, {
+          method: "DELETE",
+          headers,
+        });
+        const result = await readJSON(response);
+        if (!response.ok) {
+          window.showToast(result.error || "Failed to delete teacher. Please try again.", "error");
+          return;
+        }
+        window.showToast(result.message || "Teacher deleted.", "success");
+        // Remove the row in place; the counters follow from what is left.
+        row.remove();
+        updatePresentCount();
+        updateStaffTotals();
+        if (!list.querySelector("[data-teacher-row]")) {
+          list.innerHTML = '<p class="empty-state">No teacher records found.</p>';
+        }
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+    }
+
+    // The toggle is disabled while the request is in flight, and reverts with
+    // an explanation if the server rejects it -- previously it flipped back
+    // silently and looked like the click had simply not registered.
+    async function toggleAttendance(row, input) {
+      const desired = input.checked;
+      input.disabled = true;
+      try {
         const response = await fetch(
-          "/teacher/" + this.dataset.teacherId + "/attendance",
+          "/teacher/" + row.dataset.teacherId + "/attendance",
           {
             method: "PUT",
-            headers: teacherHeaders,
-            body: JSON.stringify({ is_present: this.checked }),
+            headers,
+            body: JSON.stringify({ is_present: desired }),
           },
         );
-        if (!response.ok) this.checked = !this.checked;
+        if (!response.ok) {
+          const result = await readJSON(response);
+          input.checked = !desired;
+          window.showToast(result.error || "Could not update attendance.", "error");
+          return;
+        }
+        window.showToast(
+          (row.dataset.name || "Teacher") + (desired ? " marked present." : " marked absent."),
+          "success",
+        );
+      } catch (error) {
+        input.checked = !desired;
+        window.showToast("Could not reach the server. Please try again.", "error");
+      } finally {
+        input.disabled = false;
         updatePresentCount();
-      });
+      }
+    }
+
+    list.addEventListener("click", function (event) {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const row = button.closest("[data-teacher-row]");
+      if (!row) return;
+      if (button.dataset.action === "view") viewTeacher(row, button);
+      else if (button.dataset.action === "delete") deleteTeacher(row, button);
     });
 
-  teacherSearch.addEventListener("input", function () {
-    const searchTerm = this.value.toLowerCase().trim();
-    document.querySelectorAll("[data-teacher-row]").forEach(function (row) {
-      row.hidden = !row.dataset.search.toLowerCase().includes(searchTerm);
+    list.addEventListener("change", function (event) {
+      const input = event.target.closest("input[data-attendance-toggle]");
+      if (!input) return;
+      const row = input.closest("[data-teacher-row]");
+      if (row) toggleAttendance(row, input);
     });
-  });
-  updatePresentCount();
+
+    document
+      .getElementById("teacherSearch")
+      .addEventListener("input", function () {
+        const searchTerm = this.value.toLowerCase().trim();
+        list.querySelectorAll("[data-teacher-row]").forEach(function (row) {
+          row.hidden = !row.dataset.search.toLowerCase().includes(searchTerm);
+        });
+      });
+
+    updatePresentCount();
+  })();
 </script>
 {{ end }}

@@ -320,3 +320,71 @@ label {
     grid-template-columns: 1fr;
   }
 }
+/* ---------------------------------------------------------------------------
+   Login field icons. These are inline SVG line icons (never emojis) sitting
+   inside the input's right padding. The password field uses a real <button>
+   so the show/hide toggle is keyboard reachable and announces its state via
+   aria-pressed.
+   --------------------------------------------------------------------------- */
+.field-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary-color);
+  opacity: 0.62;
+}
+
+.field-icon svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+
+.field-icon-btn {
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+
+.field-icon-btn:hover,
+.field-icon-btn:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
+.field-icon-btn[aria-pressed="true"] {
+  opacity: 1;
+}
+
+/* Loading spinner used by the login button (and anywhere notify.js has not
+   been loaded, since the login page does not include it). */
+.btn-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.login-btn.is-loading {
+  cursor: wait;
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-spinner {
+    animation-duration: 1.4s;
+  }
+}
