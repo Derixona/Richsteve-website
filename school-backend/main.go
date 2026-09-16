@@ -4,11 +4,12 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
 	"school-backend/database"
 	"school-backend/handlers"
 	"school-backend/middleware"
 	"school-backend/services"
-"os"
+
 	"github.com/gorilla/mux"
 )
 
@@ -234,15 +235,13 @@ func main() {
 	// log.Print("Server Running on http://localhost:9000")
 	// log.Fatal(http.ListenAndServe(":9000", r))
 
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
 
+	addr := ":" + port
 
-port := os.Getenv("PORT")
-if port == "" {
-    port = "3000"
-}
-
-addr := ":" + port
-
-log.Printf("Server listening on %s", addr)
-log.Fatal(http.ListenAndServe(addr, r))
+	log.Printf("Server listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, r))
 }
