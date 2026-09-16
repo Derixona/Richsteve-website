@@ -62,6 +62,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	var userID string
 	var authenticatedRole string
+	var userName string
 	var err error
 
 	switch creds.Role {
@@ -72,7 +73,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		// capitalisation than it was stored with still logs in, instead of
 		// getting a misleading "invalid credentials" error. identifier was
 		// already trimmed above.
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)", identifier).Scan(&student.ID, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
+		if err = h.DB.QueryRow("SELECT id, full_name, password_hashed, role FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)", identifier).Scan(&student.ID, &student.FullName, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
@@ -82,6 +83,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		userID = strconv.Itoa(student.ID)
 		authenticatedRole = strings.ToLower(strings.TrimSpace(student.Role))
+		userName = student.FullName
 	case "teacher":
 		var teacher models.Teacher
 		// This is the query that used to fail with
@@ -92,7 +94,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		// stored in user_name rather than employee_number). Matching on LOWER()
 		// for email, employee_number, AND user_name makes the lookup tolerant
 		// of all of that, so the correct teacher record is found.
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM teachers WHERE LOWER(email) = LOWER($1) OR LOWER(employee_number) = LOWER($1) OR LOWER(user_name) = LOWER($1)", identifier).Scan(&teacher.ID, &teacher.PasswordHashed, &teacher.Role); err != nil {
+		if err = h.DB.QueryRow("SELECT id, full_name, password_hashed, role FROM teachers WHERE LOWER(email) = LOWER($1) OR LOWER(employee_number) = LOWER($1) OR LOWER(user_name) = LOWER($1)", identifier).Scan(&teacher.ID, &teacher.FullName, &teacher.PasswordHashed, &teacher.Role); err != nil {
 			log.Printf("teacher login lookup found no account matching %q: %v", identifier, err)
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
@@ -107,12 +109,30 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		userID = strconv.Itoa(teacher.ID)
-		authenticatedRole = "teacher"
+		userName = teacher.FullName
+
+		// Admin staff are stored in the teachers table like any other
+		// employee; employee_role is what separates them. They get the
+		// "staff" role so the token sends them to /admin-staff/dashboard,
+		// while every other employee_role stays a plain "teacher".
+		var employeeRole string
+		h.DB.QueryRow(
+			"SELECT COALESCE(employee_role, '') FROM teachers WHERE id = $1",
+			teacher.ID,
+		).Scan(&employeeRole)
+
+		employeeRole = strings.ToLower(strings.TrimSpace(employeeRole))
+
+		if employeeRole == "admin staff" {
+			authenticatedRole = "staff"
+		} else {
+			authenticatedRole = "teacher"
+		}
 	case "parent":
 		var parent models.Parent
 		// Case-insensitive match on email and user_name (see the student and
 		// teacher cases above for why this matters).
-		if err = h.DB.QueryRow("SELECT id, password_hashed, role FROM parents WHERE LOWER(email) = LOWER($1) OR LOWER(user_name) = LOWER($1)", identifier).Scan(&parent.ID, &parent.PasswordHashed, &parent.Role); err != nil || !helpers.CheckPasswordMatch(parent.PasswordHashed, creds.Password) {
+		if err = h.DB.QueryRow("SELECT id, full_name, password_hashed, role FROM parents WHERE LOWER(email) = LOWER($1) OR LOWER(user_name) = LOWER($1)", identifier).Scan(&parent.ID, &parent.FullName, &parent.PasswordHashed, &parent.Role); err != nil || !helpers.CheckPasswordMatch(parent.PasswordHashed, creds.Password) {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
@@ -122,6 +142,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		userID = strconv.Itoa(parent.ID)
 		authenticatedRole = "parent"
+		userName = parent.FullName
 
 	case "admin":
 		adminID := strings.TrimSpace(os.Getenv("ADMIN_ID"))
@@ -149,6 +170,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 		userID = "admin"
 		authenticatedRole = "admin"
+		userName = "Administrator"
+	// The environment-configured admin-staff account. This is a SEPARATE
+	// identity from the admin staff stored as rows in the teachers table
+	// (handled by the "teacher" case above via employee_role): it is the
+	// account behind ADMIN_STAFF_ID, it is what the "Admin Staff" button on
+	// the login page posts, and handlers/admin_settings.go, handlers/pages.go
+	// and handlers/parents.go all key off userID == "admin_staff". Both paths
+	// end at role "staff", so both land on /admin-staff/dashboard.
 	case "admin_staff":
 		adminStaffID := strings.TrimSpace(os.Getenv("ADMIN_STAFF_ID"))
 		adminStaffHash := strings.TrimSpace(os.Getenv("ADMIN_STAFF_PASSWORD_HASH"))
@@ -173,6 +202,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		userID = "admin_staff"
 		authenticatedRole = "staff"
+		userName = "Admin Staff"
 	default:
 		writeJSONError(w, http.StatusBadRequest, "Unsupported role")
 		return
@@ -199,9 +229,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(struct {
-		Token string `json:"token"`
-		Role  string `json:"role"`
-	}{token, authenticatedRole})
+		Token    string `json:"token"`
+		Role     string `json:"role"`
+		UserName string `json:"user_name"`
+	}{token, authenticatedRole, userName})
 }
 
 // Logout removes the user's token from the active token store and clears the auth cookie.
