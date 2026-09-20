@@ -24,6 +24,15 @@ be safely re-run.
 | `009_student_lifecycle_and_promotion.sql` | Adds `students.status` (active/graduated/inactive/transferred), graduation tracking columns, the `promotion_history` table, and durable reg/employee-number sequences |
 | `010_payments_paystack_and_fees.sql` | Adds `fee_structures` (what is due per class/session/term) and the Paystack-related payment columns (`payment_reference`, `payment_status`, `verified_at`, etc.) |
 | `011_admin_credential_overrides.sql` | `admin_credentials`, the runtime override hash that makes admin "Change password" durable |
+| `012_result_deletion_audit.sql` | Audit trail for result deletions (a main-admin-only action) |
+| `013_profile_and_departure.sql` | Parent avatars, first-login setup columns, departure records, case-insensitive login lookups |
+| `014_public_student_registration.sql` | Public student self-registration (see the rebaseline notice at the top of the file) |
+| `015_departure_history_and_indexes.sql` | Fixes `promotion_history.status` for departures, adds query indexes |
+| `016_registration_window.sql` | Open/close window for public registration, independent of the academic session |
+| `017_restore_official_classes.sql` | Restores the official `classes` list (an empty table silently disables public registration) |
+| `018_result_remarks.sql` | `result_remarks`, the admin's remark about a student's whole term |
+| `019_teacher_assignments_and_attendance_audit.sql` | Which teacher teaches which subject to which class, plus the attendance audit |
+| `020_public_feedback.sql` | `feedback`, the public visitor feedback form's storage (no IP, user agent or other visitor identifier is recorded) |
 
 ## How migrations are applied
 

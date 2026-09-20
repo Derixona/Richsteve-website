@@ -68,40 +68,60 @@ func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Reques
 			&child.Role,
 			&child.CreatedAt,
 		); err != nil {
+			// The child's records are left empty rather than failing the whole
+			// dashboard, but the reason is logged: an empty child here is
+			// otherwise indistinguishable from a parent who really has none.
+			log.Printf("parent dashboard: could not load child %q: %v", parent.ChildRegNumber, err)
 			child = models.Student{}
 		}
 	}
 
+	// Both lists below must FAIL the request rather than come back short. A
+	// scan error or a read that dies part way through used to `continue` (or be
+	// discarded outright), so the parent was handed a truncated list with no
+	// way to tell it apart from the whole of their record.
 	results := make([]map[string]interface{}, 0)
 	if parent.ChildRegNumber != "" {
 		resultRows, err := h.DB.Query("SELECT subject, total_score, grade FROM results WHERE student_reg_number = $1 ORDER BY id DESC LIMIT 5", parent.ChildRegNumber)
-		if err == nil {
-			defer resultRows.Close()
-			for resultRows.Next() {
-				var subject, grade string
-				var score float64
-				if err := resultRows.Scan(&subject, &score, &grade); err != nil {
-					continue
-				}
-				results = append(results, map[string]interface{}{"subject": subject, "score": score, "grade": grade})
+		if err != nil {
+			writeRowsError(w, "child's results", err)
+			return
+		}
+		defer resultRows.Close()
+		for resultRows.Next() {
+			var subject, grade string
+			var score float64
+			if err := resultRows.Scan(&subject, &score, &grade); err != nil {
+				writeRowsError(w, "child's results", err)
+				return
 			}
-			_ = resultRows.Err()
+			results = append(results, map[string]interface{}{"subject": subject, "score": score, "grade": grade})
+		}
+		if err := resultRows.Err(); err != nil {
+			writeRowsError(w, "child's results", err)
+			return
 		}
 	}
 
 	payments := make([]models.Payment, 0)
 	if child.ID != 0 {
-		paymentRows, err := h.DB.Query("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, approved_by, approved_at FROM payments WHERE student_id = $1 ORDER BY id DESC LIMIT 10", child.ID)
-		if err == nil {
-			defer paymentRows.Close()
-			for paymentRows.Next() {
-				var payment models.Payment
-				if err := paymentRows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
-					continue
-				}
-				payments = append(payments, payment)
+		paymentRows, err := h.DB.Query("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, COALESCE(approved_by, ''), approved_at FROM payments WHERE student_id = $1 ORDER BY id DESC LIMIT 10", child.ID)
+		if err != nil {
+			writeRowsError(w, "child's payments", err)
+			return
+		}
+		defer paymentRows.Close()
+		for paymentRows.Next() {
+			var payment models.Payment
+			if err := paymentRows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
+				writeRowsError(w, "child's payments", err)
+				return
 			}
-			_ = paymentRows.Err()
+			payments = append(payments, payment)
+		}
+		if err := paymentRows.Err(); err != nil {
+			writeRowsError(w, "child's payments", err)
+			return
 		}
 	}
 
@@ -233,7 +253,7 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 
 	hashedPassword, err := helpers.HashPassword(req.Password)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Password error")
+		writePasswordHashError(w, err, "register parent")
 		return
 	}
 
@@ -278,7 +298,7 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := email.SendWelcomeEmailToParent(parent); err != nil {
-		fmt.Printf("Warning: Could not send email to %s: %v\n", parent.Email, err)
+		log.Printf("Warning: Could not send email to %s: %v", parent.Email, err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(struct {
@@ -314,7 +334,8 @@ func (h *ParentHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
-	if err := r.ParseMultipartForm(5 << 20); err != nil {
+	capAvatarUploadBody(w, r)
+	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid avatar upload")
 		return
 	}
@@ -324,7 +345,7 @@ func (h *ParentHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	if header.Size > 5<<20 {
+	if header.Size > maxAvatarUploadBytes {
 		writeJSONError(w, http.StatusBadRequest, "Avatar must be 5 MB or smaller")
 		return
 	}
@@ -442,9 +463,14 @@ func (h *ParentHandler) GetParentChildren(w http.ResponseWriter, r *http.Request
 	for rows.Next() {
 		var child ChildInfo
 		if err := rows.Scan(&child.ID, &child.FullName, &child.RegNumber, &child.Email, &child.Class, &child.Session, &child.AvatarPath); err != nil {
-			continue
+			writeRowsError(w, "linked children", err)
+			return
 		}
 		children = append(children, child)
+	}
+	if err := rows.Err(); err != nil {
+		writeRowsError(w, "linked children", err)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

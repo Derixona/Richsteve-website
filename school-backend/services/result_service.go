@@ -2,16 +2,38 @@ package services
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"math"
 	"sort"
+	"time"
 )
 
 // ResultService handles all result-related calculations and database operations
 type ResultService struct {
 	DB *sql.DB
 }
+
+// The refusals a publish request can be legitimately answered with.
+//
+// PublishResults fails in two ways that are nothing alike: the class is not
+// ready to publish, or a write failed. The first is a normal answer to a
+// well-formed request and the admin can act on it; the second is this server's
+// fault and its detail (a driver error naming the host and role) must not reach
+// the admin. Until these sentinels existed the handler had one branch for both,
+// and answered a failed write with a 400 carrying the driver's text.
+//
+// errors.Is separates them, including through the "validate completion: %w"
+// wrap PublishResults puts around the first one.
+var (
+	// ErrResultsIncomplete means at least one subject in the class is missing a
+	// score for at least one student.
+	ErrResultsIncomplete = errors.New("result compilation is incomplete; cannot publish")
+	// ErrNoSubjectsConfigured means the class has no subjects attached, so
+	// there is nothing to compile.
+	ErrNoSubjectsConfigured = errors.New("no subjects found for class")
+)
 
 // NewResultService creates a new result service instance
 func NewResultService(db *sql.DB) *ResultService {
@@ -185,7 +207,7 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 	}
 
 	if len(classSubjects) == 0 {
-		return false, 0, nil, fmt.Errorf("no subjects found for class")
+		return false, 0, nil, ErrNoSubjectsConfigured
 	}
 
 	// For each subject, check if all students in the class have a result.
@@ -234,7 +256,7 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 		return fmt.Errorf("validate completion: %w", err)
 	}
 	if !complete {
-		return fmt.Errorf("result compilation is incomplete; cannot publish")
+		return ErrResultsIncomplete
 	}
 
 	className := ""
@@ -327,6 +349,40 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 	}
 	defer rows.Close()
 
+	// The admin remarks for this student, keyed by (session, term) NAME.
+	//
+	// `results` denormalises session and term as text while result_remarks keys
+	// them by ID, so the names are the only thing the two tables share. This is
+	// fetched once and looked up per row rather than joined into the query
+	// above: a join would repeat the remark on every one of the student's
+	// subject rows, and any later miscount of that join would multiply the
+	// student's results instead of leaving them alone.
+	//
+	// A failure here degrades the page rather than breaking it -- the scores are
+	// the thing the student came for, and losing them because a remark could not
+	// be read would be the worse outcome.
+	remarks := map[string]string{}
+	remarkRows, err := rs.DB.Query(`
+		SELECT acs.name, t.name, rr.admin_remark
+		FROM result_remarks rr
+		JOIN academic_sessions acs ON acs.id = rr.session_id
+		JOIN terms t ON t.id = rr.term_id
+		WHERE rr.student_id = $1
+	`, studentID)
+	if err != nil {
+		log.Printf("Warning: could not load admin remarks for student %d: %v", studentID, err)
+	} else {
+		for remarkRows.Next() {
+			var sessionName, termName, remark string
+			if err := remarkRows.Scan(&sessionName, &termName, &remark); err != nil {
+				log.Printf("Warning: could not read an admin remark for student %d: %v", studentID, err)
+				continue
+			}
+			remarks[sessionName+"\x00"+termName] = remark
+		}
+		remarkRows.Close()
+	}
+
 	var results []map[string]interface{}
 	for rows.Next() {
 		var subject, grade, remark, term, session, class string
@@ -354,6 +410,9 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 			"class":        class,
 			"position":     position.Int64, // 0 when not yet ranked
 			"published_at": publishedAt.Time,
+			// Empty when the office has not written one for this term. The
+			// student's page shows nothing rather than a placeholder.
+			"admin_remark": remarks[session+"\x00"+term],
 		}
 		results = append(results, result)
 	}
@@ -364,4 +423,297 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 // RoundToTwoDecimals rounds a float to 2 decimal places
 func RoundToTwoDecimals(value float64) float64 {
 	return math.Round(value*100) / 100
+}
+
+// ---------------------------------------------------------------------------
+// The review workspace's two queries.
+//
+// Score ENTRY stays subject-by-subject (one teacher, one subject, one column of
+// marks at a time), but REVIEWING a class is a different question: for this
+// class, this session, this term, who is finished and who is not, and what does
+// each student's full result look like? Answering that per subject would mean
+// opening every subject in turn, which is what the old page forced an admin to
+// do and why nobody could see a half-entered class at a glance.
+//
+// Neither query writes anything. Publishing still goes through PublishResults,
+// which re-runs ValidateResultCompletion, so the review screen can never be the
+// thing that decides a class is finished.
+// ---------------------------------------------------------------------------
+
+// ClassResultRow is one student's line in the class review list: how many of
+// their expected subjects have a score, what they average, and whether their
+// results have already gone out.
+type ClassResultRow struct {
+	StudentID        int     `json:"student_id"`
+	FullName         string  `json:"full_name"`
+	RegNumber        string  `json:"reg_number"`
+	AvatarPath       string  `json:"avatar_path"`
+	SubjectsEntered  int     `json:"subjects_entered"`
+	SubjectsExpected int     `json:"subjects_expected"`
+	Average          float64 `json:"average"`
+	Position         int     `json:"position"`
+	Published        bool    `json:"published"`
+}
+
+// ClassResultOverview returns one row per active student in the class, in
+// alphabetical order.
+//
+// The LEFT JOIN is what makes this a completeness report rather than a list of
+// whoever happens to have scores: a student with nothing entered still appears,
+// with SubjectsEntered at 0, instead of vanishing from the page. That is the
+// whole point -- the students missing from a result are the ones an admin needs
+// to see.
+//
+// subjectsExpected is counted from class_subjects, the same table the score
+// entry page uses to decide which subjects a class even has, so a class whose
+// subject list changes immediately reports different completeness here.
+func (rs *ResultService) ClassResultOverview(classID, sessionID, termID int) ([]ClassResultRow, int, error) {
+	className, sessionName, termName, err := rs.classSessionTermNames(classID, sessionID, termID)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	expected := 0
+	if err := rs.DB.QueryRow(
+		"SELECT COUNT(*) FROM class_subjects WHERE class_id = $1", classID,
+	).Scan(&expected); err != nil {
+		return nil, 0, fmt.Errorf("count expected subjects: %w", err)
+	}
+
+	// GROUP BY s.id is enough: id is the primary key of students, so every other
+	// column of that table is functionally dependent on it.
+	//
+	// avatar_path is selected raw and coalesced in Go rather than as
+	// COALESCE(s.avatar_path, '') in the select list, because the aggregated
+	// form is one more expression Postgres has to prove is dependent on the
+	// grouping key.
+	//
+	// The placeholders are numbered from 1 with no gaps. `results` denormalises
+	// class/session/term as text, so all three joins are on names, and classID
+	// (used above for the expected-subject count and the name lookup) is
+	// deliberately not among the parameters -- a driver-level bind error is what
+	// an unused placeholder buys, not a harmless extra argument.
+	rows, err := rs.DB.Query(`
+		SELECT s.id, s.full_name, s.reg_number, s.avatar_path,
+		       COUNT(r.id)                     AS subjects_entered,
+		       COALESCE(AVG(r.total_score), 0) AS average,
+		       COALESCE(MAX(r.position), 0)    AS position,
+		       COALESCE(BOOL_OR(r.is_published), FALSE) AS published
+		FROM students s
+		LEFT JOIN results r
+		  ON r.student_id = s.id
+		 AND r.class   = $1
+		 AND r.session = $2
+		 AND r.term    = $3
+		WHERE s.class = $1 AND s.status = 'active'
+		GROUP BY s.id
+		ORDER BY s.full_name
+	`, className, sessionName, termName)
+	if err != nil {
+		return nil, 0, fmt.Errorf("class result overview: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]ClassResultRow, 0)
+	for rows.Next() {
+		var row ClassResultRow
+		var avatar sql.NullString
+		if err := rows.Scan(&row.StudentID, &row.FullName, &row.RegNumber, &avatar,
+			&row.SubjectsEntered, &row.Average, &row.Position, &row.Published); err != nil {
+			return nil, 0, fmt.Errorf("scan class result row: %w", err)
+		}
+		row.AvatarPath = avatar.String
+		row.SubjectsExpected = expected
+		row.Average = RoundToTwoDecimals(row.Average)
+		out = append(out, row)
+	}
+	return out, expected, rows.Err()
+}
+
+// SubjectScoreRow is one subject line on a student's result, whether or not a
+// score has been entered for it yet.
+type SubjectScoreRow struct {
+	Subject    string  `json:"subject"`
+	CAScore    float64 `json:"ca_score"`
+	ExamScore  float64 `json:"exam_score"`
+	TotalScore float64 `json:"total_score"`
+	Grade      string  `json:"grade"`
+	Remark     string  `json:"remark"`
+	Entered    bool    `json:"entered"`
+}
+
+// StudentTermResult is one student's complete result for a class/session/term.
+type StudentTermResult struct {
+	StudentID     int               `json:"student_id"`
+	FullName      string            `json:"full_name"`
+	RegNumber     string            `json:"reg_number"`
+	AvatarPath    string            `json:"avatar_path"`
+	ClassName     string            `json:"class"`
+	SessionName   string            `json:"session"`
+	TermName      string            `json:"term"`
+	Subjects      []SubjectScoreRow `json:"subjects"`
+	TotalObtained float64           `json:"total_obtained"`
+	TotalPossible float64           `json:"total_possible"`
+	Average       float64           `json:"average"`
+	Position      int               `json:"position"`
+	ClassSize     int               `json:"class_size"`
+	Published     bool              `json:"published"`
+	// AdminRemark is the office's sentence about this student's WHOLE term,
+	// which is a different thing from the per-subject Remark on each
+	// SubjectScoreRow above ("Excellent"). It lives in result_remarks, keyed by
+	// (student, session, term) -- see migration 018 for why it is not a column
+	// on `results`. Empty here means no remark has been written, which is the
+	// normal state for every result until an admin adds one.
+	AdminRemark string `json:"admin_remark"`
+	// RemarkBy and RemarkAt say who last touched it and when, so the review
+	// screen can show that the sentence currently on screen was written by
+	// someone, at some point, rather than being unattributed text.
+	RemarkBy string `json:"remark_by"`
+	RemarkAt string `json:"remark_at"`
+}
+
+// StudentTermResult assembles one student's full result.
+//
+// The subjects come from class_subjects via a LEFT JOIN, not from the results
+// table, so a subject the student has no score for is still listed -- with
+// Entered false -- rather than silently absent. An admin reviewing a result
+// needs to see "Further Mathematics was never entered", not a shorter list that
+// looks complete.
+//
+// The average is taken over the subjects actually entered. Averaging over
+// every expected subject would report a lower average for a student whose
+// teacher has simply not finished, which is a statement about the office rather
+// than about the student.
+func (rs *ResultService) StudentTermResult(studentID, classID, sessionID, termID int) (StudentTermResult, error) {
+	var out StudentTermResult
+	out.StudentID = studentID
+
+	var avatar sql.NullString
+	if err := rs.DB.QueryRow(
+		"SELECT full_name, reg_number, avatar_path FROM students WHERE id = $1", studentID,
+	).Scan(&out.FullName, &out.RegNumber, &avatar); err != nil {
+		return out, fmt.Errorf("load student: %w", err)
+	}
+	out.AvatarPath = avatar.String
+
+	className, sessionName, termName, err := rs.classSessionTermNames(classID, sessionID, termID)
+	if err != nil {
+		return out, err
+	}
+	out.ClassName = className
+	out.SessionName = sessionName
+	out.TermName = termName
+
+	rows, err := rs.DB.Query(`
+		SELECT sub.name,
+		       COALESCE(r.ca_score, 0), COALESCE(r.exam_score, 0), COALESCE(r.total_score, 0),
+		       COALESCE(r.grade, ''), COALESCE(r.remark, ''),
+		       COALESCE(r.position, 0),
+		       COALESCE(r.is_published, FALSE),
+		       (r.id IS NOT NULL) AS entered
+		FROM class_subjects cs
+		JOIN subjects sub ON sub.id = cs.subject_id
+		LEFT JOIN results r
+		  ON r.student_id = $1
+		 AND r.subject    = sub.name
+		 AND r.class      = $2
+		 AND r.session    = $3
+		 AND r.term       = $4
+		WHERE cs.class_id = $5
+		ORDER BY sub.name
+	`, studentID, className, sessionName, termName, classID)
+	if err != nil {
+		return out, fmt.Errorf("load student result rows: %w", err)
+	}
+	defer rows.Close()
+
+	// Position and Published are per-ROW columns in the query (they live on
+	// `results`, one row per subject), so they are read into locals and folded
+	// into the student-level totals here. Scanning them straight into out.Position
+	// / out.Published would reassign them on every iteration, leaving whatever
+	// the last subject alphabetically happened to carry -- so a student whose
+	// final subject had no score yet would report position 0 and "unpublished"
+	// even though the rest of the result was entered and published.
+	out.Subjects = make([]SubjectScoreRow, 0)
+	enteredCount := 0
+	for rows.Next() {
+		var s SubjectScoreRow
+		var rowPosition int
+		var rowPublished bool
+		if err := rows.Scan(&s.Subject, &s.CAScore, &s.ExamScore, &s.TotalScore,
+			&s.Grade, &s.Remark, &rowPosition, &rowPublished, &s.Entered); err != nil {
+			return out, fmt.Errorf("scan student result row: %w", err)
+		}
+		if s.Entered {
+			enteredCount++
+			out.TotalObtained += s.TotalScore
+			// Position is written identically across a student's rows at publish
+			// time, so any row carrying one is authoritative. Published is a
+			// disjunction: one published subject means the result is out.
+			if rowPosition > 0 {
+				out.Position = rowPosition
+			}
+			if rowPublished {
+				out.Published = true
+			}
+		}
+		out.Subjects = append(out.Subjects, s)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+
+	// Every expected subject is worth 100 (CA 30 + Exam 70), which is where the
+	// CHECK constraints in migration 001 already cap each half.
+	out.TotalPossible = float64(len(out.Subjects)) * 100
+	if enteredCount > 0 {
+		out.Average = RoundToTwoDecimals(out.TotalObtained / float64(enteredCount))
+	}
+	out.TotalObtained = RoundToTwoDecimals(out.TotalObtained)
+
+	// Class size for the "3rd of 24" framing. Counted with the same status
+	// filter as the roster, so it matches the list the admin is looking at.
+	if err := rs.DB.QueryRow(
+		"SELECT COUNT(*) FROM students WHERE class = $1 AND status = 'active'", className,
+	).Scan(&out.ClassSize); err != nil {
+		return out, fmt.Errorf("count class size: %w", err)
+	}
+
+	// The admin remark for this student, this session, this term.
+	//
+	// The lookup is by ID, not by name, and it is keyed on all three: that is
+	// precisely what stops a remark written for one term from appearing against
+	// another. A missing row is not an error -- it is what every result looks
+	// like before an admin has written anything, which is the normal case.
+	var remarkAt sql.NullTime
+	err = rs.DB.QueryRow(
+		"SELECT admin_remark, COALESCE(updated_by, ''), updated_at FROM result_remarks WHERE student_id = $1 AND session_id = $2 AND term_id = $3",
+		studentID, sessionID, termID,
+	).Scan(&out.AdminRemark, &out.RemarkBy, &remarkAt)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return out, fmt.Errorf("load admin remark: %w", err)
+	}
+	if remarkAt.Valid {
+		out.RemarkAt = remarkAt.Time.Format(time.RFC3339)
+	}
+
+	return out, nil
+}
+
+// classSessionTermNames resolves the three display names a result is stored
+// under. `results` denormalises class/session/term as text (migration 001), so
+// every read and write on that table goes through these names rather than IDs
+// -- resolving them in one place is what keeps the review queries agreeing with
+// SaveSubjectResults about which rows belong to the selection.
+func (rs *ResultService) classSessionTermNames(classID, sessionID, termID int) (className, sessionName, termName string, err error) {
+	if err = rs.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
+		return "", "", "", fmt.Errorf("get class name: %w", err)
+	}
+	if err = rs.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
+		return "", "", "", fmt.Errorf("get session name: %w", err)
+	}
+	if err = rs.DB.QueryRow("SELECT name FROM terms WHERE id = $1", termID).Scan(&termName); err != nil {
+		return "", "", "", fmt.Errorf("get term name: %w", err)
+	}
+	return className, sessionName, termName, nil
 }

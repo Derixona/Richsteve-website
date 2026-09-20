@@ -68,17 +68,33 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	switch creds.Role {
 	case "student":
 		var student models.Student
+		// status is fetched alongside the credentials so a self-registered
+		// account that the school office has not yet approved can be stopped
+		// here. See the pending check below.
+		var studentStatus string
 		// LOWER() on BOTH sides makes the lookup case-insensitive: a student
 		// who types their email or registration number with different
 		// capitalisation than it was stored with still logs in, instead of
 		// getting a misleading "invalid credentials" error. identifier was
 		// already trimmed above.
-		if err = h.DB.QueryRow("SELECT id, full_name, password_hashed, role FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)", identifier).Scan(&student.ID, &student.FullName, &student.PasswordHashed, &student.Role); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
+		if err = h.DB.QueryRow("SELECT id, full_name, password_hashed, role, status FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)", identifier).Scan(&student.ID, &student.FullName, &student.PasswordHashed, &student.Role, &studentStatus); err != nil || !helpers.CheckPasswordMatch(student.PasswordHashed, creds.Password) {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
 			return
 		}
 		if strings.ToLower(strings.TrimSpace(student.Role)) != "student" && strings.ToLower(strings.TrimSpace(student.Role)) != "admin" {
 			writeJSONError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		// THE APPROVAL GATE. A student who self-registered through the public
+		// form holds status='pending' until the school office admits them, and
+		// must not receive a token before then -- without this check the whole
+		// registration approval step would be decorative.
+		//
+		// The check sits AFTER password verification on purpose: rejecting on
+		// status first would tell an attacker which email addresses exist
+		// without them proving they know the password.
+		if strings.EqualFold(strings.TrimSpace(studentStatus), models.StudentStatusPending) {
+			writeJSONError(w, http.StatusForbidden, "Your registration is still awaiting approval by the school office. You will be able to log in once it has been approved.")
 			return
 		}
 		userID = strconv.Itoa(student.ID)
@@ -342,7 +358,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	newHash, err := helpers.HashPassword(req.NewPassword)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to secure your new password")
+		writePasswordHashError(w, err, "change password")
 		return
 	}
 

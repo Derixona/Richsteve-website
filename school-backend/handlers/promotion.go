@@ -61,10 +61,14 @@ func (h *PromotionHandler) PromotionPreview(w http.ResponseWriter, r *http.Reque
 	for rows.Next() {
 		var s classStudent
 		if err := rows.Scan(&s.ID, &s.FullName, &s.RegNumber, &s.Gender, &s.Class, &s.Status); err != nil {
-			log.Printf("Error scanning student: %v", err)
-			continue
+			writeRowsError(w, "class roster", err)
+			return
 		}
 		students = append(students, s)
+	}
+	if err := rows.Err(); err != nil {
+		writeRowsError(w, "class roster", err)
+		return
 	}
 
 	resultAction := "promote"
@@ -112,7 +116,7 @@ func (h *PromotionHandler) PromoteStudents(w http.ResponseWriter, r *http.Reques
 	if sessionID == 0 {
 		activeID, _, err := helpers.ActiveAcademicSession(h.DB)
 		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, err.Error())
+			writeAcademicLookupError(w, err, "promote students: active session lookup")
 			return
 		}
 		sessionID = activeID
@@ -203,7 +207,7 @@ func (h *PromotionHandler) GraduateStudents(w http.ResponseWriter, r *http.Reque
 	if sessionID == 0 {
 		activeID, _, err := helpers.ActiveAcademicSession(h.DB)
 		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, err.Error())
+			writeAcademicLookupError(w, err, "graduate students: active session lookup")
 			return
 		}
 		sessionID = activeID
@@ -330,8 +334,8 @@ func (h *PromotionHandler) ListGraduatedStudents(w http.ResponseWriter, r *http.
 		)
 		if err := rows.Scan(&s.ID, &s.FullName, &s.RegNumber, &s.Gender, &s.LastClass,
 			&s.GraduationSession, &graduatedAt, &s.Status, &departedAt, &reason); err != nil {
-			log.Printf("Error scanning graduated student: %v", err)
-			continue
+			writeRowsError(w, "graduated students", err)
+			return
 		}
 		s.StatusLabel = models.StudentStatusLabel(s.Status)
 		s.GraduatedAt = historyDate(graduatedAt)
@@ -340,6 +344,10 @@ func (h *PromotionHandler) ListGraduatedStudents(w http.ResponseWriter, r *http.
 			s.DepartureReason = models.DepartureReasonLabel(reason)
 		}
 		students = append(students, s)
+	}
+	if err := rows.Err(); err != nil {
+		writeRowsError(w, "graduated students", err)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

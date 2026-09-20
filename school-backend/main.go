@@ -1,12 +1,13 @@
 package main
 
 import (
+	"database/sql"
 	"flag"
 	"log"
 	"net/http"
-	"os"
 	"school-backend/database"
 	"school-backend/handlers"
+	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/services"
 
@@ -37,7 +38,31 @@ func main() {
 		return
 	}
 
+	r := newRouter(db)
+
+	// The port comes from helpers so the Paystack callback URL built in
+	// handlers/payment.go resolves to this same server; see helpers/server.go.
+	addr := ":" + helpers.ServerPort()
+
+	log.Printf("Server listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, r))
+}
+
+// newRouter builds the whole route table and returns the router the server
+// serves.
+//
+// It is a function rather than part of main so that the routing itself can be
+// tested -- in particular that an unauthenticated request for an uploaded
+// avatar is refused by the route that checks permissions instead of being
+// answered by the public static file server (see main_test.go). Reading the
+// registrations does not prove which of two overlapping prefixes wins; driving
+// a request through them does.
+//
+// db may be nil for a test that only exercises paths that reject before any
+// handler queries.
+func newRouter(db *sql.DB) *mux.Router {
 	authHandler := &handlers.AuthHandler{DB: db}
+	avatarHandler := &handlers.AvatarHandler{DB: db}
 	studentHandler := &handlers.StudentHandler{DB: db}
 	teacherHandler := &handlers.TeacherHandler{DB: db}
 	parentHandler := &handlers.ParentHandler{DB: db}
@@ -50,13 +75,55 @@ func main() {
 	classManagementHandler := handlers.NewClassManagementHandler(db)
 	promotionHandler := handlers.NewPromotionHandler(db)
 	feeStructureHandler := handlers.NewFeeStructureHandler(db)
+	registrationHandler := handlers.NewStudentRegistrationHandler(db)
+	feedbackHandler := handlers.NewFeedbackHandler(db)
 	paymentHandler.PaystackService = services.NewPaystackService()
 
 	r := mux.NewRouter()
 
-	// Static files
-	r.PathPrefix("/static/assets/img/").Handler(http.StripPrefix("/static/assets/img/", http.FileServer(http.Dir("../img/"))))
-	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/", http.FileServer(http.Dir("./frontend/static/"))))
+	// Security headers, applied to EVERY response including the static files
+	// below. Registered before the routes so nothing can be added ahead of it
+	// and escape it; see middleware/security.go for what each header buys and
+	// why the CSP is shaped the way it is.
+	r.Use(middleware.SecurityHeaders)
+
+	// Uploaded profile photographs.
+	//
+	// These live under the same on-disk tree as the public assets, so the
+	// generic /static/ mount below would serve them to anyone who asked. It is
+	// moved out of the way two ways, and it needs both:
+	//
+	//  1. This route, registered BEFORE that mount. gorilla/mux matches in
+	//     registration order, so the first route to claim the prefix is the one
+	//     that answers -- and this one checks who is asking before it opens
+	//     anything (handlers/avatars.go).
+	//  2. helpers.NoUploadsServed on the public handler below, so the file
+	//     server refuses the uploads subtree even if these two lines are ever
+	//     reordered. The protection must not rest on the order of two
+	//     registrations that look interchangeable.
+	//
+	// Uploads are untouched: the handlers write the same files to the same
+	// places and store the same paths, and every template keeps using the stored
+	// path, because that URL is now the protected one.
+	r.Handle("/static/uploads/{rest:.*}",
+		middleware.AuthMiddleWare(db)(http.HandlerFunc(avatarHandler.ServeAvatar))).Methods("GET", "HEAD")
+
+	// Static files.
+	//
+	// Both prefixes are mounted on the ROOT router, ahead of the authenticated
+	// subrouter below, so everything they serve is public by construction --
+	// which is the point for stylesheets, scripts and site images, and the
+	// reason uploads are claimed above before either of them is registered.
+	// NoDirectoryListing stops http.FileServer answering a directory request
+	// with a generated index: without it, GET /static/uploads/avatars/ listed
+	// every avatar filename on the system to anyone who asked.
+	imgDir := "../img/"
+	staticDir := "./frontend/static/"
+	r.PathPrefix("/static/assets/img/").Handler(http.StripPrefix("/static/assets/img/",
+		helpers.NoDirectoryListing(imgDir)(http.FileServer(http.Dir(imgDir)))))
+	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/",
+		helpers.NoUploadsServed("uploads")(
+			helpers.NoDirectoryListing(staticDir)(http.FileServer(http.Dir(staticDir))))))
 
 	// Page routes
 	r.HandleFunc("/", pageHandler.Home).Methods("GET")
@@ -82,22 +149,48 @@ func main() {
 	adminPage("/admin/parents", pageHandler.AdminParents)
 	adminPage("/admin/registration", pageHandler.Registration)
 	adminPage("/admin/students", pageHandler.Students)
+	adminPage("/admin/pending-students", pageHandler.PendingStudents)
 	adminPage("/admin/teachers", pageHandler.Teachers)
 	adminPage("/admin/emails", pageHandler.Emails)
 	adminPage("/admin/payments", pageHandler.Payments)
 	adminPage("/admin/attendance", pageHandler.Attendance)
+	// Attendance HISTORY is a separate page from /admin/attendance, which marks
+	// today's register. Reviewing weeks of records and writing today's are
+	// different jobs on the same data; see PageHandler.TeacherAttendanceHistory.
+	adminPage("/admin/attendance-history", pageHandler.TeacherAttendanceHistory)
 	adminPage("/admin/results", pageHandler.Results)
 	adminPage("/admin/classes", pageHandler.ClassManagement)
 	adminPage("/admin/academic-sessions", pageHandler.AcademicSessions)
 	adminPage("/admin/promotion", pageHandler.Promotion)
 	adminPage("/admin/graduated-students", pageHandler.GraduatedStudents)
 	adminPage("/admin/fees", pageHandler.FeeStructures)
+	// Visitor feedback. ADMIN ONLY, and that is the point of the whole feature:
+	// this table holds complaints about the school and, occasionally, about the
+	// staff who would otherwise be reading it. It is registered with adminPage
+	// (RequireRole("admin")) and NOT with staffPage, so an ADMIN STAFF account
+	// is refused by the router even though it can reach every other admin page
+	// below. The JSON endpoints are guarded the same way further down, and each
+	// handler re-checks the role itself.
+	adminPage("/admin/feedback", pageHandler.AdminFeedback)
 	staffPage("/admin-staff/dashboard", pageHandler.AdminStaffDashboard)
 	staffPage("/admin-staff/add-student", pageHandler.AdminStaffAddStudent)
+	staffPage("/admin-staff/pending-students", pageHandler.PendingStudents)
 	staffPage("/admin-staff/add-parent", pageHandler.AdminStaffAddParent)
-	staffPage("/admin-staff/results", pageHandler.AdminStaffResults)
+	// One result workspace for admin staff. "/admin-staff/results" and
+	// "/admin-staff/result-compilation" used to render a second, different
+	// result implementation for the same job; both were retired, and
+	// admin/results.html with them. /admin/results above now renders this same
+	// template, so admin and staff review results the same way.
+	//
+	// This page REVIEWS and PUBLISHES. It does not enter marks, and neither does
+	// any other page left for an admin or admin-staff account: entering subject
+	// scores is the teacher's job at /teacher/score-entry, enforced server-side
+	// by ResultHandler.authorizeScoreWrite. The admin and admin-staff
+	// score-entry pages that used to sit here ("/admin/score-entry" and
+	// "/admin-staff/score-entry") are gone, with their handlers and the
+	// admin-staff/score-entry.html template.
 	staffPage("/admin-staff/result-entry", pageHandler.AdminStaffResultEntry)
-	staffPage("/admin-staff/result-compilation", pageHandler.AdminStaffResultCompilation)
+	staffPage("/admin-staff/attendance-history", pageHandler.TeacherAttendanceHistory)
 	staffPage("/admin-staff/classes", pageHandler.ClassManagement)
 	staffPage("/admin-staff/promotion", pageHandler.Promotion)
 	staffPage("/admin-staff/graduated-students", pageHandler.GraduatedStudents)
@@ -115,10 +208,65 @@ func main() {
 	parentPage("/parent/result", pageHandler.ParentResult)
 	parentPage("/parent/news", pageHandler.News)
 	teacherPage("/teacher/dashboard", pageHandler.TeacherDashboard)
+	// Where a teacher enters subject scores. Its class and subject dropdowns
+	// come from the teacher's own assignments, and every write is re-checked
+	// server-side against the same table.
+	teacherPage("/teacher/score-entry", pageHandler.TeacherScoreEntry)
 	teacherPage("/teacher/settings", pageHandler.TeacherSettings)
 
 	// Public API routes
-	r.HandleFunc("/login", authHandler.Login).Methods("POST")
+	//
+	// Login is the one endpoint on this server that accepts a password, so it
+	// is the one endpoint that needs a cap on how many times it can be asked.
+	// The limiter counts FAILED attempts per client address and wraps only this
+	// route; see middleware/login_ratelimit.go for the thresholds and for why a
+	// success clears the count.
+	r.Handle("/login", middleware.LoginRateLimit()(http.HandlerFunc(authHandler.Login))).Methods("POST")
+
+	// Liveness/readiness probe for the deployment platform. Public by
+	// construction -- a probe presenting no session cannot use a route that
+	// requires one -- so it returns a fixed status word and no detail; see
+	// handlers/health.go.
+	r.HandleFunc("/health", handlers.Health(db)).Methods("GET")
+
+	// Public student self-registration. This is a SEPARATE path from
+	// /student/register below, which stays admin/staff-only: that endpoint
+	// creates an immediately-active student, whereas this one creates a
+	// 'pending' account that cannot log in until the school office approves it
+	// (see handlers/registration.go and AuthHandler.Login).
+	r.HandleFunc("/register", pageHandler.RegisterPage).Methods("GET")
+	r.HandleFunc("/register", registrationHandler.PublicRegisterStudent).Methods("POST")
+
+	// Public visitor feedback. Both verbs are on the ROOT router, so the form
+	// is reachable by someone who has never signed in -- which is the entire
+	// point: a visitor reporting a problem with the website has no account to
+	// sign in with.
+	//
+	// POST /feedback is the only endpoint on this server that accepts a write
+	// from an anonymous caller without a signature (the other is the Paystack
+	// webhook, which proves itself with an HMAC). It is therefore treated as
+	// hostile input throughout: see handlers/feedback.go, which caps the body,
+	// rate limits by peer address, validates every field server-side, and
+	// returns a fixed message rather than any database detail.
+	r.HandleFunc("/feedback", pageHandler.FeedbackForm).Methods("GET")
+	r.HandleFunc("/feedback", feedbackHandler.SubmitFeedback).Methods("POST")
+
+	// Paystack's payment webhook. Public by necessity, and the one route on this
+	// server that is deliberately reachable without a session.
+	//
+	// Paystack calls it from its own servers, which hold no account here and
+	// send no JWT -- registering it on the `protected` subrouter below would
+	// reject every delivery with a 401, and because Paystack retries silently,
+	// the result would look like nothing was wrong while no payment was ever
+	// recorded. The request proves who sent it with an HMAC-SHA512 signature
+	// over the body, keyed by PAYSTACK_SECRET_KEY, which PaystackWebhook
+	// verifies before reading anything else in the request.
+	//
+	// See handlers/payment_webhook.go. The student-facing callback at
+	// /payment/verify is unchanged and still works; this is the independent
+	// server-to-server path that records a payment when the student's browser
+	// never comes back.
+	r.HandleFunc("/payment/webhook", paymentHandler.PaystackWebhook).Methods("POST")
 
 	// Protected API routes
 	protected := r.PathPrefix("/").Subrouter()
@@ -142,6 +290,14 @@ func main() {
 	// Students may upload their own avatar; the handler also verifies the
 	// caller actually has a students row before saving anything.
 	protected.Handle("/student/avatar", middleware.RequireAnyRole("student")(http.HandlerFunc(adminSettingsHandler.UpdateStudentAvatar))).Methods("POST")
+	// Self-registration approval queue. Registered under /registration/ rather
+	// than /student/{id}/approve so it cannot be shadowed by the /student/{id}
+	// routes above, whose {id} wildcard would otherwise swallow the literal
+	// segment. Both handlers scope their writes to status='pending' in SQL, so
+	// neither can be used to alter or remove a real, admitted student.
+	protected.Handle("/registration/pending", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(registrationHandler.ListPendingStudents))).Methods("GET")
+	protected.Handle("/registration/{id}/approve", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(registrationHandler.ApproveStudent))).Methods("POST")
+	protected.Handle("/registration/{id}/reject", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(registrationHandler.RejectStudent))).Methods("POST")
 
 	protected.Handle("/teacher/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(teacherHandler.RegisterTeachers))).Methods("POST")
 	// Teachers may upload their own avatar. Without the role guard any signed-in
@@ -153,6 +309,28 @@ func main() {
 	protected.HandleFunc("/teacher/{id}", teacherHandler.GetTeacherByID).Methods("GET")
 	protected.Handle("/teacher/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(teacherHandler.DeleteTeacherByID))).Methods("DELETE")
 	protected.Handle("/teacher/{id}/attendance", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(teacherHandler.MarkAttendance))).Methods("PUT")
+	// Teacher attendance history -- READ ONLY. Admin and admin staff only: the
+	// register covers every employee, and there is no ownership rule that would
+	// let a teacher read the staff roll. Marking attendance is the separate
+	// route above and is unchanged.
+	protected.Handle("/attendance/history", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(teacherHandler.GetTeacherAttendanceHistory))).Methods("GET")
+	// Teaching assignments: which (class, subject) pairs a teacher may enter
+	// marks for. This is the record the whole teacher score-entry model is
+	// checked against.
+	//
+	// Reading is open to admin, staff AND teachers -- a teacher has to be able
+	// to see what they are allowed to enter, and the handler narrows a teacher
+	// to their own row. Writing is admin-only, because granting score-entry
+	// authority is a staffing decision and admin staff are explicitly not
+	// permitted to change who may write marks.
+	protected.Handle("/teacher/{id}/assignments", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(resultHandler.GetTeacherAssignments))).Methods("GET")
+	protected.Handle("/teacher/{id}/assignments", middleware.RequireAnyRole("admin")(http.HandlerFunc(resultHandler.CreateTeacherAssignment))).Methods("POST")
+	protected.Handle("/teacher/assignments/{assignmentID}", middleware.RequireAnyRole("admin")(http.HandlerFunc(resultHandler.DeleteTeacherAssignment))).Methods("DELETE")
+	// The calling teacher's OWN assignments. Separate from /teacher/{id}/assignments
+	// so the score-entry page never has to name a teacher ID at all, and so the
+	// school-wide class list is never in the response body of a request a
+	// teacher is allowed to make.
+	protected.Handle("/result/my-assignments", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.GetMyTeachingAssignments))).Methods("GET")
 
 	protected.Handle("/parent/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(parentHandler.RegisterParent))).Methods("POST")
 	protected.Handle("/parent/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(parentHandler.GetAllParents))).Methods("GET")
@@ -169,14 +347,79 @@ func main() {
 	protected.HandleFunc("/result/sessions", resultHandler.GetAcademicSessions).Methods("GET")
 	protected.HandleFunc("/result/terms", resultHandler.GetTerms).Methods("GET")
 	protected.Handle("/result/classes", middleware.RequireRole("admin", "staff")(http.HandlerFunc(resultHandler.GetClasses))).Methods("GET")
-	protected.Handle("/result/subjects-for-class", middleware.RequireRole("admin", "staff")(http.HandlerFunc(resultHandler.GetSubjectsForClass))).Methods("GET")
-	protected.Handle("/result/students-for-class", middleware.RequireRole("admin", "staff")(http.HandlerFunc(resultHandler.GetStudentsForClassAndSubject))).Methods("GET")
-	protected.Handle("/result/save", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.SaveSubjectResults))).Methods("POST")
+	// The class timetable. Admin and staff read it to review; a teacher reads it
+	// scoped to their OWN assignments (the handler joins teacher_assignments),
+	// which is why the teacher role appears here at all.
+	protected.Handle("/result/subjects-for-class", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(resultHandler.GetSubjectsForClass))).Methods("GET")
+
+	// ---------------------------------------------------------------------
+	// SCORE WRITE. TEACHERS ONLY.
+	//
+	// These four routes are the only way a subject score enters the database,
+	// and they are the reason the model changed: admin and admin staff no longer
+	// enter marks. The route guard is teacher-only and the handlers re-check it,
+	// because a role guard alone is not the whole rule -- a teacher may only
+	// write the (class, subject) pairs an administrator has assigned to them,
+	// which is checked in ResultHandler.authorizeScoreWrite against
+	// teacher_assignments on every request.
+	//
+	// Expect a 403 from an admin or admin staff account here. That is the
+	// intended behaviour now, not a bug: their result workspace is the review
+	// and publish flow at /result/class-overview, /result/admin-remark,
+	// /result/compile and /result/publish below.
+	// ---------------------------------------------------------------------
+	protected.Handle("/result/students-for-class", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.GetStudentsForClassAndSubject))).Methods("GET")
+	protected.Handle("/result/save", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.SaveSubjectResults))).Methods("POST")
+	// Batch save: the whole score sheet in one request, validated in full and
+	// written in one transaction. This is what the score-entry grid's "Save All"
+	// calls, and it exists because typing marks that never reached the database
+	// was a silent loss -- the teacher saw no error, and the work was gone.
+	//
+	// /result/save above is unchanged and still works; it saves one subject at a
+	// time and is kept for the flows that already use it.
+	protected.Handle("/result/save-batch", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.SaveResultsBatch))).Methods("POST")
+	// The admin's remark about a student's whole term. Persisted in
+	// result_remarks, keyed (student, session, term) so one term's remark can
+	// never overwrite another's. Admin and staff only -- a student only ever
+	// reads a remark, and only on a published result.
+	protected.Handle("/result/admin-remark", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.SetAdminRemark))).Methods("POST")
 	protected.Handle("/result/compile", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.CompileResults))).Methods("GET")
 	protected.Handle("/result/publish", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.PublishResults))).Methods("POST")
-	protected.HandleFunc("/result/my-results", resultHandler.GetStudentResults).Methods("GET")
-	protected.HandleFunc("/result/my", resultHandler.GetStudentResults).Methods("GET")
-	protected.HandleFunc("/result/child-results", resultHandler.GetParentChildResults).Methods("GET")
+	// The result-review workspace: for one class/session/term, every student
+	// with their completion status, and one student's full result on demand.
+	//
+	// These are the read side of result entry, kept separate from
+	// /result/students-for-class above because that endpoint is scoped to a
+	// SINGLE subject -- it answers "who is in this class, and what did each of
+	// them score in this one subject". These answer "is this class finished,
+	// and what does this student's whole result look like", which is the
+	// question an admin reviewing before publish actually has.
+	//
+	// Both handlers re-check the role themselves, so a future change to this
+	// wiring cannot silently open the review of every student's result to a
+	// teacher, student or parent.
+	protected.Handle("/result/class-overview", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.GetClassResultOverview))).Methods("GET")
+	protected.Handle("/result/student-result", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.GetStudentTermResult))).Methods("GET")
+	// A student reading their OWN results. The role guard is load-bearing and
+	// not merely tidy: GetStudentResults resolves the caller's user ID straight
+	// against students.id, and this codebase has already documented that IDs
+	// collide across the students/teachers/parents tables (the three are
+	// separate sequences). Without the guard, a teacher or parent whose numeric
+	// ID happens to match a student's would be handed that student's results.
+	protected.Handle("/result/my-results", middleware.RequireRole("student")(http.HandlerFunc(resultHandler.GetStudentResults))).Methods("GET")
+	// /result/my is a redundant alias of /result/my-results kept for
+	// backward compatibility. Nothing in this repository calls it (verified by
+	// searching every file, not just templates), but a browser still holding a
+	// cached copy of an older results page would request it, and removing it
+	// would turn that into a 404. It carries the same guard as its sibling so
+	// the alias cannot become the softer way in.
+	protected.Handle("/result/my", middleware.RequireRole("student")(http.HandlerFunc(resultHandler.GetStudentResults))).Methods("GET")
+	// A parent reading a linked child's results. GetParentChildResults does
+	// check parent_children before returning anything, but the route itself was
+	// reachable by every authenticated role -- and with IDs colliding across
+	// tables, "every authenticated role" is how a student reaches another
+	// student's results by presenting a parent ID that matches.
+	protected.Handle("/result/child-results", middleware.RequireRole("parent")(http.HandlerFunc(resultHandler.GetParentChildResults))).Methods("GET")
 	// Deleting a result is restricted to the MAIN ADMIN only. Admin staff can
 	// create/edit/compile/publish (routes above) but never delete -- enforced
 	// here on the backend, and re-checked inside the handler.
@@ -190,12 +433,31 @@ func main() {
 	protected.Handle("/admin/password", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.ChangeAdminPassword))).Methods("PUT")
 	protected.Handle("/admin/profile", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.GetAdminProfile))).Methods("GET")
 
+	// Visitor feedback management. RequireRole("admin") and NOT
+	// RequireAnyRole("admin", "staff"), because admin staff must not reach
+	// these: the router refuses the request before the handler runs, and each
+	// handler also re-checks the role, so hiding the sidebar link is never what
+	// is protecting this.
+	//
+	// The path shapes are distinct by segment count -- /admin/feedback/{id} is
+	// three segments and /admin/feedback/{id}/status is four -- so no route can
+	// shadow another, and the literal page route registered earlier on the root
+	// router is a different path entirely.
+	protected.Handle("/admin/feedback/{id}", middleware.RequireRole("admin")(http.HandlerFunc(feedbackHandler.AdminFeedbackDetail))).Methods("GET")
+	protected.Handle("/admin/feedback/{id}/status", middleware.RequireRole("admin")(http.HandlerFunc(feedbackHandler.AdminFeedbackSetStatus))).Methods("PUT")
+	protected.Handle("/admin/feedback/{id}/notes", middleware.RequireRole("admin")(http.HandlerFunc(feedbackHandler.AdminFeedbackSetNotes))).Methods("PUT")
+
 	// Academic session & term management (admin/staff)
 	protected.Handle("/academic/current", middleware.RequireAnyRole("admin", "staff", "teacher", "student", "parent")(http.HandlerFunc(academicSessionHandler.CurrentAcademic))).Methods("GET")
 	protected.Handle("/academic/sessions", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(academicSessionHandler.ListSessions))).Methods("GET")
 	protected.Handle("/academic/sessions", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.CreateSession))).Methods("POST")
 	protected.Handle("/academic/sessions/{id}/activate", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.ActivateSession))).Methods("PUT")
 	protected.Handle("/academic/sessions/{id}/close", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.CloseSession))).Methods("PUT")
+	// Student registration window -- deliberately admin-only, not admin/staff.
+	// Reading the session list is a staff task (ListSessions above); deciding
+	// whether the school is accepting applicants is not. See
+	// handlers/academic_session.go SetRegistration.
+	protected.Handle("/academic/sessions/{id}/registration", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.SetRegistration))).Methods("PUT")
 	protected.Handle("/academic/sessions/{id}/terms", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.CreateTerm))).Methods("POST")
 	protected.Handle("/academic/terms/{id}/activate", middleware.RequireAnyRole("admin")(http.HandlerFunc(academicSessionHandler.ActivateTerm))).Methods("PUT")
 
@@ -219,7 +481,20 @@ func main() {
 
 	// Student avatar route is registered with the other student routes above.
 
-	protected.Handle("/payment/record", middleware.RequireAnyRole("student", "admin")(http.HandlerFunc(paymentHandler.RecordPayment))).Methods("POST")
+	// NOTE: a "/payment/record" route used to live here. It is gone, and the
+	// handler with it. Two independent problems justified removing it:
+	//
+	//   1. Nothing called it. Searching every file in the repository (not just
+	//      templates) found no fetch(), form action or link to it -- only its
+	//      own definition and this registration.
+	//   2. It could not work for anyone. RecordPayment used the CALLER's user ID
+	//      as the student ID, so an admin calling it recorded a payment against
+	//      whichever student happened to share that number (IDs collide across
+	//      the students/teachers/parents tables). And it never set
+	//      payment_status, which defaults to 'pending' -- so its rows could
+	//      never count toward a balance, because every balance query sums only
+	//      payment_status = 'success'. The Paystack initialize/verify flow
+	//      replaced the capability it was reaching for.
 	protected.Handle("/payment/all", middleware.RequireAnyRole("student", "admin", "staff", "parent")(http.HandlerFunc(paymentHandler.GetAllPayment))).Methods("GET")
 	protected.Handle("/payment/outstanding", middleware.RequireAnyRole("student")(http.HandlerFunc(paymentHandler.GetOutstandingFees))).Methods("GET")
 	protected.Handle("/payment/initialize", middleware.RequireAnyRole("student")(http.HandlerFunc(paymentHandler.InitializePayment))).Methods("POST")
@@ -235,13 +510,5 @@ func main() {
 	// log.Print("Server Running on http://localhost:9000")
 	// log.Fatal(http.ListenAndServe(":9000", r))
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "3000"
-	}
-
-	addr := ":" + port
-
-	log.Printf("Server listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, r))
+	return r
 }

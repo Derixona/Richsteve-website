@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"html/template"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -58,6 +59,73 @@ func stripComments(source string) string {
 	return strings.Join(lines, "\n")
 }
 
+// storageRead matches a browser-storage read of an authentication value.
+var storageRead = regexp.MustCompile(`localStorage\.getItem\(\s*["'](token|role)["']\s*\)`)
+
+// TestAuthStorageReadsHaveASessionStorageFallback guards the invariant that
+// makes the login page's "Keep me signed in" checkbox safe.
+//
+// That checkbox decides which store the token is written to: localStorage when
+// ticked (survives closing the browser) and sessionStorage when not (discarded
+// with the tab). The choice only works if every page that READS the token
+// accepts either store. A page that reads localStorage alone does not merely
+// lose the token after a restart -- it fails immediately for anyone who left
+// the box unticked, because the value was never in localStorage to begin with.
+//
+// Twenty-six reads across ten templates had exactly that gap, which is why the
+// checkbox had never been wired to anything. This test keeps it wired: each
+// read must carry the "|| sessionStorage.getItem(...)" fallback on the same
+// statement.
+//
+// It is deliberately a lint rather than a runtime test -- exercising it would
+// need a browser, and the failure it prevents is a one-line omission that is
+// invisible until someone untickes a checkbox.
+func TestAuthStorageReadsHaveASessionStorageFallback(t *testing.T) {
+	for _, path := range frontendFiles(t, ".html", ".js") {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+
+		for i, line := range strings.Split(string(content), "\n") {
+			if !storageRead.MatchString(line) {
+				continue
+			}
+			if strings.Contains(line, "sessionStorage") {
+				continue
+			}
+			t.Errorf("%s:%d reads the auth token from localStorage with no "+
+				"sessionStorage fallback:\n\t%s\n"+
+				"A user who leaves \"Keep me signed in\" unticked has their token in "+
+				"sessionStorage only, so this read yields null and the request is "+
+				"sent without a usable token.",
+				path, i+1, strings.TrimSpace(line))
+		}
+	}
+}
+
+// TestTemplatesParse guards against shipping a template with a syntax error.
+// html/template reports such an error at render time, which means a typo in a
+// page's markup would otherwise surface only when someone opens that one page
+// (and, in production, only as a generic "something went wrong" message).
+// Parsing every template here turns that into a build-time failure instead.
+//
+// Parsing standalone is sufficient and is deliberately what this test does:
+// parse errors are syntactic, and the per-page sets are assembled by render()
+// at request time from these same files. Whether a template *executes* is
+// covered separately by the page tests.
+func TestTemplatesParse(t *testing.T) {
+	for _, path := range frontendFiles(t, ".html") {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if _, err := template.New(filepath.Base(path)).Parse(string(content)); err != nil {
+			t.Errorf("%s does not parse: %v", path, err)
+		}
+	}
+}
+
 // TestNoBrowserDialogs enforces the house rule that user feedback goes through
 // the shared notify.js helpers (showToast / openModal / confirmAction) rather
 // than the browser's own alert() and confirm() dialogs, which block the page
@@ -107,17 +175,187 @@ func TestNoStockFaceAsPlaceholder(t *testing.T) {
 // TestDefaultAvatarAssetExists makes sure the placeholder every profile card
 // and print sheet falls back to is actually on disk -- a missing file would
 // render as a broken-image icon on every account without a photo.
+//
+// The expected path is DERIVED from the defaultAvatar constant rather than
+// hard-coded, so swapping the placeholder cannot leave this test asserting a
+// file the application no longer serves. What must hold either way is that
+// whatever the app falls back to resolves to a real, non-empty file.
 func TestDefaultAvatarAssetExists(t *testing.T) {
-	path := filepath.Join("..", "frontend", "static", "assets", "img", "default-avatar.svg")
+	const servedPrefix = "/static/assets/img/"
+
+	if !strings.HasPrefix(defaultAvatar, servedPrefix) {
+		t.Fatalf("defaultAvatar constant %q is not served from %s", defaultAvatar, servedPrefix)
+	}
+	filename := strings.TrimPrefix(defaultAvatar, servedPrefix)
+	if filename == "" || strings.Contains(filename, "/") {
+		t.Fatalf("defaultAvatar constant %q does not name a file directly under %s", defaultAvatar, servedPrefix)
+	}
+
+	path := filepath.Join(imgPrefixServedFrom(t), filename)
 	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatalf("default avatar asset missing: %v", err)
+		t.Fatalf("default avatar asset missing at %s (served for %s): %v", path, defaultAvatar, err)
 	}
 	if info.Size() == 0 {
-		t.Fatal("default avatar asset is empty")
+		t.Fatalf("default avatar asset %s is empty", path)
 	}
-	if defaultAvatar != "/static/assets/img/default-avatar.svg" {
-		t.Fatalf("defaultAvatar constant %q does not point at the asset on disk", defaultAvatar)
+}
+
+// imgPrefixServedFrom works out which directory on disk answers requests for
+// /static/assets/img/.
+//
+// This matters more than it looks. main.go registers that prefix against a
+// DIFFERENT directory from the general /static/ handler, and because gorilla
+// mux matches routes in registration order, the more specific prefix always
+// wins. A file that exists under frontend/static/assets/img/ but not under
+// the directory named here is therefore not merely served from the wrong
+// place -- it is unreachable, because the request never falls through to the
+// second route. Reading the directory out of main.go means these tests follow
+// the route wherever it points, rather than hard-coding an answer that can
+// drift out of date.
+func imgPrefixServedFrom(t *testing.T) string {
+	t.Helper()
+
+	source, err := os.ReadFile(filepath.Join("..", "main.go"))
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+
+	// The registration can be written inline or split across several lines, and
+	// the directory can be a literal or a local variable declared above it --
+	// main.go now names the two static roots (imgDir, staticDir) so both routes
+	// read the same way and cannot drift apart. Both shapes are resolved here
+	// rather than pinning one spelling, so tidying the route wiring does not
+	// force an edit to this test.
+	//
+	// The window is bounded so the scan cannot run past this route and pick up
+	// the general /static/ handler's directory instead.
+	const windowSize = 300
+	start := strings.Index(string(source), `PathPrefix("/static/assets/img/")`)
+	if start < 0 {
+		t.Fatalf("could not find the /static/assets/img/ route in main.go -- has the wiring changed?")
+	}
+	window := string(source)[start:]
+	if len(window) > windowSize {
+		window = window[:windowSize]
+	}
+
+	// Shape 1: http.Dir("../img/")
+	servedDir := ""
+	if literal := regexp.MustCompile(`http\.Dir\("([^"]+)"\)`).FindStringSubmatch(window); literal != nil {
+		servedDir = literal[1]
+	}
+
+	// Shape 2: http.Dir(imgDir), with imgDir declared elsewhere in main.go.
+	if servedDir == "" {
+		identifier := regexp.MustCompile(`http\.Dir\(([A-Za-z_][A-Za-z0-9_]*)\)`).FindStringSubmatch(window)
+		if identifier == nil {
+			t.Fatalf("could not find the /static/assets/img/ route in main.go -- has the wiring changed?")
+		}
+		// Anchored to a declaration at the start of a line so a mention of the
+		// same name inside a string or a call cannot be mistaken for it.
+		declaration := regexp.MustCompile(
+			`(?m)^\s*` + regexp.QuoteMeta(identifier[1]) + `\s*:=\s*"([^"]+)"`,
+		).FindStringSubmatch(string(source))
+		if declaration == nil {
+			t.Fatalf("/static/assets/img/ is served from the variable %q, but main.go has no "+
+				"`%s := \"...\"` declaration to resolve it to a directory", identifier[1], identifier[1])
+		}
+		servedDir = declaration[1]
+	}
+
+	// main.go's paths are relative to the server's working directory
+	// (school-backend/); this test binary runs in handlers/, one level down.
+	dir := filepath.Join("..", servedDir)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("/static/assets/img/ is served from %q (= %s from this test's working directory), "+
+			"which is not a directory; every image under that prefix would 404", servedDir, dir)
+	}
+	return dir
+}
+
+// TestStaticImageReferencesResolve is the regression test for a bug where
+// /static/assets/img/default-avatar.svg -- the fallback baked into eleven
+// templates and notify.js -- lived in a directory the /static/assets/img/
+// route does not serve. Every profile card, class list and printed result
+// sheet without a photo therefore rendered a broken-image icon.
+//
+// It asserts the general rule rather than that one file: every image the
+// browser is told to load from /static/assets/img/ must exist in the
+// directory that prefix is actually served from.
+func TestStaticImageReferencesResolve(t *testing.T) {
+	servedFrom := imgPrefixServedFrom(t)
+
+	// Deliberately only matches a literal filename directly after the prefix,
+	// so a dynamically built URL (an uploaded avatar, say) is not mistaken for
+	// a shipped static asset.
+	reference := regexp.MustCompile(`/static/assets/img/([A-Za-z0-9._-]+)`)
+
+	seen := map[string]string{} // filename -> first file that references it
+	for _, path := range frontendFiles(t, ".html", ".js") {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		for _, match := range reference.FindAllStringSubmatch(string(content), -1) {
+			if _, ok := seen[match[1]]; !ok {
+				seen[match[1]] = path
+			}
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatal("no /static/assets/img/ references found -- has the markup changed?")
+	}
+
+	for filename, firstSeen := range seen {
+		info, err := os.Stat(filepath.Join(servedFrom, filename))
+		if err != nil {
+			t.Errorf("%s references /static/assets/img/%s but it is not in %s, the directory that "+
+				"prefix is served from -- the browser gets a 404", firstSeen, filename, servedFrom)
+			continue
+		}
+		if info.Size() == 0 {
+			t.Errorf("/static/assets/img/%s (first referenced by %s) is empty", filename, firstSeen)
+		}
+	}
+}
+
+// TestAdminRegistrationPanelIsTeacherAndParentOnly encodes the split between
+// the two ways an account can be created:
+//
+//	PUBLIC  -- students register themselves at /register
+//	ADMIN   -- the Registration panel creates teachers and parents only
+//
+// A student reappearing in the admin panel would mean two student-intake paths
+// that can drift apart, which is exactly what the split is meant to prevent.
+func TestAdminRegistrationPanelIsTeacherAndParentOnly(t *testing.T) {
+	panel, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "admin", "registration.html"))
+	if err != nil {
+		t.Fatalf("read admin registration panel: %v", err)
+	}
+	panelSource := string(panel)
+
+	if !strings.Contains(panelSource, `value="teacher"`) || !strings.Contains(panelSource, `value="parent"`) {
+		t.Error("admin registration panel no longer offers the teacher and parent categories")
+	}
+	if strings.Contains(panelSource, `value="student"`) {
+		t.Error("admin registration panel offers a Student category again; students must " +
+			"self-register at /register so there is one intake path, not two")
+	}
+	if strings.Contains(panelSource, "/student/register") {
+		t.Error("admin registration panel posts to /student/register; that endpoint belongs to " +
+			"the admin-staff add-student page, not this panel")
+	}
+
+	// The endpoint must stay alive regardless: the admin-staff page still uses
+	// it, and the public form is a separate handler on its own route.
+	staffPage, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "admin-staff", "add-student.html"))
+	if err != nil {
+		t.Fatalf("read admin-staff add-student page: %v", err)
+	}
+	if !strings.Contains(string(staffPage), "/student/register") {
+		t.Error("admin-staff add-student page no longer posts to /student/register -- if that " +
+			"endpoint really is unused, remove it from main.go deliberately rather than by drift")
 	}
 }
 

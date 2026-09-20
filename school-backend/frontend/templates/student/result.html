@@ -95,6 +95,12 @@
         <tbody id="resultsBody"></tbody>
       </table>
       </div>
+
+      <!-- The office's remark about the whole term.
+           It is per term, not per subject, so it is shown once per term below
+           the table rather than repeated down a column -- the same sentence
+           printed against fifteen subjects reads as fifteen remarks. -->
+      <div id="adminRemarks" class="admin-remarks" hidden></div>
     </div>
   </div>
 </main>
@@ -110,6 +116,7 @@
     const resultMetaChip = document.getElementById("resultMetaChip");
     const printButton = document.getElementById("printResultsBtn");
     const printTermSelect = document.getElementById("printTermSelect");
+    const adminRemarksBox = document.getElementById("adminRemarks");
 
     // Who the sheet is for. For a student it is themselves; for a parent it
     // is whichever child is selected. Never placeholder text -- these come
@@ -135,15 +142,44 @@
       results.forEach(function (r) {
         const key = (r.session || "") + " | " + (r.term || "");
         if (!byKey[key]) {
-          byKey[key] = { key: key, session: r.session || "", term: r.term || "", rows: [], position: 0, className: r.class || "" };
+          byKey[key] = { key: key, session: r.session || "", term: r.term || "", rows: [], position: 0, className: r.class || "", remark: "" };
           order.push(key);
         }
         byKey[key].rows.push(r);
         if (!byKey[key].position && Number(r.position)) {
           byKey[key].position = Number(r.position);
         }
+        // The remark is stored once per (student, session, term) and comes back
+        // on every one of that term's subject rows, so it is captured onto the
+        // group rather than rendered per row.
+        if (!byKey[key].remark && r.admin_remark) {
+          byKey[key].remark = String(r.admin_remark);
+        }
       });
       return order.map(function (key) { return byKey[key]; });
+    }
+
+    // renderAdminRemarks shows the office's sentence about each term, once per
+    // term, under the score table.
+    //
+    // A term with no remark renders nothing at all: an empty box labelled
+    // "Admin remark" would read as a remark that is missing, when the ordinary
+    // case is that the school simply has not written one.
+    function renderAdminRemarks(groups) {
+      const withRemarks = (groups || []).filter(function (group) { return group.remark; });
+      if (!withRemarks.length) {
+        adminRemarksBox.hidden = true;
+        adminRemarksBox.innerHTML = "";
+        return;
+      }
+      adminRemarksBox.innerHTML = withRemarks.map(function (group) {
+        return '<div class="admin-remark-entry">' +
+          '<div class="admin-remark-entry-term">' +
+          escapeText(group.session + " · " + group.term) + "</div>" +
+          '<p class="admin-remark-entry-text">' + escapeText(group.remark) + "</p>" +
+          "</div>";
+      }).join("");
+      adminRemarksBox.hidden = false;
     }
 
     function refreshPrintControls() {
@@ -175,6 +211,7 @@
       results = results || [];
       termGroups = groupByTerm(results);
       refreshPrintControls();
+      renderAdminRemarks(termGroups);
 
       if (!results.length) {
         resultsStatus.style.display = "block";
@@ -234,6 +271,11 @@
         term: group.term,
         avatar: subject.avatar,
         position: group.position,
+        // The office's remark for this term goes on the sheet in the note slot,
+        // so the printed result carries the same sentence the family sees on
+        // screen. Without it the sheet would show the scores and drop the one
+        // piece of the term's result that is not a number.
+        note: group.remark || "",
         rows: group.rows,
       });
     });

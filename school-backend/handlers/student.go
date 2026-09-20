@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"school-backend/helpers"
 	"school-backend/middleware"
@@ -60,7 +61,7 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 	// arbitrary, freely-typed value.
 	okClass, err := helpers.IsOfficialClass(h.DB, req.Class)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to validate class")
+		writeAcademicLookupError(w, err, "register student: official class check")
 		return
 	}
 	if !okClass {
@@ -72,12 +73,27 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 	// school's current active session.
 	_, sessionName, err := helpers.ActiveAcademicSession(h.DB)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+		writeAcademicLookupError(w, err, "register student: active session lookup")
 		return
 	}
 
+	// Case-INSENSITIVE, matching the public registration path
+	// (handlers/registration.go) and the login lookup (handlers/auth.go).
+	//
+	// This check used a case-sensitive "email = $1" while login matched on
+	// LOWER(email), so an admin could create a second account for an address
+	// that already existed in different letter case. Login then became
+	// ambiguous: it runs the case-insensitive lookup through QueryRow, which
+	// returns whichever matching row Postgres happens to produce first. The
+	// password hash and the status used by the approval gate could therefore
+	// come from the other account, and the legitimate owner of the address
+	// could be refused entry to their own record.
+	//
+	// The students.email UNIQUE constraint is case-sensitive, so it does not
+	// catch this on its own; agreeing on LOWER() across all three paths is what
+	// makes the duplicate impossible to create in the first place.
 	var count int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE email = $1", req.Email).Scan(&count); err != nil {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE LOWER(email) = LOWER($1)", req.Email).Scan(&count); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check email")
 		return
 	}
@@ -88,7 +104,7 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 
 	hashedPassword, err := helpers.HashPassword(req.Password)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Password error")
+		writePasswordHashError(w, err, "register student")
 		return
 	}
 
@@ -140,7 +156,7 @@ func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request)
 
 	welcomeBody := fmt.Sprintf("Dear %s,\n\nWelcome to Richsteve Academy!\nReg Number: %s\nTemporary Password: %s\n\nPlease login and change your password.\n\nRegards,\nRichsteve Academy", student.FullName, student.RegNumber, req.Password)
 	if err := helpers.NotifyStudentAndParent(h.DB, student, "Welcome to Richsteve Academy", welcomeBody); err != nil {
-		fmt.Printf("Warning: Could not send welcome notification: %v\n", err)
+		log.Printf("Warning: Could not send welcome notification: %v", err)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -168,6 +184,18 @@ func isUniqueViolation(err error) bool {
 		return false
 	}
 	return strings.Contains(err.Error(), "23505") || strings.Contains(strings.ToLower(err.Error()), "duplicate key")
+}
+
+// isForeignKeyViolation reports whether err is a Postgres foreign-key
+// violation (SQLSTATE 23503), i.e. the row could not be written or removed
+// because another table still references it. Callers use it to explain the
+// real reason instead of collapsing every database error into "not found".
+func isForeignKeyViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "23503") ||
+		strings.Contains(strings.ToLower(err.Error()), "violates foreign key constraint")
 }
 
 func (h *StudentHandler) GetAllStudents(w http.ResponseWriter, r *http.Request) {
@@ -260,15 +288,42 @@ func (h *StudentHandler) UpdateStudent(w http.ResponseWriter, r *http.Request) {
 	}{Message: "Student updated successfully"})
 }
 
+// DeleteStudent removes a student from the school's active roll.
+//
+// It is a SOFT delete: the row is kept and moved to status 'inactive' rather
+// than removed. The route, the role guard and the response shape are unchanged
+// -- what changed is that the action stops being irreversible.
+//
+// Why it has to be soft. `payments.student_id` and `results.student_id` are
+// both declared REFERENCES students(id) ON DELETE CASCADE (migration 001), so
+// `DELETE FROM students` did not merely remove the student: it destroyed every
+// payment record and every result row that student had, including published
+// results the family may already hold a printed copy of. There is no
+// confirmation step and no undo, and the two tables it emptied are the school's
+// financial and academic record. An admin clearing out a mistyped name could
+// not tell the difference between a student with no history and one with three
+// terms of results.
+//
+// A student who has left the school is a different case, and the codebase
+// already models it properly: handlers/promotion.go RecordStudentDeparture
+// records a transfer or withdrawal against promotion_history and sets the
+// status, which is what an admin should reach for when a real student leaves.
+// This endpoint stays the blunt instrument for a record that should not have
+// existed -- and now it keeps the data either way.
+//
+// is_active is set alongside status, not instead of it. Both columns describe
+// whether a student is on the roll, they were written by different parts of the
+// codebase, and leaving one of them TRUE is exactly how a deactivated student
+// reappears in a view that happens to read the other.
 func (h *StudentHandler) DeleteStudent(w http.ResponseWriter, r *http.Request) {
 	// The route is already wrapped in RequireAnyRole("admin"), but we re-check
 	// the role from the verified token here too. Defence in depth: a future
-	// change to the route wiring can't silently open deletion up to staff,
-	// teachers, students, or parents. Deleting a student record is
-	// irreversible, so it stays a main-admin-only action.
+	// change to the route wiring can't silently open this up to staff,
+	// teachers, students, or parents. Removing a student from the roll stays a
+	// main-admin-only action.
 	role, _ := middleware.RoleFromContext(r)
 	if role != "admin" {
-		writeJSONError(w, http.StatusForbidden, "Only the main admin can delete a student")
+		writeJSONError(w, http.StatusForbidden, "Only the main admin can remove a student")
 		return
 	}
 	userID := mux.Vars(r)["id"]
@@ -280,18 +335,30 @@ func (h *StudentHandler) DeleteStudent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.DB.Exec("DELETE FROM students WHERE id=$1", userID)
+	// `AND status <> 'inactive'` is what keeps RowsAffected meaningful: without
+	// it, removing an already-inactive student would report success again, and
+	// the caller could never tell a real change from a repeat.
+	result, err := h.DB.Exec(
+		"UPDATE students SET status = 'inactive', is_active = FALSE WHERE id = $1 AND status <> 'inactive'",
+		userID,
+	)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Unable to delete student")
+		writeJSONError(w, http.StatusInternalServerError, "Unable to remove student")
 		return
 	}
 	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+		// Either there is no such student, or they are already off the roll.
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
 	}
+
+	// Still logged, though it is now reversible: this remains the school's most
+	// consequential student action.
+	log.Printf("student %s moved to inactive by %s", userID, role)
+
 	w.Header().Set("Content-type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
-	}{Message: "Student deleted successfully"})
+	}{Message: "Student removed from the roll. Their payment and result records have been kept."})
 }

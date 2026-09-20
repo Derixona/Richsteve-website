@@ -13,6 +13,7 @@ import (
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,10 +70,25 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 	teacher.Role = "teacher"
 	teacher.CreatedAt = time.Now()
 
-	// Employee numbers come from a durable Postgres sequence. Retry with a
-	// fresh one on the astronomically unlikely chance of a collision with a
-	// pre-existing (e.g. legacy/manually seeded) employee_number.
-	const maxAttempts = 5
+	// The employee number is now the LOWEST one not currently in use (see
+	// helpers.GenerateEmployeeNumber), not the next value of a counter. Two
+	// registrations arriving at the same instant can therefore both compute the
+	// same number, which makes the retry loop below the concurrency mechanism
+	// rather than a defensive nicety: the UNIQUE constraint on
+	// teachers.employee_number rejects the loser, the loop asks for a number
+	// again, and this time the winner's number is on file so the free one it
+	// returns is the next. See lowestAvailableNumber in helpers/regnumber.go for
+	// why the lock deliberately does not live in the allocator itself.
+	//
+	// maxAttempts is sized for the contention it can actually meet: with k
+	// simultaneous registrations the unluckiest caller needs at most k-1
+	// retries, so ten covers ten registrations landing in the same instant --
+	// far beyond an office intake -- and each retry costs one indexed read.
+	//
+	// Only a collision ON THE EMPLOYEE NUMBER is retried. A duplicate email is a
+	// real conflict that another attempt cannot resolve, so it leaves the loop
+	// immediately instead of burning the remaining attempts before failing.
+	const maxAttempts = 10
 	var insertErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		empNumber, genErr := helpers.GenerateEmployeeNumber(h.DB)
@@ -86,7 +102,7 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		if insertErr == nil {
 			break
 		}
-		if !isUniqueViolation(insertErr) {
+		if !isEmployeeNumberConflict(insertErr) {
 			break
 		}
 	}
@@ -96,7 +112,7 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := email.SendOneTimePassword(teacher, tempPassword); err != nil {
-		fmt.Printf("Warning: Could not send email to %s: %v\n", teacher.Email, err)
+		log.Printf("Warning: Could not send email to %s: %v", teacher.Email, err)
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(struct {
@@ -109,6 +125,29 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
 	}{Message: "Teacher registered successfully"})
+}
+
+// isEmployeeNumberConflict reports whether err is a UNIQUE violation on
+// teachers.employee_number -- the one collision RegisterTeachers' retry loop
+// exists to resolve, because the allocator hands out the lowest free number and
+// two simultaneous registrations can therefore compute the same one.
+//
+// It is deliberately narrower than isUniqueViolation. Retrying on ANY unique
+// violation would also retry a duplicate email, which no amount of retrying can
+// resolve; the caller therefore checks this instead of the general predicate.
+//
+// The constraint is matched by name, which is the identifier Postgres puts in the
+// error. Migration 001 declares employee_number UNIQUE inline, so the name is
+// Postgres's own teachers_employee_number_key; the column-name alternative keeps
+// the check working if that constraint is ever re-declared under an explicit
+// name.
+func isEmployeeNumberConflict(err error) bool {
+	if !isUniqueViolation(err) {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "teachers_employee_number_key") ||
+		strings.Contains(msg, "employee_number")
 }
 
 func (h *TeacherHandler) GetAllTeachers(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +233,26 @@ func (h *TeacherHandler) MarkAttendance(w http.ResponseWriter, r *http.Request) 
 	if req.IsPresent {
 		_, err := h.DB.Exec("UPDATE teachers SET is_present = $1, last_present_at = $2 WHERE id = $3", true, time.Now().UTC(), teacherID)
 		if err == nil {
-			_, err := h.DB.Exec("INSERT INTO teacher_attendance (teacher_id, attendance_date) VALUES ($1, $2) ON CONFLICT (teacher_id, attendance_date) DO NOTHING", teacherID, today)
+			// marked_by / marked_at record WHO recorded this and WHEN, which
+			// teacher_attendance (migration 005) could not answer: a row meant
+			// "present" and nothing more. The label is resolved to a readable
+			// name HERE, at write time, rather than joined at read time from the
+			// caller's numeric ID -- the id space is shared across the
+			// teachers/students/parents tables, so a later join could attribute
+			// an attendance record to a different person entirely, and a
+			// snapshot of the name as it was is also the more faithful audit
+			// record if that account is later renamed or removed.
+			//
+			// ON CONFLICT DO UPDATE rather than DO NOTHING: re-marking a teacher
+			// present on the same day is a correction of who recorded it, and
+			// leaving the first marker's name attached would misattribute it.
+			_, err := h.DB.Exec(`
+				INSERT INTO teacher_attendance (teacher_id, attendance_date, marked_by, marked_at)
+				VALUES ($1, $2, $3, NOW())
+				ON CONFLICT (teacher_id, attendance_date) DO UPDATE SET
+					marked_by = EXCLUDED.marked_by,
+					marked_at = EXCLUDED.marked_at
+			`, teacherID, today, attendanceMarkerLabel(r))
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, "Failed to mark attendance")
 			}
@@ -240,15 +298,73 @@ func (h *TeacherHandler) DeleteTeacherByID(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, "Teacher ID is required")
 		return
 	}
-	result, err := h.DB.Exec("DELETE FROM teachers WHERE id=$1", teacherID)
+	// Validate the shape of the id before it reaches SQL. Postgres rejects a
+	// non-numeric id for an integer column with a syntax error, and routing
+	// that through the generic error path below reported a malformed request
+	// as "Teacher not found" -- which is a different thing.
+	id, convErr := strconv.Atoi(teacherID)
+	if convErr != nil {
+		writeJSONError(w, http.StatusBadRequest, "Teacher ID must be a number")
+		return
+	}
+
+	// The delete and the session cleanup are one unit: committing a deleted
+	// teacher while leaving their login behind is exactly the orphaned-auth
+	// state this is meant to avoid.
+	tx, err := h.DB.Begin()
 	if err != nil {
+		log.Printf("failed to begin teacher delete for %d: %v", id, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not delete the teacher. Please try again.")
+		return
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec("DELETE FROM teachers WHERE id = $1", id)
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			// Nothing references teachers(id) with ON DELETE RESTRICT today --
+			// teacher_attendance cascades -- so this is a guard against a future
+			// migration introducing a restricting reference. Say what is
+			// actually wrong instead of reporting a bare "not found".
+			log.Printf("teacher %d could not be deleted, a dependent record still references it: %v", id, err)
+			writeJSONError(w, http.StatusConflict, "This teacher cannot be permanently deleted because other records still reference them. Remove those records first.")
+			return
+		}
+		log.Printf("failed to delete teacher %d: %v", id, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not delete the teacher. Please try again.")
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		log.Printf("failed to read delete result for teacher %d: %v", id, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not delete the teacher. Please try again.")
+		return
+	}
+	if affected == 0 {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
 	}
-	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
-		writeJSONError(w, http.StatusNotFound, "Teacher not found")
+
+	// Drop the sessions that belong to this account, so a deleted teacher (or
+	// Admin Staff member) cannot keep using a token that is still live.
+	//
+	// The role filter is load-bearing. sessions.user_id is a bare string, and
+	// students/teachers/parents each have their own id sequence -- student #7
+	// and teacher #7 are different people. Deleting by user_id alone would
+	// sign the wrong person out, which is the same id-collision hazard the
+	// auth middleware and ChangePassword are careful about.
+	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id = $1 AND role IN ('teacher', 'staff')", teacherID); err != nil {
+		log.Printf("failed to clear sessions for deleted teacher %d: %v", id, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not delete the teacher. Please try again.")
 		return
 	}
+
+	if err := tx.Commit(); err != nil {
+		log.Printf("failed to commit teacher delete for %d: %v", id, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not delete the teacher. Please try again.")
+		return
+	}
+
 	w.Header().Set("Content-type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(struct {
@@ -262,7 +378,8 @@ func (h *TeacherHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
-	if err := r.ParseMultipartForm(5 << 20); err != nil {
+	capAvatarUploadBody(w, r)
+	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid avatar upload")
 		return
 	}
@@ -272,7 +389,7 @@ func (h *TeacherHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	if header.Size > 5<<20 {
+	if header.Size > maxAvatarUploadBytes {
 		writeJSONError(w, http.StatusBadRequest, "Avatar must be 5 MB or smaller")
 		return
 	}

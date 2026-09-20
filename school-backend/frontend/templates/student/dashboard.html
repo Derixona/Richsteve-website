@@ -1,8 +1,8 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
     const requiredRole = "student";
 
     if (!token || role !== requiredRole) {
@@ -12,8 +12,8 @@
   })();
 </script>
 <script>
-  const token = localStorage.getItem("token");
-  const role = localStorage.getItem("role");
+  const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+  const role = localStorage.getItem("role") || sessionStorage.getItem("role");
 
   if (!token) {
     window.location.href = "/login";
@@ -25,51 +25,53 @@
     "Content-Type": "application/json",
   };
 
-  async function loadPaymentStatus() {
-    try {
-      const response = await fetch("/payment/all", { headers });
-      if (!response.ok) return;
-      const payments = await response.json();
-      const pending = payments.some((payment) => payment.payment_status === "pending");
-      document.getElementById("payment-status").textContent = pending
-        ? "Pending"
-        : "Paid";
-    } catch (error) {
-      console.error("Error loading payments:", error);
-    }
-  }
-
-  async function loadOutstandingFees() {
-    const chip = document.getElementById("outstandingChip");
+  // ---------------------------------------------------------------------
+  // Payment status on this dashboard.
+  //
+  // The page is rendered with the server's own figures already in place (see
+  // the two stat cards below), so it is correct before this script runs and
+  // correct if the script never runs. What this function does is REFRESH those
+  // figures after a payment elsewhere, not compute them.
+  //
+  // It used to compute them, and got it wrong: status was "Paid" whenever no
+  // payment was pending, so a student who had never paid anything -- and
+  // therefore had nothing pending -- was shown a green "Paid". Status now comes
+  // from /payment/outstanding, which derives it from the outstanding balance via
+  // services.StatusForTotals: outstanding of zero is Paid, anything above zero
+  // is Unpaid. This script renders that string; it does not decide it.
+  // ---------------------------------------------------------------------
+  async function loadPaymentSummary() {
+    const statusEl = document.getElementById("payment-status");
     const amountEl = document.getElementById("outstandingAmount");
+    const chip = document.getElementById("outstandingChip");
     try {
       const response = await fetch("/payment/outstanding", { headers });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Failed to load fees");
-      const fees = data.fees || [];
-      const totalOutstanding = fees.reduce((sum, fee) => sum + Number(fee.outstanding || 0), 0);
+
+      const outstanding = Number(data.outstanding || 0);
       const formatted =
         "\u20a6" +
-        totalOutstanding.toLocaleString("en-NG", {
+        outstanding.toLocaleString("en-NG", {
           minimumFractionDigits: 2,
           maximumFractionDigits: 2,
         });
-      amountEl.textContent = totalOutstanding > 0 ? formatted : "\u20a60.00";
-      chip.textContent =
-        totalOutstanding > 0
-          ? "Outstanding: " + formatted
-          : fees.length
-            ? "All fees paid"
-            : "No fees configured yet";
+
+      amountEl.textContent = formatted;
+      statusEl.textContent = data.status_text || "Not available";
+      statusEl.style.color =
+        data.status === "PAID" ? "var(--success-color)" : "var(--danger-color)";
+      chip.textContent = outstanding > 0 ? "Outstanding: " + formatted : data.status_text || "";
     } catch (error) {
-      chip.textContent = "Unable to load fees";
-      amountEl.textContent = "-";
+      // Left as rendered rather than blanked: the server's figures are still the
+      // last known truth, and replacing them with a dash would lose them.
+      console.error("Error loading the payment summary:", error);
+      chip.textContent = "Unable to refresh fees";
     }
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    loadPaymentStatus();
-    loadOutstandingFees();
+    loadPaymentSummary();
   });
 </script>
 <main class="main-content">
@@ -89,7 +91,7 @@
       </div>
       <div class="page-intro-meta">
         <span class="page-chip">{{ .Term }}</span>
-        <span class="page-chip accent" id="outstandingChip">Loading fees...</span>
+        <span class="page-chip accent" id="outstandingChip">{{ if eq .FeeStatus "PAID" }}All fees paid{{ else if .FeeOutstanding }}Outstanding: &#8358;{{ .FeeOutstanding }}{{ else }}{{ .PaymentStatus }}{{ end }}</span>
       </div>
     </section>
 
@@ -104,16 +106,17 @@
       </div>
       <div class="stat-card">
         <div class="stat-label">Outstanding Fees</div>
-        <div class="stat-number" id="outstandingAmount">Loading...</div>
+        <div class="stat-number" id="outstandingAmount">&#8358;{{ .FeeOutstanding }}</div>
       </div>
       <div class="stat-card red">
         <div class="stat-label">Payment Status</div>
+        <!-- The server's answer, not the page's. See loadPaymentSummary. -->
         <div
           class="stat-number"
           id="payment-status"
-          style="color: var(--success-color)"
+          style="color: {{ if eq .FeeStatus "PAID" }}var(--success-color){{ else }}var(--danger-color){{ end }}"
         >
-          Loading...
+          {{ .PaymentStatus }}
         </div>
       </div>
     </div>

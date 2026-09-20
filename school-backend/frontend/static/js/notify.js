@@ -239,7 +239,12 @@
         modal.footer.querySelectorAll("button[data-value]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             const value = btn.getAttribute("data-value");
-            settled = true;
+            // The click handler must NOT set `settled` itself. `settled` means
+            // "this promise has already been resolved", and onClose is the only
+            // place that resolves it: setting the flag here made onClose's
+            // `if (!settled)` test fail, so the promise never settled at all and
+            // every `await window.showModal(...)` hung forever. close() already
+            // guarantees onClose runs at most once, via its own `resolving` flag.
             modal.close(value);
           });
         });
@@ -282,7 +287,11 @@
       });
       modal.footer.querySelectorAll("button[data-value]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          settled = true;
+          // As in showModal above: onClose is the single resolver, so the
+          // handler only closes the modal. Setting `settled` here is what made
+          // every confirm-gated action -- every Delete button in the dashboard
+          // -- silently do nothing: the promise never resolved, the `await`
+          // never returned, and the fetch that follows it never ran.
           modal.close(btn.getAttribute("data-value"));
         });
       });

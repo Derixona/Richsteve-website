@@ -231,7 +231,7 @@ h1, h2, h3, h4, h5, h6 {
 .news,
 .testify,
 .new-letter,
-.cont-form,
+.feedback-cta,
 .gallery-section {
   padding: 80px 0;
 }
@@ -290,6 +290,52 @@ h1, h2, h3, h4, h5, h6 {
   padding: 24px;
   box-shadow: var(--card-shadow);
   border: none;
+}
+
+/* The home page cards sit at 97% and grow to full size on hover.
+   Three deliberate choices here:
+
+   1. Scoped to .card-grid .card, NOT to .card. dashboard.css defines .card
+      too, and a bare `transform` on that selector would rescale every stat
+      card on every dashboard -- the admin, staff, teacher, student and parent
+      panels all use it.
+   2. The resting state is the scaled-down one, so the grid reads as slightly
+      inset and each card lifts into place under the pointer. Animating from
+      1 to 0.97 on hover would make the page feel like it flinches away.
+   3. transform-origin is left at the default (centre). Anchoring to a corner
+      would slide the card rather than grow it, because scale() expands about
+      that point and the layout box does not move. */
+.card-grid .card {
+  transform: scale(0.97);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease;
+}
+
+.card-grid .card:hover,
+.card-grid .card:focus-within {
+  transform: scale(1);
+  box-shadow: var(--card-shadow-hover);
+}
+
+/* Touch devices have no hover, so the resting 0.97 would be the only state a
+   phone ever saw -- permanently shrinking cards on exactly the screens with
+   the least room. Restore full size there and keep the shadow for depth. */
+@media (hover: none) {
+  .card-grid .card {
+    transform: none;
+  }
+}
+
+/* Respect a stated preference for less motion: the cards still need to be
+   legible, so they simply sit at full size with no transition at all. */
+@media (prefers-reduced-motion: reduce) {
+  .card-grid .card,
+  .card-grid .card:hover,
+  .card-grid .card:focus-within {
+    transform: none;
+    transition: none;
+  }
 }
 
 .news-date {
@@ -584,4 +630,238 @@ footer {
   .hero-decor-5 {
     display: none;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Public visitor feedback.
+
+   Two things live here: the call-to-action band on the home page that replaced
+   the old (dead) "Contact us" form, and the /feedback page itself.
+
+   Everything is built from the tokens already in global.css -- the navy, the
+   gold, the card shadow, the same radii and the same two typefaces -- so the
+   page reads as part of the school's website rather than as a form that was
+   attached to it. No new colour is introduced anywhere.
+   --------------------------------------------------------------------------- */
+
+.feedback-cta {
+  background: #f6f9ff;
+}
+
+.feedback-cta .section-copy {
+  max-width: 620px;
+}
+
+.feedback-cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1.8rem;
+}
+
+.feedback-cta-note {
+  margin-top: 1rem;
+  color: var(--on-surface-variant, #43474e);
+  font-size: 0.85rem;
+}
+
+/* The form page. */
+.feedback-section {
+  padding: 56px 0 80px;
+  background: #f6f9ff;
+}
+
+.feedback-card {
+  max-width: 760px;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 18px;
+  padding: 34px;
+  box-shadow: var(--card-shadow);
+}
+
+.feedback-intro {
+  color: var(--on-surface-variant, #43474e);
+  margin-bottom: 1.6rem;
+  line-height: 1.6;
+}
+
+/* The notice slot: the server's message on the no-JavaScript path, and the
+   script's own on the path where it submits in place. It is a live region so a
+   screen reader announces a failure that happens without a page reload --
+   otherwise the only sign of it would be a colour change nobody hears. */
+.feedback-notice {
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 1.4rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.feedback-notice.success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.feedback-notice.error {
+  background: #ffdad6;
+  color: var(--danger-color, #ba1a1a);
+}
+
+.feedback-form {
+  display: grid;
+  gap: 1.4rem;
+}
+
+.feedback-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.4rem;
+}
+
+.feedback-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.feedback-label {
+  font-weight: 700;
+  color: var(--primary-color);
+  font-size: 0.92rem;
+}
+
+.feedback-optional,
+.feedback-required {
+  font-weight: 600;
+  font-size: 0.78rem;
+  color: var(--on-surface-variant, #43474e);
+}
+
+/* The required marker is text, not an asterisk, so the requirement is still
+   there for someone who cannot see the form and for anyone reading it in
+   monochrome. */
+.feedback-required {
+  color: var(--secondary-dark);
+}
+
+.feedback-hint {
+  font-size: 0.8rem;
+  color: var(--on-surface-variant, #43474e);
+  line-height: 1.45;
+}
+
+.feedback-error {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--danger-color, #ba1a1a);
+}
+
+.feedback-error[hidden] {
+  display: none;
+}
+
+/* The honeypot. Off-screen rather than display:none, because a bot that reads
+   the DOM is looking for a field it can fill and some of them skip anything
+   display:none -- while a person can never reach this, since it is also out of
+   the tab order and hidden from assistive technology in the markup. */
+.feedback-honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.feedback-rating {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.feedback-stars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Each star is a real radio input with a real label, visually restyled by
+   hiding the input and drawing the label. Keyboard and screen-reader behaviour
+   is whatever a radio group already does, because that is exactly what it is. */
+.feedback-star input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.feedback-star span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(116, 119, 127, 0.24);
+  background: #fff;
+  color: var(--primary-color);
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.feedback-star input:checked + span {
+  background: var(--secondary-color);
+  border-color: var(--secondary-color);
+}
+
+/* A visible focus ring on the LABEL, because the input itself is hidden: a
+   focus style on an invisible element is no focus style at all. */
+.feedback-star input:focus-visible + span {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.feedback-actions {
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.feedback-actions .cta-btn {
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+.feedback-actions .cta-btn:disabled {
+  opacity: 0.72;
+  cursor: progress;
+  transform: none;
+  box-shadow: none;
+}
+
+.feedback-done {
+  text-align: center;
+  padding: 12px 4px 4px;
+}
+
+.feedback-done h2 {
+  color: var(--primary-color);
+  font-size: 1.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.feedback-done p {
+  color: var(--on-surface-variant, #43474e);
+  line-height: 1.6;
+  max-width: 48ch;
+  margin: 0 auto;
+}
+
+.feedback-done-links {
+  margin-top: 1.6rem;
 }

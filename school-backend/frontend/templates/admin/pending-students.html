@@ -1,0 +1,197 @@
+{{ define "content" }}
+<script>
+  // Shared by /admin/pending-students and /admin-staff/pending-students: both
+  // roles are trusted to admit a student, and the endpoints behind this page
+  // accept either one.
+  const pendingToken =
+    localStorage.getItem("token") || sessionStorage.getItem("token");
+  const pendingRole =
+    localStorage.getItem("role") || sessionStorage.getItem("role");
+  if (!pendingToken || !["admin", "staff"].includes(pendingRole))
+    window.location.href = "/login";
+
+  const pendingHeaders = { Authorization: "Bearer " + pendingToken };
+  const pendingEscape = window.escapeHTML || ((v) => String(v));
+
+  function pendingStatus(message, kind) {
+    const box = document.getElementById("pendingStatus");
+    box.textContent = message;
+    box.className = "form-status" + (kind ? " " + kind : "");
+  }
+
+  function renderPending(applicants) {
+    const body = document.getElementById("pendingBody");
+    document.getElementById("pendingCount").textContent =
+      applicants.length + (applicants.length === 1 ? " application" : " applications");
+    document.getElementById("pendingStat").textContent = applicants.length;
+
+    if (!applicants.length) {
+      body.innerHTML =
+        '<tr><td colspan="7" class="pending-empty">No registrations are waiting for approval. ' +
+        "New applications appear here as soon as they are submitted.</td></tr>";
+      return;
+    }
+
+    body.innerHTML = applicants
+      .map(function (applicant) {
+        // Every value below came from a public, unauthenticated form, so it is
+        // escaped before going anywhere near innerHTML.
+        const avatar = applicant.AvatarPath || "/static/assets/img/pngwing.com.png";
+        const gender = applicant.Gender || "-";
+        const phone = applicant.PhoneNumber || "-";
+        return (
+          "<tr>" +
+          '<td><img class="pending-avatar" src="' + pendingEscape(avatar) + '" alt="" /></td>' +
+          "<td><strong>" + pendingEscape(applicant.RegNumber) + "</strong></td>" +
+          "<td>" + pendingEscape(applicant.FullName) + "</td>" +
+          "<td>" + pendingEscape(applicant.Class) + "</td>" +
+          "<td>" + pendingEscape(applicant.Email) +
+            "<br /><small>" + pendingEscape(phone) + " &middot; " + pendingEscape(gender) + "</small></td>" +
+          "<td>" + pendingEscape(applicant.Session) + "</td>" +
+          '<td><div class="row-actions">' +
+            '<button class="small-btn" type="button" data-approve="' + applicant.ID + '">Approve</button>' +
+            '<button class="small-btn danger" type="button" data-reject="' + applicant.ID + '">Reject</button>' +
+          "</div></td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadPending() {
+    try {
+      const response = await fetch("/registration/pending", {
+        headers: pendingHeaders,
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Request failed");
+      renderPending(Array.isArray(data) ? data : []);
+      pendingStatus("");
+    } catch (error) {
+      pendingStatus(error.message || "Failed to load applications.", "error");
+    }
+  }
+
+  async function decide(id, action, button) {
+    if (action === "reject") {
+      const confirmed = await window.confirmAction({
+        title: "Reject this application?",
+        message:
+          "The application will be discarded and the applicant will not be able " +
+          "to log in. They would need to register again. This cannot be undone.",
+        confirmText: "Reject application",
+      });
+      if (!confirmed) return;
+    }
+
+    window.setButtonLoading(button, true, action === "approve" ? "Approving..." : "Rejecting...");
+    try {
+      const response = await fetch("/registration/" + id + "/" + action, {
+        method: "POST",
+        headers: pendingHeaders,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Request failed");
+      window.showToast(
+        action === "approve"
+          ? "Student approved. They can now log in."
+          : "Application rejected.",
+        "success",
+      );
+      await loadPending();
+    } catch (error) {
+      pendingStatus(error.message || "The action could not be completed.", "error");
+      window.showToast(error.message || "The action could not be completed.", "error");
+      window.setButtonLoading(button, false);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    document.getElementById("pendingRefresh").addEventListener("click", loadPending);
+
+    // One delegated listener: the rows are re-rendered on every refresh, so
+    // per-row listeners would be lost each time.
+    document.getElementById("pendingBody").addEventListener("click", function (event) {
+      const approveBtn = event.target.closest("[data-approve]");
+      if (approveBtn) {
+        decide(approveBtn.dataset.approve, "approve", approveBtn);
+        return;
+      }
+      const rejectBtn = event.target.closest("[data-reject]");
+      if (rejectBtn) decide(rejectBtn.dataset.reject, "reject", rejectBtn);
+    });
+
+    loadPending();
+  });
+</script>
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+    <div class="topbar-title">Pending Registrations</div>
+    <div class="topbar-date">Approval queue</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Student intake</div>
+        <h2>Registrations awaiting approval</h2>
+        <p>
+          Students who registered themselves through the public form appear
+          here. They cannot log in until you approve them.
+        </p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent" id="pendingCount">Loading...</span>
+      </div>
+    </section>
+
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Awaiting Approval</div>
+        <div class="stat-number" id="pendingStat">-</div>
+        <div class="stat-sub">Cannot log in yet</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Applications</div>
+        <div class="toolbar-actions">
+          <button class="small-btn secondary" id="pendingRefresh" type="button">
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <div
+        id="pendingStatus"
+        class="form-status"
+        role="status"
+        aria-live="polite"
+      ></div>
+
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Photo</th>
+              <th>Reg Number</th>
+              <th>Name</th>
+              <th>Class</th>
+              <th>Contact</th>
+              <th>Session</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="pendingBody">
+            <tr>
+              <td colspan="7" class="pending-empty">Loading applications...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+{{ end }}

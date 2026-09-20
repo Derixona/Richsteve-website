@@ -8,6 +8,7 @@ import (
 	"school-backend/models"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"gopkg.in/mail.v2"
@@ -48,6 +49,16 @@ func SendEmail(to, subject, body string) error {
 
 	log.Printf("Attempting SMTP delivery to %s via %s:%d", to, host, port)
 	d := mail.NewDialer(host, port, user, password)
+	// Bounded delivery time. Without this the dialer waits on the operating
+	// system's own TCP timeout, which is measured in minutes. That matters here
+	// because every caller sends from inside the HTTP request that triggered the
+	// message -- the public registration endpoint included, where an applicant
+	// otherwise sits on a spinning submit button until the kernel gives up, and
+	// is likely to resubmit and be told their email already exists.
+	//
+	// 15s is far longer than a healthy SMTP handshake and short enough that a
+	// failure is reported to the caller while the person is still watching.
+	d.Timeout = 15 * time.Second
 	if err := d.DialAndSend(m); err != nil {
 		return fmt.Errorf("SMTP send failed: %w", err)
 	}

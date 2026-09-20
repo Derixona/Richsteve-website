@@ -84,6 +84,56 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			data:  map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"},
 		},
 		{
+			// The same template renders for both roles, so both role values are
+			// exercised: an admin-only field or a staff-only branch in the shared
+			// sidebar would break one of these two.
+			name:  "result entry workspace (admin-staff role)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/result-entry.html"},
+			tmpl:  "dashboard-layout",
+			data:  map[string]interface{}{"Title": "Result Entry", "Role": "staff", "UserName": "Admin Staff"},
+		},
+		{
+			name:  "result entry workspace (admin role)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/result-entry.html"},
+			tmpl:  "dashboard-layout",
+			data:  map[string]interface{}{"Title": "Result Entry", "Role": "admin", "UserName": "Admin"},
+		},
+		{
+			// Score entry is a teacher page. It was moved out of admin-staff/
+			// because entering marks is the teacher's job now, and admin and
+			// admin staff review and publish instead -- so this case renders the
+			// teacher page under the teacher role, which is the only role that
+			// can reach it.
+			name:  "score entry page (teacher role)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/score-entry.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Score Entry", "Role": "teacher", "UserName": "Test Teacher",
+				"Teacher": models.Teacher{ID: 4, FullName: "Test Teacher", EmployeeNumber: "EMP-004"},
+			},
+		},
+		{
+			// The attendance register, rendered under both role values for the
+			// same reason as the result workspace below: it is one template
+			// mounted under /admin/ and /admin-staff/, and the sidebar differs.
+			name:  "attendance history (admin role)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/attendance-history.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Teacher Attendance", "Role": "admin", "UserName": "Admin",
+				"Teachers": []models.Teacher{{ID: 4, FullName: "Test Teacher", EmployeeNumber: "EMP-004", Role: "teacher"}},
+			},
+		},
+		{
+			name:  "attendance history (admin staff role)",
+			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/attendance-history.html"},
+			tmpl:  "dashboard-layout",
+			data: map[string]interface{}{
+				"Title": "Teacher Attendance", "Role": "staff", "UserName": "Admin Staff",
+				"Teachers": []models.Teacher{{ID: 4, FullName: "Test Teacher", EmployeeNumber: "EMP-004", Role: "teacher"}},
+			},
+		},
+		{
 			name:  "admin parents page (view + delete actions)",
 			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"},
 			tmpl:  "dashboard-layout",

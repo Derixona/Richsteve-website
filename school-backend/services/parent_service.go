@@ -37,9 +37,15 @@ func (ps *ParentService) GetParentChildren(parentID int) ([]models.Student, erro
 	var students []models.Student
 	for rows.Next() {
 		var s models.Student
+		// The last SELECT column is s.avatar_path, so the last Scan target must
+		// be AvatarPath. It previously read &s.PasswordHashed, which shifted the
+		// values: every Student returned here carried an avatar URL in its
+		// PasswordHashed field and an empty AvatarPath, so any password check
+		// against one of these rows would fail and the child's photo would never
+		// render.
 		if err := rows.Scan(&s.ID, &s.FullName, &s.Email, &s.Class, &s.Session,
 			&s.RegNumber, &s.PhoneNumber, &s.UserName, &s.Role, &s.IsFirstLogin,
-			&s.CreatedAt, &s.PasswordHashed); err != nil {
+			&s.CreatedAt, &s.AvatarPath); err != nil {
 			return nil, fmt.Errorf("scan student: %w", err)
 		}
 		students = append(students, s)

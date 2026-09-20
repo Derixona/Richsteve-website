@@ -1,17 +1,34 @@
 {{ define "content" }}
+<!-- Result review: the whole class at once.
+
+     This page answers "is this class finished, and what did each student
+     actually get?" -- a question the previous version could not answer, because
+     a Subject dropdown sat above the roster. With one subject selected the page
+     could only ever show one subject's marks, so a class that was complete in
+     the selected subject looked complete full stop.
+
+     There is deliberately NO subject selector here. Scores are entered one
+     subject at a time on Score Entry, where the subject is part of the record
+     being written; completeness is judged across every subject at once, which
+     is what this page reads.
+
+     The per-student status comes from /result/class-overview, which counts each
+     student's entered subjects against the class's expected subject count. A
+     student with nothing entered is listed too, with 0 -- the students missing
+     from a result are exactly the ones this page exists to surface. -->
 <main class="main-content">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
-    <div class="topbar-title">Result Entry</div>
-    <div class="topbar-date">Subject scoring</div>
+    <div class="topbar-title">Result Review</div>
+    <div class="topbar-date">Class completion &amp; publishing</div>
   </div>
 
   <div class="page-body">
     <section class="page-intro">
       <div>
         <div class="page-pill">Academic records</div>
-        <h2>Enter subject results</h2>
-        <p>Pick the session, term, class and subject, then enter each student&rsquo;s CA and Exam scores.</p>
+        <h2>Review class results</h2>
+        <p>Choose a session, term and class to see every student&rsquo;s result status, open a full result, and publish.</p>
       </div>
       <div class="page-intro-meta">
         <span class="page-chip accent">Authorized staff</span>
@@ -19,6 +36,16 @@
     </section>
 
     <section class="card result-entry-card">
+      <div class="result-entry-header">
+        <div class="result-entry-heading">
+          <h3 class="card-title">Which class?</h3>
+          <p class="result-entry-context">
+            One class, one term. Check completion, review each student's result,
+            add the term remark, then publish.
+          </p>
+        </div>
+      </div>
+
       <div class="field-row result-entry-filters">
         <div class="field-wrap">
           <label for="resultSession">Academic Session</label>
@@ -34,25 +61,28 @@
           <label for="resultClass">Class</label>
           <select id="resultClass" aria-label="Class" disabled></select>
         </div>
-        <div class="field-wrap">
-          <label for="resultSubject">Subject</label>
-          <select id="resultSubject" aria-label="Subject" disabled></select>
-        </div>
       </div>
 
       <div id="resultStatus" class="form-status" role="status" aria-live="polite"></div>
     </section>
 
-    <section class="card result-entry-card" id="studentResultTableWrapper" hidden>
+    <section class="card result-entry-card" id="rosterCard" hidden>
       <div class="result-entry-header">
         <div class="result-entry-heading">
-          <h3 id="resultSubjectLabel" class="card-title">Subject results</h3>
-          <p class="result-entry-context" id="resultContext">Class &middot; Session &middot; Term</p>
+          <h3 class="card-title" id="rosterTitle">Class results</h3>
+          <p class="result-entry-context" id="rosterContext">Class &middot; Session &middot; Term</p>
         </div>
         <div class="toolbar-actions">
-          <button type="button" id="saveResultBtn" class="login-btn">Save Subject Results</button>
+          <button type="button" id="checkCompletionBtn" class="small-btn secondary">
+            Check completion
+          </button>
+          <button type="button" id="publishResultsBtn" class="login-btn">
+            Publish Results
+          </button>
         </div>
       </div>
+
+      <div id="publishSummary" class="publish-summary" role="status" aria-live="polite"></div>
 
       <div class="result-workspace" id="resultWorkspace">
         <table class="result-table">
@@ -60,19 +90,23 @@
             <tr>
               <th>Student</th>
               <th>Reg No</th>
-              <th>CA / 30</th>
-              <th>Exam / 70</th>
-              <th>Total</th>
-              <th>Grade</th>
-              <th>Remark</th>
+              <th>Subjects</th>
+              <th>Average</th>
+              <th>Position</th>
+              <th>Status</th>
+              <th>Result</th>
             </tr>
           </thead>
-          <tbody id="studentResultTableBody"></tbody>
+          <tbody id="rosterBody"></tbody>
         </table>
       </div>
+
       <p class="result-entry-note">
-        CA scores accept 0 &ndash; 30, exam scores 0 &ndash; 70. Totals and grades
-        recalculate as you type; the server recomputes them when you save.
+        Publishing makes this class&rsquo;s results for the selected session and
+        term visible to students and parents on their dashboards and printed
+        reports. Until then they are visible only here. A class can only be
+        published once every expected subject has been entered for every
+        student, so check completion first if publishing is refused.
       </p>
     </section>
   </div>
@@ -87,48 +121,31 @@
       return;
     }
 
+    // There is deliberately no link to a score-entry screen from here. Admin
+    // and admin staff do not enter subject marks -- the teacher who teaches the
+    // subject does, at /teacher/score-entry, and the server refuses anyone else
+    // at those endpoints whatever this page links to. A "Enter scores" button
+    // here would have been a dead end for both accounts.
+
     const sessionSelect = document.getElementById('resultSession');
     const termSelect = document.getElementById('resultTerm');
     const classSelect = document.getElementById('resultClass');
-    const subjectSelect = document.getElementById('resultSubject');
     const statusBox = document.getElementById('resultStatus');
-    const wrapper = document.getElementById('studentResultTableWrapper');
-    const workspace = document.getElementById('resultWorkspace');
-    const tbody = document.getElementById('studentResultTableBody');
-    const saveButton = document.getElementById('saveResultBtn');
-    const contextLabel = document.getElementById('resultContext');
-    const subjectLabel = document.getElementById('resultSubjectLabel');
+    const rosterCard = document.getElementById('rosterCard');
+    const rosterTitle = document.getElementById('rosterTitle');
+    const rosterContext = document.getElementById('rosterContext');
+    const tbody = document.getElementById('rosterBody');
+    const checkCompletionBtn = document.getElementById('checkCompletionBtn');
+    const publishResultsBtn = document.getElementById('publishResultsBtn');
+    const publishSummary = document.getElementById('publishSummary');
 
     const classList = []; // official classes from the backend API
-    let currentSubjectName = '';
     let classIdForSelection = null;
-    // Shared escape helper -- student names come from the database and are
-    // written straight into the table markup below.
     const esc = window.escapeHTML;
 
     function setStatus(message, kind) {
       statusBox.textContent = message || '';
       statusBox.className = 'form-status' + (kind ? ' ' + kind : '');
-    }
-
-    // Grade boundaries mirror services/result_service.go (GradeThresholds).
-    function gradeFor(total) {
-      if (total >= 75) return 'A';
-      if (total >= 65) return 'B';
-      if (total >= 55) return 'C';
-      if (total >= 40) return 'D';
-      return 'E';
-    }
-
-    // Remark mapping mirrors services/result_service.go (CalculateRemark).
-    function remarkFor(grade) {
-      return {
-        A: 'Excellent',
-        B: 'Very Good',
-        C: 'Good',
-        D: 'Pass',
-        E: 'Fail'
-      }[grade] || '';
     }
 
     function defaultAvatar() {
@@ -163,9 +180,27 @@
         const response = await api('/result/sessions');
         const sessions = await response.json();
         if (!Array.isArray(sessions)) return;
+
+        // The academic session is controlled centrally by the admin. Preselect
+        // whichever session is currently active so a review cannot silently
+        // land in the wrong year; admin staff may still switch to an earlier
+        // session to backfill or correct a past term.
+        let activeSessionId = '';
+        try {
+          const currentResponse = await api('/academic/current');
+          const current = await currentResponse.json();
+          if (current && current.session) activeSessionId = String(current.session.id);
+        } catch (error) {
+          console.error('Failed to load the active session', error);
+        }
+
         sessionSelect.innerHTML = '<option value="">Select Session</option>' + sessions.map(function (s) {
-          return '<option value="' + s.id + '">' + s.name + '</option>';
+          const isActive = String(s.id) === activeSessionId;
+          return '<option value="' + s.id + '"' + (isActive ? ' selected' : '') + '>' +
+            s.name + (isActive ? ' (Active)' : '') + '</option>';
         }).join('');
+
+        if (activeSessionId) await loadTerms();
       } catch (error) {
         console.error('Failed to load sessions', error);
       }
@@ -191,232 +226,442 @@
       }
     }
 
-    async function loadSubjects() {
-      const className = classSelect.value;
-      if (!className) {
-        subjectSelect.innerHTML = '<option value="">Select Subject</option>';
-        subjectSelect.disabled = true;
-        return;
-      }
-      const selectedClass = classList.find(function (item) { return item.name === className; });
-      classIdForSelection = selectedClass ? selectedClass.id : null;
-      if (!selectedClass) {
-        subjectSelect.disabled = true;
-        return;
-      }
-      try {
-        const response = await api('/result/subjects-for-class?class_id=' + selectedClass.id);
-        const subjects = await response.json();
-        if (!Array.isArray(subjects) || subjects.length === 0) {
-          subjectSelect.innerHTML = '<option value="">No subject assigned</option>';
-          subjectSelect.disabled = true;
-          setStatus('No subjects are assigned to this class yet.', 'error');
-          return;
-        }
-        subjectSelect.innerHTML = '<option value="">Select Subject</option>' + subjects.map(function (subject) {
-          return '<option value="' + subject.id + '">' + subject.name + '</option>';
-        }).join('');
-        subjectSelect.disabled = false;
-        setStatus('', '');
-      } catch (error) {
-        console.error('Failed to load subjects', error);
-        setStatus('Unable to load the class subjects.', 'error');
-      }
+    // The selection everything on this page operates on. There is no subject:
+    // publishing and completion both cover the whole class.
+    function selection() {
+      return {
+        classId: classIdForSelection,
+        className: classSelect.value,
+        sessionId: sessionSelect.value,
+        termId: termSelect.value
+      };
     }
 
-    function renderRow(student) {
-      const avatar = student.avatar_path || defaultAvatar();
-      const name = esc(student.name || '-');
-      return '<tr data-student-id="' + Number(student.id) + '">' +
-        '<td class="result-student-cell">' +
-        '<img src="' + esc(avatar) + '" alt="" class="table-avatar" onerror="this.onerror=null;this.src=window.__defaultAvatar();" />' +
-        '<span class="result-student-name">' + name + '</span>' +
-        '</td>' +
-        '<td>' + esc(student.reg_number || '-') + '</td>' +
-        '<td><input type="number" inputmode="decimal" min="0" max="30" step="0.5" value="' + Number(student.ca_score || 0) + '" data-student-id="' + Number(student.id) + '" data-field="ca_score" aria-label="CA score for ' + name + '" /></td>' +
-        '<td><input type="number" inputmode="decimal" min="0" max="70" step="0.5" value="' + Number(student.exam_score || 0) + '" data-student-id="' + Number(student.id) + '" data-field="exam_score" aria-label="Exam score for ' + name + '" /></td>' +
-        '<td class="result-live-total" data-student-id="' + Number(student.id) + '">' + Number(student.total_score || 0) + '</td>' +
-        '<td class="result-live-grade" data-student-id="' + Number(student.id) + '">' + esc(student.grade || '') + '</td>' +
-        '<td class="result-live-remark" data-student-id="' + Number(student.id) + '">' + esc(student.remark || '') + '</td>' +
-        '</tr>';
+    function selectionReady() {
+      const s = selection();
+      return Boolean(s.classId && s.sessionId && s.termId);
     }
 
-    // A number input still accepts "e", "+" and "-" from the keyboard, and
-    // reports an empty value for them -- so a typo silently became a 0 on
-    // save. Blocking the keystroke keeps the field honest as it is typed.
-    function blockNonNumericKeys(event) {
-      if (['e', 'E', '+', '-'].includes(event.key)) event.preventDefault();
+    function setPublishSummary(html, kind) {
+      publishSummary.className = 'publish-summary' + (kind ? ' ' + kind : '');
+      publishSummary.innerHTML = html;
     }
 
-    // Pasting is the other way junk arrives. Keep only digits and one dot,
-    // then clamp to the field's own min/max rather than a hard-coded range.
-    function sanitizePaste(event) {
-      const input = event.target;
-      const pasted = (event.clipboardData || window.clipboardData).getData('text');
-      const cleaned = pasted.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-      event.preventDefault();
-      if (!cleaned) return;
-      const max = Number(input.max);
-      const value = Math.min(Math.max(Number(cleaned) || 0, 0), isNaN(max) ? Infinity : max);
-      input.value = value;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+    function contextLine() {
+      const s = selection();
+      return s.className + ' · ' +
+        (sessionSelect.options[sessionSelect.selectedIndex]?.text || '') + ' · ' +
+        (termSelect.options[termSelect.selectedIndex]?.text || '');
     }
 
-    function updateLive(rowEl) {
-      const caInput = rowEl.querySelector('[data-field="ca_score"]');
-      const examInput = rowEl.querySelector('[data-field="exam_score"]');
-      const ca = Number(caInput.value || 0);
-      const exam = Number(examInput.value || 0);
-      const total = ca + exam;
-      const grade = gradeFor(total);
-      const remark = remarkFor(grade);
-      rowEl.querySelector('.result-live-total').textContent = total;
-      rowEl.querySelector('.result-live-grade').textContent = grade;
-      rowEl.querySelector('.result-live-remark').textContent = remark;
-      // Flag out-of-range entries per field, so the offending input is
-      // obvious rather than the whole row being vaguely "wrong".
-      const caBad = caInput.value !== '' && (ca < 0 || ca > 30);
-      const examBad = examInput.value !== '' && (exam < 0 || exam > 70);
-      caInput.classList.toggle('input-invalid', caBad);
-      examInput.classList.toggle('input-invalid', examBad);
-      rowEl.classList.toggle('result-row-invalid', caBad || examBad);
-      rowEl.classList.toggle('result-row-edited', true);
+    // Reset the page to "nothing selected" without touching the dropdowns.
+    function clearRoster() {
+      classIdForSelection = classSelect.value
+        ? (classList.find(function (c) { return c.name === classSelect.value; }) || {}).id || null
+        : null;
+      rosterCard.hidden = true;
+      tbody.innerHTML = '';
+      publishSummary.innerHTML = '';
+      const ready = selectionReady();
+      checkCompletionBtn.disabled = !ready;
+      publishResultsBtn.disabled = !ready;
+      if (ready) setPublishSummary('<p>Loading the class&rsquo;s results&hellip;</p>', '');
     }
 
-    async function loadStudents() {
-      const className = classSelect.value;
-      const subjectId = subjectSelect.value;
-      const sessionId = sessionSelect.value;
-      const termId = termSelect.value;
+    /* ------------------------------------------------------------------
+       Status
 
-      if (!className || !subjectId || !sessionId || !termId) {
-        wrapper.hidden = true;
-        return;
+       Four states, not two. "Incomplete" on its own does not tell an admin
+       whether a teacher is halfway through a class or has not opened the
+       subject at all -- and those need different follow-up. subjectsExpected
+       is counted from the class's own subject list, so a class with no
+       subjects mapped can never be reported as complete.
+       ------------------------------------------------------------------ */
+    function statusFor(row, expected) {
+      if (row.published) {
+        return { label: 'Published', cls: 'badge badge-paid' };
       }
-
-      setStatus('Loading students...', '');
-      try {
-        const response = await api('/result/students-for-class?class=' + encodeURIComponent(className) +
-          '&subject_id=' + subjectId + '&session_id=' + sessionId + '&term_id=' + termId);
-        const students = await response.json();
-        if (!Array.isArray(students)) {
-          wrapper.hidden = true;
-          setStatus('Unable to load students for this selection.', 'error');
-          return;
-        }
-        if (!students.length) {
-          tbody.innerHTML = '<tr><td colspan="7" class="empty-table">No students found in this class.</td></tr>';
-          wrapper.hidden = false;
-          setStatus('No students are available for this class.', 'error');
-          return;
-        }
-
-        currentSubjectName = subjectSelect.options[subjectSelect.selectedIndex]?.text || '';
-        subjectLabel.textContent = currentSubjectName;
-        const sessionText = sessionSelect.options[sessionSelect.selectedIndex]?.text || '';
-        const termText = termSelect.options[termSelect.selectedIndex]?.text || '';
-        contextLabel.textContent = className + ' \u00b7 ' + sessionText + ' \u00b7 ' + termText;
-
-        tbody.innerHTML = students.map(renderRow).join('');
-        tbody.querySelectorAll('tr').forEach(function (row) {
-          row.addEventListener('input', function () { updateLive(row); });
-          row.querySelectorAll('input[type="number"]').forEach(function (input) {
-            input.addEventListener('keydown', blockNonNumericKeys);
-            input.addEventListener('paste', sanitizePaste);
-          });
-        });
-
-        wrapper.hidden = false;
-        setStatus('Students loaded. Enter scores and save the subject results.', 'success');
-      } catch (error) {
-        wrapper.hidden = true;
-        setStatus('Failed to load students.', 'error');
+      if (expected > 0 && row.subjects_entered >= expected) {
+        return { label: 'Complete', cls: 'badge badge-paid' };
       }
-    }
-
-    saveButton.addEventListener('click', async function () {
-      const className = classSelect.value;
-      const classId = classIdForSelection;
-      const subjectId = subjectSelect.value;
-      const sessionId = sessionSelect.value;
-      const termId = termSelect.value;
-
-      if (!classId || !subjectId || !sessionId || !termId) {
-        setStatus('Please choose a session, term, class, and subject first.', 'error');
-        return;
-      }
-
-      const rows = Array.from(tbody.querySelectorAll('[data-field="ca_score"]')).map(function (input) {
-        const studentId = Number(input.dataset.studentId);
-        const examInput = tbody.querySelector('[data-student-id="' + studentId + '"][data-field="exam_score"]');
+      if (row.subjects_entered > 0) {
         return {
-          student_id: studentId,
-          ca_score: Number(input.value || 0),
-          exam_score: Number(examInput ? examInput.value || 0 : 0)
+          label: row.subjects_entered + ' of ' + expected,
+          cls: 'badge badge-pending'
         };
-      });
+      }
+      return { label: 'Nothing entered', cls: 'badge badge-danger' };
+    }
 
-      if (!rows.length) {
-        setStatus('There are no students to save for this selection.', 'error');
+    function renderRoster(students, expected) {
+      if (!expected) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-table">' +
+          'No subjects are assigned to this class, so no result can be complete. ' +
+          'Assign subjects to the class before entering scores.</td></tr>';
+        return;
+      }
+      if (!students.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-table">' +
+          'No active students in this class.</td></tr>';
         return;
       }
 
-      // Name the students who are out of range: on a class of thirty, a
-      // generic "some scores are invalid" leaves the entry clerk hunting.
-      const invalidNames = rows
-        .filter(function (row) {
-          return row.ca_score < 0 || row.ca_score > 30 || row.exam_score < 0 || row.exam_score > 70;
-        })
-        .map(function (row) {
-          const rowEl = tbody.querySelector('tr[data-student-id="' + row.student_id + '"]');
-          const nameEl = rowEl && rowEl.querySelector('.result-student-name');
-          return nameEl ? nameEl.textContent : 'student #' + row.student_id;
-        });
-      if (invalidNames.length) {
-        setStatus(
-          'CA must be 0–30 and exam 0–70. Check: ' + invalidNames.join(', ') + '.',
-          'error',
-        );
-        return;
-      }
+      tbody.innerHTML = students.map(function (row) {
+        const status = statusFor(row, expected);
+        const avatar = row.avatar_path || defaultAvatar();
+        // A position of 0 means no position has been computed yet -- it is
+        // only written when results are published. Showing "0th" would be a
+        // statement about the student rather than about the publishing state.
+        const position = Number(row.position) > 0 ? Number(row.position) : '&mdash;';
+        const average = row.subjects_entered > 0 ? Number(row.average).toFixed(2) : '&mdash;';
+        return '<tr data-student-id="' + Number(row.student_id) + '">' +
+          '<td class="result-student-cell">' +
+          '<img src="' + esc(avatar) + '" alt="" class="table-avatar" onerror="this.onerror=null;this.src=window.__defaultAvatar();" />' +
+          '<span class="result-student-name">' + esc(row.full_name || '-') + '</span>' +
+          '</td>' +
+          '<td>' + esc(row.reg_number || '-') + '</td>' +
+          '<td>' + row.subjects_entered + ' of ' + expected + '</td>' +
+          '<td>' + average + '</td>' +
+          '<td>' + position + '</td>' +
+          '<td><span class="' + status.cls + '">' + esc(status.label) + '</span></td>' +
+          '<td><button type="button" class="small-btn" data-action="view">View result</button></td>' +
+          '</tr>';
+      }).join('');
+    }
 
-      setStatus('Saving subject results...', '');
-      window.setButtonLoading(saveButton, true, 'Saving...');
+    async function loadOverview() {
+      if (!selectionReady()) return;
+      const s = selection();
+      clearRoster();
       try {
-        const response = await api('/result/save', {
+        const response = await api('/result/class-overview?class_id=' + s.classId +
+          '&session_id=' + s.sessionId + '&term_id=' + s.termId);
+        const data = await response.json();
+        if (!response.ok) {
+          setStatus(data.error || 'Unable to load the class results.', 'error');
+          rosterCard.hidden = true;
+          return;
+        }
+
+        rosterTitle.textContent = s.className + ' results';
+        rosterContext.textContent = contextLine();
+        renderRoster(Array.isArray(data.students) ? data.students : [], Number(data.subjects_expected || 0));
+        rosterCard.hidden = false;
+
+        if (!data.class_has_subjects) {
+          setStatus('This class has no subjects assigned, so no result can be complete.', 'error');
+        } else {
+          setStatus('', '');
+          setPublishSummary(
+            '<p>' + Number(data.complete_count || 0) + ' complete &middot; ' +
+            Number(data.in_progress_count || 0) + ' in progress &middot; ' +
+            Number(data.not_started_count || 0) + ' not started, out of ' +
+            Number(data.students_total || 0) + ' student' +
+            (Number(data.students_total) === 1 ? '' : 's') + '.</p>',
+            ''
+          );
+        }
+      } catch (error) {
+        console.error('Failed to load the class overview', error);
+        setStatus('Unable to load the class results.', 'error');
+        rosterCard.hidden = true;
+      }
+    }
+
+    /* ------------------------------------------------------------------
+       One student's full result
+       ------------------------------------------------------------------ */
+    async function viewResult(studentId, button) {
+      const s = selection();
+      if (!selectionReady()) return;
+      window.setButtonLoading(button, true, 'Loading...');
+      try {
+        const response = await api('/result/student-result?student_id=' + studentId +
+          '&class_id=' + s.classId + '&session_id=' + s.sessionId + '&term_id=' + s.termId);
+        const data = await response.json();
+        if (!response.ok) {
+          window.showToast(data.error || 'Failed to load this student\'s result.', 'error');
+          return;
+        }
+
+        const entered = (data.subjects || []).filter(function (subject) { return subject.entered; }).length;
+        const rows = (data.subjects || []).map(function (subject) {
+          // A subject with no score is shown, not hidden: an admin reviewing a
+          // result needs to see that Further Mathematics was never entered,
+          // which an absent row cannot tell them.
+          if (!subject.entered) {
+            return '<tr>' +
+              '<td>' + esc(subject.subject) + '</td>' +
+              '<td colspan="4" class="muted-note">Not entered yet</td></tr>';
+          }
+          return '<tr>' +
+            '<td>' + esc(subject.subject) + '</td>' +
+            '<td>' + Number(subject.ca_score) + '</td>' +
+            '<td>' + Number(subject.exam_score) + '</td>' +
+            '<td><strong>' + Number(subject.total_score) + '</strong></td>' +
+            '<td>' + esc(subject.grade || '') +
+            ' <span class="muted-note">' + esc(subject.remark || '') + '</span></td>' +
+            '</tr>';
+        }).join('');
+
+        const position = Number(data.position) > 0
+          ? Number(data.position) + ' of ' + Number(data.class_size || 0)
+          : 'Not ranked yet';
+
+        // The admin remark is the office's sentence about the student's whole
+        // term. It is edited here and stored in result_remarks, keyed by
+        // student + session + term -- so the text in this box belongs to the
+        // session and term named directly above it, and writing it cannot reach
+        // any other term's remark.
+        //
+        // It is editable whether or not the result has been published: a remark
+        // is usually written before publishing, and an admin correcting one
+        // afterwards should not have to unpublish to do it.
+        const remarkValue = data.admin_remark || '';
+        const remarkMeta = data.remark_by
+          ? '<span class="muted-note">Last edited by ' + esc(data.remark_by) + '</span>'
+          : '<span class="muted-note">No remark has been written for this term yet.</span>';
+
+        const modal = window.openModal({
+          title: data.full_name || 'Student result',
+          size: 'large',
+          bodyHTML:
+            '<div class="history-profile">' +
+            '<img class="history-avatar" src="' + esc(data.avatar_path || defaultAvatar()) + '" alt="" ' +
+            "onerror=\"this.onerror=null;this.src='/static/assets/img/default-avatar.svg';\" />" +
+            '<div class="history-identity"><h4>' + esc(data.full_name || '') + '</h4>' +
+            "<p class='muted-note'>" + esc(data.reg_number || '') + " &middot; " + esc(data.class || '') + "</p>" +
+            "<p class='muted-note'>" + esc(data.session || '') + " &middot; " + esc(data.term || '') + "</p>" +
+            '</div></div>' +
+            '<div class="table-scroll"><table class="result-table">' +
+            '<thead><tr><th>Subject</th><th>CA / 30</th><th>Exam / 70</th><th>Total</th><th>Grade</th></tr></thead>' +
+            '<tbody>' + rows + '</tbody></table></div>' +
+            "<dl class='detail-list'>" +
+            '<dt>Subjects entered</dt><dd>' + entered + ' of ' + (data.subjects || []).length + '</dd>' +
+            '<dt>Total</dt><dd>' + Number(data.total_obtained || 0) +
+            ' <span class="muted-note">of ' + Number(data.total_possible || 0) + '</span></dd>' +
+            '<dt>Average</dt><dd>' + Number(data.average || 0).toFixed(2) + '</dd>' +
+            '<dt>Class position</dt><dd>' + position + '</dd>' +
+            '<dt>Status</dt><dd>' +
+            (data.published
+              ? '<span class="badge badge-paid">Published</span>'
+              : '<span class="badge badge-pending">Not published</span>') +
+            '</dd>' +
+            '</dl>' +
+            '<div class="admin-remark-block">' +
+            "<label class=\"admin-remark-label\" for=\"adminRemarkInput\">Admin remark for " +
+            esc(data.term || 'this term') + ' &middot; ' + esc(data.session || '') + '</label>' +
+            '<textarea id="adminRemarkInput" class="admin-remark-input" rows="3" maxlength="1000" ' +
+            'placeholder="A sentence about this student\'s term, shown on their published result.">' +
+            esc(remarkValue) + '</textarea>' +
+            '<div class="admin-remark-actions">' +
+            '<button type="button" id="saveAdminRemarkBtn" class="small-btn secondary">Save remark</button>' +
+            '<span id="adminRemarkStatus" class="admin-remark-status">' + remarkMeta + '</span>' +
+            '</div>' +
+            '</div>',
+          footerHTML:
+            '<button type="button" class="small-btn secondary" data-action="close-modal">Close</button>',
+        });
+
+        wireAdminRemark(modal, studentId, s);
+      } catch (error) {
+        console.error('Failed to load the student result', error);
+        window.showToast('Could not reach the server. Please try again.', 'error');
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+    }
+
+    // wireAdminRemark connects the remark box to POST /result/admin-remark.
+    //
+    // The status line reports what the SERVER did, not what was typed. A save
+    // that failed leaves the text on screen and says so, rather than clearing
+    // the box or claiming success -- the whole point of storing remarks in the
+    // database is that the sentence the admin sees is the sentence that was
+    // stored.
+    function wireAdminRemark(modal, studentId, s) {
+      const closeBtn = modal.footer.querySelector('[data-action="close-modal"]');
+      if (closeBtn) closeBtn.addEventListener('click', function () { modal.close('close'); });
+
+      const input = modal.body.querySelector('#adminRemarkInput');
+      const saveBtn = modal.body.querySelector('#saveAdminRemarkBtn');
+      const status = modal.body.querySelector('#adminRemarkStatus');
+      if (!input || !saveBtn) return;
+
+      saveBtn.addEventListener('click', async function () {
+        const text = input.value.trim();
+        window.setButtonLoading(saveBtn, true, 'Saving...');
+        if (status) status.textContent = 'Saving…';
+        try {
+          const response = await api('/result/admin-remark', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              student_id: studentId,
+              session_id: Number(s.sessionId),
+              term_id: Number(s.termId),
+              remark: text
+            })
+          });
+          const payload = await response.json().catch(function () { return {}; });
+
+          if (!response.ok) {
+            if (status) status.textContent = payload.error || 'Could not save the remark.';
+            return;
+          }
+
+          // Show back what the server actually stored, so a whitespace-only or
+          // over-length submission cannot leave the box displaying text that
+          // was never written.
+          input.value = payload.admin_remark || '';
+          if (status) {
+            status.textContent = 'Saved at ' + new Date().toLocaleTimeString() + '. ' +
+              (text ? 'Shown on the student\'s published result.' : 'The remark is now empty.');
+          }
+          window.showToast('Admin remark saved.', 'success');
+        } catch (error) {
+          if (status) status.textContent = 'Could not reach the server. The remark was NOT saved.';
+        } finally {
+          window.setButtonLoading(saveBtn, false);
+        }
+      });
+    }
+
+    tbody.addEventListener('click', function (event) {
+      const button = event.target.closest('button[data-action="view"]');
+      if (!button) return;
+      const row = button.closest('[data-student-id]');
+      if (!row) return;
+      viewResult(Number(row.dataset.studentId), button);
+    });
+
+    /* ------------------------------------------------------------------
+       Completion and publishing
+
+       "Check completion" runs the same validation the publish endpoint runs
+       before it will do anything, so what it reports is exactly what publish
+       will accept or refuse. Publishing is a separate, confirmed action
+       because it is what makes results visible to families.
+       ------------------------------------------------------------------ */
+    function renderCompletion(data) {
+      const total = Number(data.students_total || 0);
+      if (data.complete) {
+        setPublishSummary(
+          '<span class="badge badge-paid">Ready to publish</span>' +
+          '<p>All ' + total + ' student' + (total === 1 ? '' : 's') +
+          ' in ' + esc(data.class || '') + ' have a complete set of scores for this term.</p>',
+          'success'
+        );
+        return true;
+      }
+
+      const subjects = Array.isArray(data.missing_subjects) ? data.missing_subjects : [];
+      const list = subjects.length
+        ? '<ul>' + subjects.map(function (subject) {
+            return '<li>' + esc(String(subject)) + '</li>';
+          }).join('') + '</ul>'
+        : '';
+      setPublishSummary(
+        '<span class="badge badge-danger">Not complete</span>' +
+        '<p>' + Number(data.missing_count || 0) + ' score' +
+        (Number(data.missing_count) === 1 ? '' : 's') + ' still missing across ' +
+        total + ' student' + (total === 1 ? '' : 's') +
+        '. Enter the outstanding subjects before publishing.</p>' + list,
+        'error'
+      );
+      return false;
+    }
+
+    async function checkCompletion() {
+      if (!selectionReady()) return false;
+      const s = selection();
+      setPublishSummary('<p>Checking completion&hellip;</p>', '');
+      window.setButtonLoading(checkCompletionBtn, true, 'Checking...');
+      try {
+        const response = await api('/result/compile?class_id=' + s.classId +
+          '&session_id=' + s.sessionId + '&term_id=' + s.termId);
+        const data = await response.json();
+        if (!response.ok) {
+          setPublishSummary('<p>' + esc(data.error || 'Unable to check completion.') + '</p>', 'error');
+          return false;
+        }
+        return renderCompletion(data);
+      } catch (error) {
+        setPublishSummary('<p>Unable to check completion.</p>', 'error');
+        return false;
+      } finally {
+        window.setButtonLoading(checkCompletionBtn, false);
+      }
+    }
+
+    checkCompletionBtn.addEventListener('click', function () {
+      checkCompletion();
+    });
+
+    publishResultsBtn.addEventListener('click', async function () {
+      const s = selection();
+      if (!selectionReady()) {
+        setPublishSummary('<p>Choose a class, session and term first.</p>', 'error');
+        return;
+      }
+
+      // Report incompleteness BEFORE the confirmation dialog, so the person
+      // is not asked to confirm an action the backend will simply refuse.
+      const complete = await checkCompletion();
+      if (!complete) return;
+
+      const confirmed = await window.confirmAction({
+        title: 'Publish results?',
+        message:
+          'Students and parents of ' + s.className +
+          ' will be able to see these results on their dashboards and printed reports.',
+        confirmText: 'Publish results'
+      });
+      if (!confirmed) return;
+
+      window.setButtonLoading(publishResultsBtn, true, 'Publishing...');
+      try {
+        const response = await api('/result/publish', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ class_id: classId, session_id: Number(sessionId), term_id: Number(termId), subject_id: Number(subjectId), results: rows })
+          body: JSON.stringify({
+            class_id: s.classId,
+            session_id: Number(s.sessionId),
+            term_id: Number(s.termId)
+          })
         });
-        const result = await response.json();
+        const data = await response.json();
         if (!response.ok) {
-          setStatus(result.error || 'Failed to save subject results.', 'error');
+          setPublishSummary('<p>' + esc(data.error || 'Failed to publish results.') + '</p>', 'error');
           return;
         }
-        setStatus(result.message || 'Subject results saved successfully.', 'success');
+        setPublishSummary(
+          '<span class="badge badge-paid">Published</span>' +
+          '<p>' + esc(data.message || 'Results published successfully.') + '</p>',
+          'success'
+        );
+        // Positions are written at publish time, so the roster is reloaded to
+        // pick them up along with the new published badges.
+        loadOverview();
       } catch (error) {
-        setStatus('Unable to save results.', 'error');
+        setPublishSummary('<p>Unable to publish results.</p>', 'error');
       } finally {
-        window.setButtonLoading(saveButton, false);
+        window.setButtonLoading(publishResultsBtn, false);
       }
     });
 
-    sessionSelect.addEventListener('change', function () {
-      wrapper.hidden = true;
-      loadTerms();
+    sessionSelect.addEventListener('change', async function () {
+      clearRoster();
+      await loadTerms();
+      loadOverview();
     });
-    termSelect.addEventListener('change', function () {
-      if (classSelect.value && subjectSelect.value) loadStudents();
-    });
-    classSelect.addEventListener('change', function () {
-      wrapper.hidden = true;
-      loadSubjects();
-    });
-    subjectSelect.addEventListener('change', function () {
-      loadStudents();
-    });
+    termSelect.addEventListener('change', function () { loadOverview(); });
+    classSelect.addEventListener('change', function () { loadOverview(); });
 
     window.__defaultAvatar = defaultAvatar;
+    // Start with the actions disabled: nothing is selected yet, and an enabled
+    // Publish button on an empty selection invites a click that can only fail.
+    clearRoster();
     loadClasses();
     loadSessions();
   })();

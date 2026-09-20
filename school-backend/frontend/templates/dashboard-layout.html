@@ -71,16 +71,47 @@
         <a href="/admin/dashboard" class="sidebar-nav-link">Dashboard</a>
         <a href="/admin/registration" class="sidebar-nav-link">Registration</a>
         <a href="/admin/students" class="sidebar-nav-link">Students</a>
+        <a href="/admin/pending-students" class="sidebar-nav-link"
+          >Pending Registrations</a
+        >
         <a href="/admin/parents" class="sidebar-nav-link">Parents</a>
         <a href="/admin/teachers" class="sidebar-nav-link">Teachers</a>
         <a href="/admin/classes" class="sidebar-nav-link">Classes</a>
         <a href="/admin/academic-sessions" class="sidebar-nav-link">Academic Sessions</a>
         <a href="/admin/fees" class="sidebar-nav-link">Fee Structures</a>
         <a href="/admin/payments" class="sidebar-nav-link">Payments</a>
-        <a href="/admin/results" class="sidebar-nav-link">Results</a>
+        <!-- Result Review is the whole result workspace for an admin: pick a
+             class, check every student's completion across every subject, open
+             one student's full result, write the term remark, and publish.
+             There is no Score Entry link here any more, and no page behind one:
+             subject marks are entered by the teacher who teaches the subject,
+             at /teacher/score-entry. An admin review of a mark is a
+             correction, not data entry, and it is deliberately not a screen
+             that accepts a class's worth of typing. -->
+        <a href="/admin/results" class="sidebar-nav-link">Result Review</a>
+        <a href="/admin/attendance-history" class="sidebar-nav-link">Attendance History</a>
         <a href="/admin/promotion" class="sidebar-nav-link">Promotion</a>
         <a href="/admin/graduated-students" class="sidebar-nav-link">Graduated Students</a>
         <a href="/admin/emails" class="sidebar-nav-link">Emails</a>
+        <!-- Visitor Feedback is ADMIN ONLY, which is why it is in this nav
+             block and not in the admin-staff one below. A staff account sees
+             no link here, and -- more importantly -- would be refused by the
+             route even if it typed the URL, because the guard is on the
+             handler and not on this markup.
+
+             The count is the number of submissions still marked 'new'. It is
+             supplied by DashboardProfile (see handlers/pages.go) for the admin
+             role only, and it is simply absent when the queue is empty or the
+             count could not be read, so the badge renders only when there is
+             genuinely something waiting. -->
+        <a
+          href="/admin/feedback"
+          class="sidebar-nav-link{{ if .NewFeedbackCount }} has-badge{{ end }}"
+          >Visitor Feedback{{ if .NewFeedbackCount
+            }}<span class="sidebar-nav-badge" aria-label="{{ .NewFeedbackCount }} new"
+              >{{ .NewFeedbackCount }}</span
+            >{{ end }}</a
+        >
         <a href="/admin/settings" class="sidebar-nav-link">Settings</a>
       </nav>
       {{ else if eq .Role "staff" }}
@@ -95,13 +126,15 @@
         <a href="/admin-staff/add-parent" class="sidebar-nav-link"
           >Add Parent</a
         >
+        <a href="/admin-staff/pending-students" class="sidebar-nav-link"
+          >Pending Registrations</a
+        >
         <a href="/admin-staff/result-entry" class="sidebar-nav-link"
-          >Result Entry</a
+          >Result Review</a
         >
-        <a href="/admin-staff/result-compilation" class="sidebar-nav-link"
-          >Compile Results</a
+        <a href="/admin-staff/attendance-history" class="sidebar-nav-link"
+          >Attendance History</a
         >
-        <a href="/admin-staff/results" class="sidebar-nav-link">Results</a>
         <a href="/admin-staff/classes" class="sidebar-nav-link">Classes</a>
         <a href="/admin-staff/promotion" class="sidebar-nav-link">Promotion</a>
         <a href="/admin-staff/graduated-students" class="sidebar-nav-link"
@@ -131,6 +164,11 @@
         <a href="/teacher/dashboard" class="sidebar-nav-link"
           >Dashboard</a
         >
+        <!-- Where a teacher's marks are entered. The page offers only the
+             classes and subjects an administrator has assigned to this
+             teacher, and the server checks the same assignment on every save,
+             so this link grants nothing the account does not already have. -->
+        <a href="/teacher/score-entry" class="sidebar-nav-link">Score Entry</a>
         <a href="/teacher/settings" class="sidebar-nav-link">Settings</a>
       </nav>
       {{ else if eq .Role "parent" }}
@@ -157,11 +195,17 @@
         <div class="setup-modal-icon" id="setupModalIcon">✎</div>
         <h3 id="setupModalTitle" class="setup-modal-title">Welcome! Complete your account setup</h3>
         <p>
+          {{ if .NeedsPassword }}
           This is your first login. Choose a password you will remember &mdash;
-          your temporary password will stop working after this change &mdash;
-          and add a profile photo so your records carry your identity.
+          your one-time password will stop working after this change &mdash;
+          {{ if .NeedsPhoto }}and add a profile photo so your records carry your
+          identity.{{ else }}and you are ready to go.{{ end }}
+          {{ else }}
+          One step left: add a profile photo so your records carry your identity.
+          {{ end }}
         </p>
         <form id="setupForm" novalidate>
+          {{ if .NeedsPassword }}
           <fieldset class="setup-step" id="setupPasswordStep">
             <legend class="setup-step-label">
               <span class="setup-step-num">1</span> Set your password
@@ -198,11 +242,17 @@
               </div>
             </div>
           </fieldset>
+          {{ end }}
 
           <fieldset class="setup-step" id="setupPhotoStep">
             <legend class="setup-step-label">
-              <span class="setup-step-num">2</span> Add your profile photo
+              {{ if .NeedsPassword }}<span class="setup-step-num">2</span>{{ else }}<span class="setup-step-num">1</span>{{ end }}
+              Add your profile photo
+              {{ if .NeedsPhoto }}
+              <span class="setup-step-required">(required)</span>
+              {{ else }}
               <span class="setup-step-optional">(optional)</span>
+              {{ end }}
             </legend>
             <div class="setup-photo-row">
               <div class="setup-photo-preview">
@@ -235,11 +285,21 @@
 
           <p id="setupStatus" class="form-status" role="status" aria-live="polite"></p>
           <div class="form-actions">
+            {{ if .NeedsPassword }}
             <button type="submit" class="login-btn" id="setupSubmitBtn">
               Save &amp; continue
             </button>
+            {{ else }}
+            <!-- Nothing left to save: the password is already the student's
+                 own, so the only outstanding step is the photo, which has its
+                 own Upload button above. Rendering a submit here would post an
+                 empty password form and fail. -->
+            <button type="button" class="small-btn" id="setupDoneBtn">
+              Done for now
+            </button>
+            {{ end }}
             <button type="button" class="small-btn secondary" id="setupSkipBtn">
-              Skip for now
+              {{ if .NeedsPhoto }}I&rsquo;ll add a photo later{{ else }}Skip for now{{ end }}
             </button>
           </div>
         </form>
@@ -263,7 +323,11 @@
           const logoutToken =
             localStorage.getItem("token") || sessionStorage.getItem("token");
           if (!logoutToken) {
+            // Clear the role from BOTH stores. The login page may have put it
+            // in either one, depending on whether "Keep me signed in" was
+            // ticked, and a role left behind would be read by the next page.
             localStorage.removeItem("role");
+            sessionStorage.removeItem("role");
             window.location.href = "/login";
             return;
           }
@@ -413,6 +477,19 @@
           });
         }
 
+        // The password handler is bound ONLY when the password step is
+        // actually rendered. Without this guard a student who had already set
+        // their own password would have an empty password form submitted by
+        // pressing Enter in any other field on the page, and /change-password
+        // would reject it with a confusing error.
+        const setupDoneBtn = document.getElementById("setupDoneBtn");
+        if (setupDoneBtn) {
+          setupDoneBtn.addEventListener("click", function () {
+            setupModal.hidden = true;
+          });
+        }
+
+        if (document.getElementById("setupSubmitBtn")) {
         document
           .getElementById("setupForm")
           .addEventListener("submit", async function (event) {
@@ -468,6 +545,7 @@
               window.setButtonLoading(submitBtn, false);
             }
           });
+        }
       }
     </script>
   </body>

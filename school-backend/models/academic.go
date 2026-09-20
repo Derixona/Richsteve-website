@@ -4,10 +4,17 @@ import "time"
 
 // AcademicSession represents a school year (e.g., 2026/2027)
 type AcademicSession struct {
-	ID        int       `json:"id" db:"id"`
-	Name      string    `json:"name" db:"name"`
-	Status    string    `json:"status" db:"status"` // active, inactive
-	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	ID     int    `json:"id" db:"id"`
+	Name   string `json:"name" db:"name"`
+	Status string `json:"status" db:"status"` // active, inactive
+	// RegistrationOpen is the admin-controlled window for PUBLIC student
+	// registration. It is deliberately independent of Status: a session is
+	// active all year, while its intake opens and closes within it, so
+	// "active with registration closed" is a normal state and not a
+	// contradiction. Only the active session can be opened; see
+	// AcademicSessionHandler.SetRegistration and helpers.RegistrationState.
+	RegistrationOpen bool      `json:"registration_open" db:"registration_open"`
+	CreatedAt        time.Time `json:"created_at" db:"created_at"`
 }
 
 // Term represents a school term (First Term, Second Term, Third Term)
