@@ -1,8 +1,8 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
     const requiredRole = "admin";
 
     if (!token || role !== requiredRole) {
@@ -60,8 +60,12 @@
           <button class="small-btn" id="exportStudents" type="button">
             Export CSV
           </button>
-          <a class="small-btn secondary" href="/admin/registration"
-            >Add student</a
+          <!-- Students self-register on the public admission form, so the
+               office's intake action here is approving those applications.
+               This used to link to /admin/registration, which no longer
+               offers a Student category. -->
+          <a class="small-btn secondary" href="/admin/pending-students"
+            >Pending registrations</a
           >
         </div>
       </div>
@@ -112,7 +116,7 @@
                 <div class="row-actions">
                   <button class="small-btn" type="button" data-action="view">View</button>
                   <button class="small-btn secondary" type="button" data-action="depart">Record departure</button>
-                  <button class="small-btn danger" type="button" data-action="delete">Delete</button>
+                  <button class="small-btn danger" type="button" data-action="delete">Remove</button>
                 </div>
               </td>
             </tr>
@@ -330,17 +334,18 @@
     async function deleteStudent(row, button) {
       const name = row.dataset.name || "this student";
       const confirmed = await window.confirmAction({
-        title: "Delete this student?",
+        title: "Remove this student from the roll?",
         message:
-          "This permanently removes <strong>" + esc(name) + "</strong> and their results. " +
-          "If they are leaving the school, use <strong>Record departure</strong> instead " +
-          "so their history is preserved.",
-        confirmText: "Delete student",
+          "This moves <strong>" + esc(name) + "</strong> to <strong>inactive</strong>, so they " +
+          "stop appearing in class lists and result entry. Their payment records and results " +
+          "are <strong>kept</strong>. If they are leaving the school, use " +
+          "<strong>Record departure</strong> instead so the reason is recorded too.",
+        confirmText: "Remove from roll",
         danger: true,
       });
       if (!confirmed) return;
 
-      window.setButtonLoading(button, true, "Deleting...");
+      window.setButtonLoading(button, true, "Removing...");
       try {
         const response = await fetch("/student/" + row.dataset.studentId, {
           method: "DELETE",

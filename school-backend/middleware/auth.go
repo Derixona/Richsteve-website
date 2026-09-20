@@ -84,6 +84,24 @@ func RequireAnyRole(allowed ...string) func(http.Handler) http.Handler {
 	return RequireRole(allowed...)
 }
 
+// WithIdentity returns a copy of r carrying the same identity that
+// AuthMiddleWare puts on a request once it has validated a token.
+//
+// It exists so a handler can be exercised directly, through the same context
+// keys the middleware populates, rather than by standing up a JWT and a session
+// row for every case. Handlers outside this package cannot set those keys
+// themselves -- they are unexported precisely so that nothing can claim an
+// identity without a token -- and a test that reached for a different key would
+// be testing a request the real server never produces.
+//
+// This is NOT an authentication mechanism. It asserts an identity; it does not
+// establish one. Nothing on a request path may call it.
+func WithIdentity(r *http.Request, userID, role string) *http.Request {
+	ctx := context.WithValue(r.Context(), userIDContextKey, userID)
+	ctx = context.WithValue(ctx, roleContextKey, role)
+	return r.WithContext(ctx)
+}
+
 // AuthMiddleWare validates the bearer/cookie token against the sessions
 // table and attaches the user ID and role that were recorded for that
 // token at login time.

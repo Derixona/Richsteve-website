@@ -126,7 +126,8 @@ func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.
 	}
 
 	// Parse form
-	if err := r.ParseMultipartForm(5 * 1024 * 1024); err != nil { // 5MB max
+	capAvatarUploadBody(w, r)
+	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "File too large or invalid form")
 		return
 	}
@@ -258,7 +259,7 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 
 	newHash, err := helpers.HashPassword(req.NewPassword)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to hash new password")
+		writePasswordHashError(w, err, "change admin password")
 		return
 	}
 
@@ -296,7 +297,8 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 	}
 
 	// Parse form
-	if err := r.ParseMultipartForm(5 * 1024 * 1024); err != nil { // 5MB max
+	capAvatarUploadBody(w, r)
+	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "File too large or invalid form")
 		return
 	}
@@ -457,7 +459,8 @@ func (h *AdminSettingsHandler) UpdateTeacherAvatar(w http.ResponseWriter, r *htt
 	}
 
 	// Parse form
-	if err := r.ParseMultipartForm(5 * 1024 * 1024); err != nil { // 5MB max
+	capAvatarUploadBody(w, r)
+	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "File too large or invalid form")
 		return
 	}

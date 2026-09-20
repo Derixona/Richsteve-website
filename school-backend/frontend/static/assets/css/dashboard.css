@@ -609,6 +609,132 @@ body {
   color: #854d0e;
 }
 
+/* Two more result states. The class review page has to tell apart four
+   different situations -- finished, partly entered, nothing entered at all,
+   and already published -- and the two existing badges only covered the
+   middle of that range. A "not started" student rendered with a bare .badge
+   has no background at all, which reads as a rendering fault rather than as
+   the strongest warning on the page. */
+.badge-muted {
+  background: #e6e8ef;
+  color: #44474e;
+}
+
+.badge-danger {
+  background: #ffdad6;
+  color: var(--danger-color);
+}
+
+/* Marks a grid that holds edits the server has not accepted yet.
+   It sits beside Save All and is hidden the moment a save is confirmed -- the
+   point is that "saved" is never assumed. Before this existed, scores typed
+   into the grid were lost on refresh or tab close with nothing on screen ever
+   having suggested they were at risk. */
+.unsaved-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fef9c3;
+  color: #854d0e;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.unsaved-indicator::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The admin remark box in the result review modal.
+   Deliberately set apart from the score table above it: everything up there is
+   a number the server recomputes, while this is the one free-text sentence an
+   admin writes, and it is stored per (student, session, term) rather than per
+   subject. */
+.admin-remark-block {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #e3e6ee;
+}
+
+.admin-remark-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-color);
+}
+
+.admin-remark-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d4d8e3;
+  border-radius: 0.5rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-color);
+  background: #fff;
+  resize: vertical;
+}
+
+.admin-remark-input:focus {
+  outline: none;
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 3px rgba(0, 32, 69, 0.12);
+}
+
+.admin-remark-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.admin-remark-status {
+  font-size: 0.8rem;
+  color: var(--muted-color);
+}
+
+/* The admin remarks as a student or parent sees them: one entry per term, below
+   the score table. Shown only for terms that actually have a remark -- an empty
+   labelled box would read as a remark that is missing, when the ordinary case
+   is that the school has not written one. */
+.admin-remarks {
+  margin-top: 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.admin-remark-entry {
+  padding: 14px 16px;
+  border-left: 4px solid var(--secondary-color);
+  border-radius: 0.5rem;
+  background: #f8f9ff;
+}
+
+.admin-remark-entry-term {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-color);
+  margin-bottom: 6px;
+}
+
+.admin-remark-entry-text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--text-color);
+}
+
 /* Result entry workspace: the header row stays pinned while the score grid
    scrolls on its own axis, so marks are always entered under the right
    column on laptops and phones alike. */
@@ -649,6 +775,49 @@ body {
   margin: 14px 0 0;
   color: var(--on-surface-variant);
   font-size: 0.78rem;
+}
+
+/* Publish panel: the completion report shown next to the Publish button.
+   It states plainly whether the selected class can be published, so the
+   answer is visible without reading a toast that has already faded. */
+.publish-summary:empty {
+  display: none;
+}
+
+.publish-summary {
+  border: 1px solid rgba(0, 32, 69, 0.1);
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: #f6f9ff;
+}
+
+.publish-summary p {
+  margin: 10px 0 0;
+  color: var(--on-surface-variant);
+  font-size: 0.86rem;
+}
+
+.publish-summary p:first-child {
+  margin-top: 0;
+}
+
+.publish-summary ul {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  color: var(--on-surface-variant);
+  font-size: 0.86rem;
+  display: grid;
+  gap: 4px;
+}
+
+.publish-summary.success {
+  border-color: rgba(22, 101, 52, 0.24);
+  background: #f0fdf4;
+}
+
+.publish-summary.error {
+  border-color: rgba(153, 27, 27, 0.24);
+  background: #fef2f2;
 }
 
 .result-workspace {
@@ -1180,6 +1349,14 @@ body {
   border-bottom: none;
 }
 
+/* The academic-session panel's own row layouts live at the END of this file,
+   deliberately. They extend .attendance-row, and .attendance-row's own
+   responsive rules (below) re-declare grid-template-columns at 900px and
+   560px. Those rules have the SAME specificity as a single-class override, so
+   whichever comes last in the file wins -- which meant a row override written
+   here was silently replaced by the six-column student roster below 900px,
+   crushing the label into a 52px column. See the block at the end. */
+
 .attendance-avatar {
   width: 42px;
   height: 42px;
@@ -1229,6 +1406,48 @@ body {
   }
 }
 
+/* Teaching assignments (admin > Teachers > Subjects).
+   A vertical list, because an assignment is a pair -- class AND subject -- and
+   reading them as two columns of a table invites the mistake of reading a class
+   against the wrong subject. Each row keeps its Remove button on the right and
+   wraps to its own line on a phone rather than being squeezed off the edge. */
+.assignment-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  border-top: 1px solid rgba(0, 32, 69, 0.08);
+}
+
+.assignment-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+}
+
+.assignment-list li:last-child {
+  border-bottom: none;
+}
+
+.assignment-pair {
+  min-width: 0;
+  color: var(--on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.assignment-pair strong {
+  color: var(--primary-color);
+}
+
+@media (max-width: 560px) {
+  .assignment-list li {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 .toggle {
   position: relative;
   display: inline-block;
@@ -1269,6 +1488,206 @@ body {
 
 .toggle input:checked + .toggle-slider::before {
   transform: translateX(22px);
+}
+
+/* ===========================================================================
+   THE ACADEMIC-SESSION PANEL
+   ===========================================================================
+   These rules are last in the file on purpose. They override
+   .attendance-row's grid for the rows that are NOT the teacher roster, and
+   .attendance-row re-declares grid-template-columns inside its own media
+   queries above. Equal specificity, so source order decides: written
+   anywhere earlier, these overrides lose below 900px and the row falls back
+   to the six-column roster grid.
+
+   That was not a theoretical problem. The session panel renders three kinds
+   of row -- the current-state summary, the student-registration line, and
+   one per term -- all of them two or three items, all of them carrying
+   .attendance-row for its ruled line. Under the roster grid the first item
+   lands in the 52px avatar column, and .attendance-name sets
+   overflow-wrap: anywhere, so "First Term" broke mid-word into a stack of
+   three-letter fragments. That is the wrapping this block exists to stop.
+
+   None of it touches .attendance-row itself, so the teacher roster and every
+   other page using that class renders exactly as before.
+   --------------------------------------------------------------------------- */
+
+/* The "Current academic state" summary at the top of the panel. Flex rather
+   than grid: a row here has two or three children depending on whether the
+   admission control is offered, and flex lays both out without a column
+   definition per case. */
+.academic-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+}
+
+/* The label carries the row; the badge and its control follow it. flex:1 on
+   the label is what keeps the badges right-aligned even on a row with no
+   control, so the three rows line up with each other rather than each one
+   drifting to its own width. */
+.academic-state-row .attendance-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.academic-state-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.academic-state-action {
+  display: flex;
+  align-items: center;
+}
+
+.academic-state-note {
+  margin: 12px 0 0;
+}
+
+/* The session panel's two control rows: the student-registration line on the
+   session card, and one per term. Both are label | badge | control, so both
+   get the same three-column shape -- a label column that is allowed to shrink
+   (minmax(0, 1fr) rather than 1fr, which would floor it at its content width
+   and push the row wider than its card) and two columns sized to their
+   buttons. */
+.session-registration-row,
+.session-term-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+/* The badge and the control in a session row are separate children, so the
+   gap between columns is the only space between them -- there is no text
+   node to collapse. Keeping them on one line stops a badge from breaking
+   "Registration closed" across two lines beside its button. */
+.session-registration-row > .badge,
+.session-term-row > .badge {
+  white-space: nowrap;
+  justify-self: start;
+}
+
+.session-registration-row > .small-btn,
+.session-term-row > .small-btn,
+.session-registration-row > .session-hint,
+.session-term-row > .session-hint {
+  justify-self: end;
+}
+
+/* Explains why a control is absent (a non-active session cannot have its
+   registration opened) in place of a button the backend would refuse. It is a
+   sentence, not a label, so it takes the width it needs and wraps as a
+   sentence rather than breaking inside a word. */
+.session-hint {
+  font-size: 0.78rem;
+  font-style: italic;
+  color: var(--on-surface-variant);
+  max-width: 34ch;
+  overflow-wrap: break-word;
+  text-align: right;
+}
+
+/* Term rows carry a shorter label than the session-level rows and no
+   descriptive sentence, so their label column does not need to dominate. */
+.session-term-row .attendance-name {
+  font-weight: 600;
+}
+
+/* Below the roster's own 900px breakpoint the label column would otherwise be
+   the 52px avatar slot; these rows have no avatar, so they keep their shape
+   and simply let the control wrap under the label when the line runs out. */
+@media (max-width: 900px) {
+  .session-registration-row,
+  .session-term-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  /* The control takes the full second row so it is a comfortable tap target
+     instead of a button squeezed against the badge. */
+  .session-registration-row > .small-btn,
+  .session-term-row > .small-btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 560px) {
+  .academic-state-row .attendance-name {
+    flex: 1 0 100%;
+  }
+
+  .session-registration-row,
+  .session-term-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .session-registration-row > .badge,
+  .session-term-row > .badge,
+  .session-registration-row > .small-btn,
+  .session-term-row > .small-btn,
+  .session-registration-row > .session-hint,
+  .session-term-row > .session-hint {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  /* Right-aligned prose stops being right-aligned once it is the only thing
+     on the line. */
+  .session-hint {
+    text-align: left;
+    max-width: none;
+  }
+}
+
+/* The session card's header holds a title that itself contains a badge, plus
+   an optional "Make current session" button. .card-header is a flex row with
+   no wrap, so on a narrow screen the title was compressed until its text
+   broke, and the badge inside it wrapped away from the name it belongs to.
+   Allowing the row to wrap keeps the button intact and moves it to its own
+   line rather than fighting the title for space. */
+.session-card-header {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.session-card-header .card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  /* Without this a long session name floors the title at its own content
+     width and the header overflows its card instead of wrapping. */
+  min-width: 0;
+}
+
+/* The session card sits inside the page's card stack and previously set its
+   own bottom margin inline; the term form's spacing was inline too. Both are
+   layout, so they belong here with the rest of the row rules. */
+.session-card {
+  margin-bottom: 16px;
+}
+
+.session-term-form {
+  margin-top: 12px;
+  /* The shared .field-row is a two-column grid; this form has an input and a
+     button, and the button column should size to the button. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+@media (max-width: 560px) {
+  .session-term-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .session-term-form .form-actions {
+    justify-content: flex-start;
+  }
 }
 
 .setup-modal {
@@ -1361,6 +1780,16 @@ body {
   color: var(--on-surface-variant);
   font-size: 0.74rem;
   font-weight: 600;
+}
+
+/* Marks the step as outstanding rather than incidental. Uses the same
+   attention colour as .form-status.error, because "required" here means the
+   modal will keep returning until it is done -- not merely that it is
+   preferred. */
+.setup-step-required {
+  color: #ba1a1a;
+  font-size: 0.74rem;
+  font-weight: 700;
 }
 
 .setup-photo-row {
@@ -1895,5 +2324,284 @@ body {
 
   .results-toolbar .filter-row {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================
+   PENDING REGISTRATION APPROVAL QUEUE
+   ==========================================
+   Additions for the self-registration approval page. Every rule below is new:
+   no existing class is redefined, and the colours come from the tokens in
+   global.css so the page matches the rest of the dashboard. */
+
+.pending-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(0, 32, 69, 0.08);
+  background: #fff;
+  display: block;
+}
+
+.pending-empty {
+  text-align: center;
+  color: var(--on-surface-variant);
+  font-size: 0.88rem;
+  padding: 28px 16px;
+}
+
+/* Status text sits directly above the table, so drop the extra gap the
+   default .form-status carries when it is empty. */
+#pendingStatus:empty {
+  margin: 0;
+  padding: 0;
+}
+
+/* ==========================================
+   VISITOR FEEDBACK (admin)
+   ==========================================
+   Additions for /admin/feedback. Every rule below is new: no existing class is
+   redefined, and the colours come from the tokens in global.css so the page
+   matches the rest of the dashboard.
+
+   The fb- prefix is deliberate on the page's own classes. The public feedback
+   page (page.css) is loaded on dashboard pages too, and it defines
+   .feedback-stars and .feedback-star for its rating radios -- reusing those
+   names here would have the admin table inherit a radio group's styling. */
+
+/* --- The sidebar badge -------------------------------------------------- */
+
+/* Only the feedback link carries a second element, so only it needs to lay two
+   things out side by side. The rule is scoped to the modifier rather than
+   changing display on .sidebar-nav-link itself, which every other nav item
+   uses. */
+.sidebar-nav-link.has-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--secondary-color);
+  color: var(--primary-color);
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* --- Filters ------------------------------------------------------------ */
+
+.fb-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+  margin: 0 0 18px;
+}
+
+.fb-filter-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fb-filter-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+}
+
+/* The search box and the three selects are one row, so they have to look like
+   one row. .table-search is styled by dashboard.css already; the selects are
+   not, and without this they would keep page.css's white background and 12px
+   radius beside a pale-blue 10px box. Padding is left alone: both inherit the
+   same value from the base input rule, so they match by construction. */
+.fb-filters select,
+.fb-filters .table-search {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 32, 69, 0.08);
+  background: #f6f9ff;
+  color: var(--primary-color);
+}
+
+.fb-filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* --- The table ---------------------------------------------------------- */
+
+.fb-nowrap {
+  white-space: nowrap;
+}
+
+/* "Anonymous" is a state, not a missing value, so it is written as a word and
+   marked with a quiet chip rather than left as an empty cell -- an empty cell
+   reads as a loading fault. */
+.fb-anon {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e6e8ef;
+  color: #44474e;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fb-muted {
+  color: var(--on-surface-variant);
+}
+
+.fb-stars {
+  font-weight: 700;
+  color: var(--secondary-dark);
+  white-space: nowrap;
+}
+
+/* The message column holds a paragraph of arbitrary length. It is clamped so
+   one long submission cannot push every other column off the page; the full
+   text is always available in the detail dialog behind the View button. */
+.fb-message-cell {
+  max-width: 420px;
+}
+
+.fb-snippet {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--on-surface-variant);
+  line-height: 1.5;
+}
+
+/* --- Pager -------------------------------------------------------------- */
+
+.fb-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
+.fb-pager-info {
+  font-size: 0.82rem;
+  color: var(--on-surface-variant);
+}
+
+.fb-pager-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* --- The detail dialog -------------------------------------------------- */
+
+.fb-detail {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 6px;
+}
+
+.fb-detail-row {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.fb-detail-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+}
+
+.fb-detail-value {
+  color: var(--primary-color);
+  word-break: break-word;
+}
+
+.fb-block {
+  display: grid;
+  gap: 6px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(0, 32, 69, 0.08);
+}
+
+.fb-block h4 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+.fb-hint {
+  font-size: 0.78rem;
+  color: var(--on-surface-variant);
+  line-height: 1.5;
+}
+
+/* white-space: pre-wrap keeps the line breaks the visitor typed -- a message
+   written as a list must not arrive as one run-on paragraph -- while
+   word-break stops an unbroken string from widening the dialog past the
+   screen. This text is always inserted having been through escapeHTML. */
+.fb-message {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+  color: var(--primary-color);
+  background: #f6f9ff;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.fb-notes {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 32, 69, 0.08);
+  background: #f6f9ff;
+  color: var(--primary-color);
+  padding: 12px 14px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+.fb-notes:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 1px;
+}
+
+@media (max-width: 980px) {
+  .fb-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fb-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .fb-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .fb-detail-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
   }
 }

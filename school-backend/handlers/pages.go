@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
+	"school-backend/services"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,10 +99,19 @@ func roleLabel(role string) string {
 // user: their real display name, a role label, an avatar URL (falling back to
 // a placeholder), and whether first-login setup is still outstanding.
 //
-// The "NeedsSetup" flag is read from the database (is_first_login), NOT from
-// localStorage, so a user cannot make the setup prompt disappear by clearing
-// browser storage -- the server is the source of truth. It is cleared only
-// when the user actually changes their password (see AuthHandler.ChangePassword).
+// The "NeedsSetup" flag is read from the database, NOT from localStorage, so a
+// user cannot make the setup prompt disappear by clearing browser storage --
+// the server is the source of truth. It is cleared only when the user actually
+// changes their password (see AuthHandler.ChangePassword) and, for a
+// self-registered student, when they have also added a photograph.
+//
+// The photograph half is scoped by approved_at, which is set by
+// StudentRegistrationHandler.ApproveStudent and by nothing else. That is what
+// distinguishes a student who came through the public application flow -- and
+// was therefore promised onboarding, having never chosen a password or a picture
+// -- from one an administrator typed into /student/register directly. Without
+// that scope, every existing student who simply never uploaded a photo would
+// have been handed a setup modal they were never part of.
 func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 	role, _ := middleware.RoleFromContext(r)
 	userID, _ := middleware.UserIDFromContext(r)
@@ -110,14 +121,16 @@ func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 		"ProfileRoleLabel": roleLabel(role),
 		"ProfileAvatar":    defaultAvatar,
 		"NeedsSetup":       false,
+		"NeedsPhoto":       false,
 	}
 
 	var name, avatar string
-	var firstLogin bool
+	var firstLogin, selfRegistered bool
 
 	switch role {
 	case "student":
-		if err := h.DB.QueryRow("SELECT full_name, COALESCE(avatar_path, ''), is_first_login FROM students WHERE id = $1", userID).Scan(&name, &avatar, &firstLogin); err != nil {
+		if err := h.DB.QueryRow("SELECT full_name, COALESCE(avatar_path, ''), is_first_login, (approved_at IS NOT NULL) FROM students WHERE id = $1", userID).
+			Scan(&name, &avatar, &firstLogin, &selfRegistered); err != nil {
 			return profile
 		}
 	case "teacher":
@@ -145,7 +158,36 @@ func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 	if strings.TrimSpace(avatar) != "" {
 		profile["ProfileAvatar"] = avatar
 	}
-	profile["NeedsSetup"] = firstLogin
+
+	// An approved student's onboarding is not finished until they have both
+	// replaced the one-time password and added a photograph. The modal renders
+	// its photo step through NeedsPhoto so that a student who has already set
+	// their password is shown only the step still outstanding, rather than
+	// being asked to change their password a second time.
+	needsPhoto := role == "student" && selfRegistered && strings.TrimSpace(avatar) == ""
+	profile["NeedsPhoto"] = needsPhoto
+	// NeedsPassword is reported separately so the modal can show only the step
+	// the user still has outstanding: a student who has already replaced their
+	// one-time password is not asked to do it again.
+	profile["NeedsPassword"] = firstLogin
+	profile["NeedsSetup"] = firstLogin || needsPhoto
+
+	// The feedback queue badge. It is filled in for the main admin only,
+	// because the page it counts for is admin-only -- putting a number on a
+	// sidebar item nobody else can open would advertise a queue they cannot
+	// reach. This is presentation, not authorisation: the route itself is
+	// guarded independently, so a staff account that somehow rendered this
+	// badge still could not open /admin/feedback.
+	//
+	// A failed count leaves the key absent rather than setting it to zero. The
+	// templates treat a missing key as falsy, so an unreachable database costs
+	// the badge and nothing else -- whereas a hard 0 would claim the queue is
+	// empty at the exact moment the server cannot know that.
+	if role == "admin" {
+		if count, err := services.NewFeedbackService(h.DB).CountNew(r.Context()); err == nil {
+			profile["NewFeedbackCount"] = count
+		}
+	}
 	return profile
 }
 
@@ -266,6 +308,108 @@ func (h *PageHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, []string{"frontend/templates/public/login.html"}, "login", map[string]interface{}{"Title": "Login"})
 }
 
+// RegisterPage serves the PUBLIC student self-registration form. It renders
+// through the same standalone document block convention as the login page, so
+// the two public pages share one look without either needing the dashboard shell.
+//
+// The class list is read from the classes table (the single source of truth)
+// rather than hardcoded in the template, and the active session is shown so an
+// applicant can see which year they are applying into. The applicant never
+// chooses or submits the session -- the backend assigns it on POST.
+func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
+	classes, classesErr := helpers.OfficialClasses(h.DB)
+	if classesErr != nil {
+		log.Printf("Database error: failed to load classes for registration page: %v", classesErr)
+		classes = []string{}
+	}
+
+	// The registration window is read from the DATABASE, not derived from the
+	// session's own status. "The school is in an active session" and "the
+	// school is accepting applications" are two different facts -- see
+	// helpers.RegistrationState -- and until now this page conflated them,
+	// which made "session active, intake finished" impossible to express.
+	window, windowErr := helpers.RegistrationWindow(h.DB)
+	if windowErr != nil {
+		log.Printf("Database error: failed to load registration window: %v", windowErr)
+		window = helpers.RegistrationState{}
+	}
+
+	// THREE OUTCOMES, NOT TWO.
+	//
+	// This page used to answer a single question -- "is the form offered?" --
+	// and printed "Registration Closed" for every way of answering no. That
+	// turned two failures that are nothing like a closed intake into a
+	// statement that the school had shut admissions:
+	//
+	//   * the window could not be READ (database unreachable, column missing,
+	//     query error), and
+	//   * the school has no classes configured, so the class picker would be
+	//     empty and the form could not be completed.
+	//
+	// The second is not hypothetical: it is what this page was doing on a live
+	// deployment whose registration window was genuinely OPEN. The admin had
+	// opened registration, the database agreed, and the public page told
+	// applicants the intake was closed -- because the classes table was empty.
+	// Nothing anywhere told the admin that, so the only visible explanation
+	// was that their action had not saved.
+	//
+	// So an unmet precondition is now reported as UNAVAILABLE and logged with
+	// its actual cause, and only a genuinely shut window says "closed". An
+	// applicant sees an honest "try again / contact the office", and an
+	// operator gets a log line naming the real problem.
+	classesMissing := classesErr == nil && len(classes) == 0
+	if classesMissing {
+		log.Printf("registration is unavailable: the classes table is empty, so the " +
+			"application form cannot offer a class to apply for. The class list is seeded " +
+			"by migrations 006/008/017 and cannot be recreated from the admin UI -- check " +
+			"that the migrations have been applied to this database.")
+	}
+	registrationUnavailable := windowErr != nil || classesErr != nil || classesMissing
+
+	registrationOpen := !registrationUnavailable && window.AllowsRegistration()
+
+	// Why the form is hidden, in the applicant's terms. Distinguishing "between
+	// sessions" from "this year's intake has closed" is the whole point of
+	// separating the window from the session: both are closed, but only one of
+	// them is worth checking back for.
+	closedMessage := ""
+	if !registrationOpen {
+		switch {
+		case registrationUnavailable:
+			closedMessage = "We are unable to check whether registration is open at the " +
+				"moment, so the application form is not available. Please try again shortly. " +
+				contactOfficeTail
+		case !window.HasActiveSession:
+			closedMessage = "The school is between academic sessions at the moment, " +
+				"so registration is not open. " + contactOfficeTail
+		case !window.Open:
+			closedMessage = fmt.Sprintf(
+				"Registration for the %s academic session is now closed. %s",
+				window.SessionName, contactOfficeTail)
+		default:
+			closedMessage = registrationClosedMessage
+		}
+	}
+
+	// This page reflects a setting the school office can change at any moment,
+	// and it was served with no caching directive at all -- which leaves a
+	// browser free to reuse a heuristically-cached copy. That is the other half
+	// of the "I opened registration and the page still says it is closed"
+	// report: even once the page reads the database correctly, a cached copy can
+	// keep showing the old answer, and an ordinary refresh is not guaranteed to
+	// replace it. no-store keeps the state on the server, where it belongs.
+	w.Header().Set("Cache-Control", "no-store")
+
+	h.render(w, r, []string{"frontend/templates/public/register.html"}, "register", map[string]interface{}{
+		"Title":                   "Student Registration",
+		"Classes":                 classes,
+		"ActiveSession":           window.SessionName,
+		"RegistrationOpen":        registrationOpen,
+		"RegistrationUnavailable": registrationUnavailable,
+		"ClosedMessage":           closedMessage,
+	})
+}
+
 func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 	var totalStudents, totalTeachers, totalParents, teachersPresent, newRegistrations, pendingPayments int
 	queries := []struct {
@@ -285,11 +429,19 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The dashboard's recent-students table has a "Class" column, so class is
+	// what must be fetched and rendered. It previously selected and displayed
+	// `role` instead, which printed the literal word "student" under the Class
+	// heading -- and meant the real class was never queried at all.
+	//
+	// class is nullable, so it is coalesced: scanning a NULL straight into a
+	// string errors, and that error takes the whole admin dashboard down rather
+	// than blanking one cell.
 	type RecentStudent struct {
-		FullName, RegNumber, Role, CreatedAt string
+		FullName, RegNumber, Class, CreatedAt string
 	}
 	recent := make([]RecentStudent, 0)
-	rows, err := h.DB.Query("SELECT full_name, reg_number, role, created_at FROM students WHERE role = 'student' ORDER BY created_at DESC LIMIT 5")
+	rows, err := h.DB.Query("SELECT full_name, reg_number, COALESCE(class, ''), created_at FROM students WHERE role = 'student' ORDER BY created_at DESC LIMIT 5")
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to query recent students", err)
 		return
@@ -298,7 +450,7 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var student RecentStudent
 		var createdAt time.Time
-		if err := rows.Scan(&student.FullName, &student.RegNumber, &student.Role, &createdAt); err != nil {
+		if err := rows.Scan(&student.FullName, &student.RegNumber, &student.Class, &createdAt); err != nil {
 			writePageError(w, http.StatusInternalServerError, "Database error: failed to scan recent student row", err)
 			return
 		}
@@ -419,9 +571,106 @@ func (h *PageHandler) Attendance(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/teachers.html"}, "dashboard-layout", map[string]interface{}{"Title": "Attendance", "Role": "admin", "UserName": "Admin", "Teachers": h.teacherList()})
 }
 
-func (h *PageHandler) Results(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/results.html"}, "dashboard-layout", map[string]interface{}{"Title": "Results", "Role": "admin", "UserName": "Admin"})
+// TeacherAttendanceHistory is the read-only attendance history page.
+//
+// It is a separate page from /admin/attendance above, which renders the
+// teachers list and is where attendance is MARKED. Marking and reviewing are
+// different jobs on the same data -- one writes today's register, the other
+// reads back weeks of it -- and folding the history into the marking page would
+// have put a filterable report underneath a list of buttons that change the
+// record. Both roles that may read history get their own path to this one
+// template, so admin and admin staff see the same report.
+func (h *PageHandler) TeacherAttendanceHistory(w http.ResponseWriter, r *http.Request) {
+	role := "admin"
+	userName := "Admin"
+	if strings.HasPrefix(r.URL.Path, "/admin-staff/") {
+		role = "staff"
+		userName = "Admin Staff"
+	}
+	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/attendance-history.html"}, "dashboard-layout", map[string]interface{}{
+		"Title": "Teacher Attendance", "Role": role, "UserName": userName, "Teachers": h.attendanceTeacherList(),
+	})
 }
+
+// attendanceTeacherList returns the staff the attendance register actually
+// covers: teachers only.
+//
+// teacherList() deliberately returns every row in the teachers table, including
+// the admin-staff accounts that live there (role = 'admin staff'). Those rows
+// exist to carry an office login, not a teaching post, and the attendance
+// history query filters on t.role = 'teacher' -- so offering them in the filter
+// would let an admin select a person the endpoint can never return a row for,
+// and read the empty result as "this person was never absent".
+func (h *PageHandler) attendanceTeacherList() []models.Teacher {
+	all := h.teacherList()
+	teachers := make([]models.Teacher, 0, len(all))
+	for _, teacher := range all {
+		if teacher.Role == "teacher" {
+			teachers = append(teachers, teacher)
+		}
+	}
+	return teachers
+}
+
+// TeacherScoreEntry is where a teacher enters subject scores.
+//
+// It replaces admin/admin-staff score entry, which is gone: entering marks is
+// the teacher's job, and reviewing and publishing them is the office's. The
+// page builds its class and subject dropdowns from the caller's own teaching
+// assignments (GET /result/my-assignments) rather than from the school-wide
+// class list, so a teacher is never offered a class they cannot write to. The
+// authoritative check is still server-side; the scoped dropdowns exist so the
+// page does not invite a save that will be refused.
+func (h *PageHandler) TeacherScoreEntry(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok {
+		writePageError(w, http.StatusUnauthorized, "Authentication error: no user ID in request context", nil)
+		return
+	}
+	var teacher models.Teacher
+	if err := h.DB.QueryRow("SELECT full_name, employee_number, subject, employee_role FROM teachers WHERE id = $1 AND role = 'teacher'", userID).Scan(&teacher.FullName, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole); err != nil {
+		writePageError(w, http.StatusNotFound, "Database error: teacher record not found", err)
+		return
+	}
+	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/teacher/score-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Score Entry", "Role": "teacher", "Teacher": teacher})
+}
+
+// Results serves the main admin's result review workspace.
+//
+// It deliberately renders the SAME template the admin-staff Result Review page
+// uses, because it is the same job: pick a class, see who is finished and who
+// is not, open a student's result, publish. There used to be a second
+// implementation (a multi-subject grid in admin/results.html) doing this
+// differently from the staff page, which meant two places to fix whenever the
+// result rules changed and two different sets of behaviour to explain. One
+// workflow, one template.
+//
+// Entering scores is not part of this page and no longer exists for an office
+// account anywhere. Marks are entered by the teacher who teaches the subject at
+// /teacher/score-entry. The two jobs were one screen before, and the cost of
+// that was a Subject dropdown sitting above the class: an admin could only ever
+// see one subject's worth of marks, so "has this class finished?" could not be
+// answered from the page at all and looked, wrongly, like a question about the
+// subject that happened to be selected.
+func (h *PageHandler) Results(w http.ResponseWriter, r *http.Request) {
+	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/result-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Review", "Role": "admin", "UserName": "Admin"})
+}
+
+// ScoreEntry and AdminStaffScoreEntry are GONE, along with the routes and the
+// admin-staff/score-entry.html template they rendered.
+//
+// They existed because there was no record of which teacher taught which class
+// and subject, so a teacher's write could not be authorized against anything
+// and score entry had to be an office job. teacher_assignments (migration 019)
+// supplies that record, and entering marks is now the teacher's job at
+// /teacher/score-entry (see TeacherScoreEntry above), while admin and admin
+// staff review, remark and publish at /admin/results.
+//
+// Leaving a score-entry page wired up for admin or staff would defeat that
+// split: the responsibility model is only real if the office has no screen that
+// writes a subject score. The handlers are deleted rather than left
+// unreferenced, because an exported handler nobody routes to is an invitation
+// to route to it again.
 
 // AdminSettings serves the account settings page for both the admin and the
 // admin-staff accounts. The two are configured the same way (environment
@@ -584,16 +833,32 @@ func (h *PageHandler) AdminStaffAddParent(w http.ResponseWriter, r *http.Request
 	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/add-parent.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"})
 }
 
-func (h *PageHandler) AdminStaffResults(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/results.html"}, "dashboard-layout", map[string]interface{}{"Title": "Results", "Role": "staff", "UserName": "Admin Staff"})
-}
-
+// AdminStaffResultEntry is the single result REVIEW workspace for admin staff:
+// pick a class, see who is finished and who is not, open a student's result,
+// publish.
+//
+// It replaced two other staff pages, /admin-staff/results and
+// /admin-staff/result-compilation, which rendered a separate multi-subject
+// implementation for the same job. Both were retired with their handlers; see
+// the route table in main.go.
 func (h *PageHandler) AdminStaffResultEntry(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/result-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Entry", "Role": "staff", "UserName": "Admin Staff"})
+	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/result-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Review", "Role": "staff", "UserName": "Admin Staff"})
 }
 
-func (h *PageHandler) AdminStaffResultCompilation(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/results.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Compilation", "Role": "staff", "UserName": "Admin Staff"})
+// AdminStaffScoreEntry was removed with the admin one -- see the note above
+// ScoreEntry. Staff review and publish results; they do not enter marks.
+
+// PendingStudents is the self-registration approval queue. Admin and admin
+// staff see the same page: both are trusted to admit a student, and the
+// approve/reject endpoints behind it accept either role.
+func (h *PageHandler) PendingStudents(w http.ResponseWriter, r *http.Request) {
+	role := "admin"
+	userName := "Administrator"
+	if r.URL.Path == "/admin-staff/pending-students" {
+		role = "staff"
+		userName = "Admin Staff"
+	}
+	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/pending-students.html"}, "dashboard-layout", map[string]interface{}{"Title": "Pending Registrations", "Role": role, "UserName": userName})
 }
 
 // currentStudent loads the authenticated student's own profile row using the
@@ -631,21 +896,48 @@ func (h *PageHandler) StudentDashboard(w http.ResponseWriter, r *http.Request) {
 	var publishedCount int
 	var averageScore float64
 	rows, err := h.DB.Query("SELECT subject, total_score, grade, term FROM results WHERE student_id = $1 AND is_published = TRUE ORDER BY id DESC LIMIT 5", student.ID)
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var row recentResultRow
-			if rows.Scan(&row.Subject, &row.TotalScore, &row.Grade, &row.Term) == nil {
-				recentResults = append(recentResults, row)
-			}
+	if err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to query the student's recent results", err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row recentResultRow
+		if err := rows.Scan(&row.Subject, &row.TotalScore, &row.Grade, &row.Term); err != nil {
+			writePageError(w, http.StatusInternalServerError, "Database error: failed to read the student's recent results", err)
+			return
 		}
+		recentResults = append(recentResults, row)
+	}
+	if err := rows.Err(); err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to read the student's recent results", err)
+		return
 	}
 	_ = h.DB.QueryRow("SELECT COUNT(*), COALESCE(AVG(total_score), 0) FROM results WHERE student_id = $1 AND is_published = TRUE", student.ID).Scan(&publishedCount, &averageScore)
+
+	// Payment status from the student's actual outstanding balance, not from
+	// the existence of a payment record. A student who has paid part of their
+	// fees has a successful payment row and still owes money; the old
+	// record-existence rule reported them as paid.
+	//
+	// A failure here degrades the badge to "Not available" and is logged, not
+	// propagated: the dashboard's job is to show the student their term, and a
+	// single unreadable figure must not cost them the page.
+	paymentStatus := "Not available"
+	var feeBalance services.FeeBalance
+	if balance, err := services.OutstandingForStudent(h.DB, student.ID); err != nil {
+		log.Printf("Database error: failed to compute the fee balance for student %d: %v", student.ID, err)
+	} else {
+		feeBalance = balance
+		paymentStatus = services.FeeStatusLabel(balance.Status)
+	}
 
 	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/dashboard.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Student Dashboard", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName,
 		"RegNumber": student.RegNumber, "Class": student.Class, "Session": currentSessionName(h.DB), "Term": currentTermName(h.DB),
 		"RecentResults": recentResults, "PublishedCount": publishedCount, "AverageScore": fmt.Sprintf("%.1f", averageScore),
+		"PaymentStatus": paymentStatus, "FeeTotalDue": feeBalance.TotalDue, "FeeTotalPaid": feeBalance.TotalPaid,
+		"FeeOutstanding": feeBalance.Outstanding, "FeeStatus": string(feeBalance.Status),
 	})
 }
 
@@ -792,7 +1084,12 @@ type childSummary struct {
 
 // linkedChildren returns every student linked to the given parent via
 // parent_children, ordered by name.
-func (h *PageHandler) linkedChildren(parentID int) []childSummary {
+//
+// It returns an error rather than a short or empty slice. The caller turns an
+// empty list into "No child linked yet", so swallowing a failed read here told a
+// parent the school had not linked their children -- the one wrong answer that
+// looks like a fact about their account rather than a fault on this server.
+func (h *PageHandler) linkedChildren(parentID int) ([]childSummary, error) {
 	children := make([]childSummary, 0)
 	rows, err := h.DB.Query(`
 		SELECT s.id, s.full_name, s.reg_number, s.class, COALESCE(s.avatar_path, '')
@@ -802,25 +1099,39 @@ func (h *PageHandler) linkedChildren(parentID int) []childSummary {
 		ORDER BY s.full_name
 	`, parentID)
 	if err != nil {
-		return children
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var c childSummary
-		if rows.Scan(&c.ID, &c.FullName, &c.RegNumber, &c.Class, &c.AvatarPath) == nil {
-			children = append(children, c)
+		if err := rows.Scan(&c.ID, &c.FullName, &c.RegNumber, &c.Class, &c.AvatarPath); err != nil {
+			return nil, err
 		}
+		children = append(children, c)
 	}
-	return children
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return children, nil
 }
 
-func (h *PageHandler) ParentDashboard(w http.ResponseWriter, r *http.Request) {
-	parent, ok := h.currentParent(r)
-	if !ok {
-		writePageError(w, http.StatusNotFound, "Database error: parent record not found for the logged-in user", nil)
-		return
+// parentDashboardView assembles everything parent/dashboard.html renders.
+//
+// BOTH /parent/dashboard and /parent/children render that one template -- the
+// sidebar links to "My Children" and it is the same page under a different
+// title. Building the data in a single place is what keeps the two in step.
+//
+// They were previously assembled separately, and /parent/children supplied only
+// the child fields. Because the data is a map[string]interface{}, the four keys
+// it omitted did not fail loudly: html/template printed Go's literal
+// "<no value>" into the topbar and two stat cards, and the recent-results table
+// silently came out empty. The page looked broken rather than misconfigured,
+// which is exactly the kind of defect a shared builder prevents.
+func (h *PageHandler) parentDashboardView(parent models.Parent, title string) (map[string]interface{}, error) {
+	children, err := h.linkedChildren(parent.ID)
+	if err != nil {
+		return nil, err
 	}
-	children := h.linkedChildren(parent.ID)
 	childName, childClass := "No child linked yet", "-"
 	var childID int
 	if len(children) > 0 {
@@ -829,20 +1140,25 @@ func (h *PageHandler) ParentDashboard(w http.ResponseWriter, r *http.Request) {
 		childID = children[0].ID
 	}
 
-	// Real payment status for the first linked child, for the current
-	// active session/term -- replaces the previous hardcoded "Paid".
-	paymentStatus := "No fees on record"
+	// Payment status for the first linked child, derived from the child's
+	// outstanding BALANCE for the current session and term.
+	//
+	// This previously asked a different question -- "is there a successful
+	// payment row?" -- and answered "Paid" for a student who had paid part of
+	// their fees. See services.OutstandingForStudent for the rule and why the
+	// two questions are not the same.
+	paymentStatus := "Not available"
+	var feeBalance services.FeeBalance
 	if childID != 0 {
-		var pendingCount int
-		if err := h.DB.QueryRow("SELECT COUNT(*) FROM payments WHERE student_id = $1 AND payment_status = 'pending'", childID).Scan(&pendingCount); err == nil {
-			if pendingCount > 0 {
-				paymentStatus = "Pending"
-			} else {
-				var successCount int
-				if err := h.DB.QueryRow("SELECT COUNT(*) FROM payments WHERE student_id = $1 AND payment_status = 'success'", childID).Scan(&successCount); err == nil && successCount > 0 {
-					paymentStatus = "Paid"
-				}
-			}
+		balance, err := services.OutstandingForStudent(h.DB, childID)
+		if err != nil {
+			// A failed lookup degrades the badge, not the page: the parent came
+			// for their child's information, and losing all of it because one
+			// figure could not be read would be the worse outcome.
+			log.Printf("Database error: failed to compute the fee balance for child %d: %v", childID, err)
+		} else {
+			feeBalance = balance
+			paymentStatus = services.FeeStatusLabel(balance.Status)
 		}
 	}
 
@@ -855,38 +1171,65 @@ func (h *PageHandler) ParentDashboard(w http.ResponseWriter, r *http.Request) {
 	recentResults := make([]recentResultRow, 0)
 	if childID != 0 {
 		rows, err := h.DB.Query("SELECT subject, total_score, grade FROM results WHERE student_id = $1 AND is_published = TRUE ORDER BY id DESC LIMIT 5", childID)
-		if err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var row recentResultRow
-				if rows.Scan(&row.Subject, &row.TotalScore, &row.Grade) == nil {
-					recentResults = append(recentResults, row)
-				}
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var row recentResultRow
+			if err := rows.Scan(&row.Subject, &row.TotalScore, &row.Grade); err != nil {
+				return nil, err
 			}
+			recentResults = append(recentResults, row)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
 		}
 	}
 
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/parent/dashboard.html"}, "dashboard-layout", map[string]interface{}{
-		"Title": "Parent Dashboard", "Role": "parent", "UserName": parent.FullName, "ParentName": parent.FullName,
+	return map[string]interface{}{
+		"Title": title, "Role": "parent", "UserName": parent.FullName, "ParentName": parent.FullName,
 		"ChildName": childName, "ChildClass": childClass, "Children": children,
 		"PaymentStatus": paymentStatus, "RecentResults": recentResults,
+		// The figures behind the badge, so the page can say WHAT is owed rather
+		// than only that something is. Rendered from the same FeeBalance the
+		// status came from, so the badge and the numbers cannot disagree.
+		"FeeTotalDue":    feeBalance.TotalDue,
+		"FeeTotalPaid":   feeBalance.TotalPaid,
+		"FeeOutstanding": feeBalance.Outstanding,
+		"FeeStatus":      string(feeBalance.Status),
 		"CurrentSession": currentSessionName(h.DB), "CurrentTerm": currentTermName(h.DB),
-	})
+	}, nil
 }
 
-func (h *PageHandler) ParentChildren(w http.ResponseWriter, r *http.Request) {
+// renderParentDashboard is the shared body of /parent/dashboard and
+// /parent/children, which render the same template under different titles.
+//
+// The two used to call parentDashboardView inline. Routing both through here is
+// what gives the linked-children read a place to fail: the view now reports
+// whether it could be built, and a failure is a 500 rather than a page that
+// quietly states the parent has no children.
+func (h *PageHandler) renderParentDashboard(w http.ResponseWriter, r *http.Request, title string) {
 	parent, ok := h.currentParent(r)
 	if !ok {
 		writePageError(w, http.StatusNotFound, "Database error: parent record not found for the logged-in user", nil)
 		return
 	}
-	children := h.linkedChildren(parent.ID)
-	childName, childClass := "No child linked yet", "-"
-	if len(children) > 0 {
-		childName = children[0].FullName
-		childClass = children[0].Class
+
+	view, err := h.parentDashboardView(parent, title)
+	if err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to load the parent's children", err)
+		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/parent/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "My Children", "Role": "parent", "UserName": parent.FullName, "ParentName": parent.FullName, "ChildName": childName, "ChildClass": childClass, "Children": children})
+	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/parent/dashboard.html"}, "dashboard-layout", view)
+}
+
+func (h *PageHandler) ParentDashboard(w http.ResponseWriter, r *http.Request) {
+	h.renderParentDashboard(w, r, "Parent Dashboard")
+}
+
+func (h *PageHandler) ParentChildren(w http.ResponseWriter, r *http.Request) {
+	h.renderParentDashboard(w, r, "My Children")
 }
 
 func (h *PageHandler) ParentResult(w http.ResponseWriter, r *http.Request) {
@@ -895,7 +1238,11 @@ func (h *PageHandler) ParentResult(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: parent record not found for the logged-in user", nil)
 		return
 	}
-	children := h.linkedChildren(parent.ID)
+	children, err := h.linkedChildren(parent.ID)
+	if err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to load the parent's children", err)
+		return
+	}
 	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/result.html"}, "dashboard-layout", map[string]interface{}{"Title": "Child Results", "Role": "parent", "UserName": parent.FullName, "Children": children})
 }
 

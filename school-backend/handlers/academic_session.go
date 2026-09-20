@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"school-backend/models"
@@ -35,7 +36,7 @@ type sessionWithTerms struct {
 
 // ListSessions returns every academic session with its terms, most recent first.
 func (h *AcademicSessionHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Query("SELECT id, name, status, created_at FROM academic_sessions ORDER BY id DESC")
+	rows, err := h.DB.Query("SELECT id, name, status, registration_open, created_at FROM academic_sessions ORDER BY id DESC")
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to fetch sessions")
 		return
@@ -45,7 +46,7 @@ func (h *AcademicSessionHandler) ListSessions(w http.ResponseWriter, r *http.Req
 	sessions := make([]sessionWithTerms, 0)
 	for rows.Next() {
 		var s sessionWithTerms
-		if err := rows.Scan(&s.ID, &s.Name, &s.Status, &s.CreatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Status, &s.RegistrationOpen, &s.CreatedAt); err != nil {
 			log.Printf("Error scanning session: %v", err)
 			continue
 		}
@@ -83,8 +84,8 @@ func (h *AcademicSessionHandler) ListSessions(w http.ResponseWriter, r *http.Req
 func (h *AcademicSessionHandler) CurrentAcademic(w http.ResponseWriter, r *http.Request) {
 	var session models.AcademicSession
 	var term models.Term
-	hasSession := h.DB.QueryRow("SELECT id, name, status, created_at FROM academic_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1").
-		Scan(&session.ID, &session.Name, &session.Status, &session.CreatedAt) == nil
+	hasSession := h.DB.QueryRow("SELECT id, name, status, registration_open, created_at FROM academic_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1").
+		Scan(&session.ID, &session.Name, &session.Status, &session.RegistrationOpen, &session.CreatedAt) == nil
 	hasTerm := false
 	if hasSession {
 		hasTerm = h.DB.QueryRow("SELECT id, name, session_id, status, created_at FROM terms WHERE session_id = $1 AND status = 'active' ORDER BY id DESC LIMIT 1", session.ID).
@@ -193,6 +194,91 @@ func (h *AcademicSessionHandler) CloseSession(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"message": "Session closed successfully"})
+}
+
+// SetRegistration opens or closes PUBLIC STUDENT REGISTRATION for a session.
+//
+// This is deliberately separate from ActivateSession. "The school is in this
+// academic session" and "the school is accepting new student applications"
+// are different facts: a session stays active all year, while the intake
+// window opens and closes within it. Keeping them in one control made the
+// ordinary state -- session active, intake finished -- impossible to express.
+//
+// Only admins reach this: main.go registers it behind RequireRole("admin"),
+// matching every other academic-session mutation. Admin staff can READ the
+// session list but cannot change any of it, which is the existing model.
+func (h *AcademicSessionHandler) SetRegistration(w http.ResponseWriter, r *http.Request) {
+	rawID := strings.TrimSpace(mux.Vars(r)["id"])
+	id, err := strconv.Atoi(rawID)
+	if rawID == "" || err != nil || id <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Invalid session ID")
+		return
+	}
+
+	// A pointer, so a body of `{}` or a misspelled key is rejected rather than
+	// silently read as `false` and closing registration by accident. The
+	// dangerous direction here is an unintended CLOSE.
+	var req struct {
+		Open *bool `json:"open"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if req.Open == nil {
+		writeJSONError(w, http.StatusBadRequest, `"open" must be true or false`)
+		return
+	}
+
+	// One statement, so there is no gap between confirming a session is active
+	// and opening its registration.
+	//
+	// Closing is permitted whatever the session's status: closed is the safe
+	// state, and an admin who cannot close a window would be stuck with it.
+	// Opening is permitted ONLY for the active session, because that is the
+	// session an applicant is actually enrolled into (see
+	// helpers.RegistrationWindow and handlers/registration.go). Opening any
+	// other would advertise an intake the registration handler would not
+	// honour -- it always enrols into the active session.
+	var updatedID int
+	err = h.DB.QueryRow(`
+		UPDATE academic_sessions
+		SET registration_open = $1
+		WHERE id = $2 AND ($1 = FALSE OR status = 'active')
+		RETURNING id
+	`, *req.Open, id).Scan(&updatedID)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		// No row updated: either no such session, or an attempt to open one
+		// that is not active. The lookup runs only on this path, so the happy
+		// case stays a single round trip.
+		var status string
+		if lookupErr := h.DB.QueryRow("SELECT status FROM academic_sessions WHERE id = $1", id).Scan(&status); lookupErr != nil {
+			writeJSONError(w, http.StatusNotFound, "Session not found")
+			return
+		}
+		writeJSONError(w, http.StatusConflict,
+			"Registration can only be opened for the active session, because that is the "+
+				"session applicants are enrolled into. Make this session the current one first.")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update registration availability")
+		return
+	}
+
+	message := "Student registration closed."
+	if *req.Open {
+		message = "Student registration opened."
+	}
+	log.Printf("admin %s student registration for session %d", map[bool]string{true: "opened", false: "closed"}[*req.Open], id)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message":           message,
+		"registration_open": *req.Open,
+	})
 }
 
 // CreateTerm creates a new term (e.g. "First Term") under a session.

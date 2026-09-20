@@ -4,12 +4,15 @@ import "time"
 
 // Student status values. GRADUATED students are preserved permanently and
 // excluded from normal active-class listings; INACTIVE/TRANSFERRED cover
-// students who have left the school without graduating.
+// students who have left the school without graduating. PENDING covers a
+// self-registration that the school office has not yet approved -- such an
+// account cannot log in and is not counted as a student in any class listing.
 const (
 	StudentStatusActive      = "active"
 	StudentStatusGraduated   = "graduated"
 	StudentStatusInactive    = "inactive"
 	StudentStatusTransferred = "transferred"
+	StudentStatusPending     = "pending"
 )
 
 // DepartureReasons are the approved reasons a student may leave the school
@@ -57,6 +60,8 @@ func StudentStatusLabel(status string) string {
 		return "Transferred"
 	case StudentStatusInactive:
 		return "Left school"
+	case StudentStatusPending:
+		return "Awaiting approval"
 	default:
 		return status
 	}

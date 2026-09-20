@@ -76,7 +76,12 @@
         Utonkon and beyond.
       </p>
       <div class="hero-actions">
-        <a class="cta-btn" href="/login">Apply Now</a>
+        <!-- Public student self-registration. This used to point at
+             "./register.html", a file that does not exist in this app (every
+             page here is served by the Go router, there is no static
+             register.html), so the main call to action 404'd. /register is the
+             route that renders the public registration form. -->
+        <a class="cta-btn" href="/register">Apply Now</a>
         <a class="secondary-btn" href="/#about">Learn More</a>
       </div>
       <div class="stat-strip" id="homeStats">
@@ -220,17 +225,22 @@
     </div>
   </section>
 
-  <section class="cont-form" id="contact">
+  <section class="feedback-cta" id="feedback">
     <div class="container">
-      <div class="eyebrow">Get in touch</div>
-      <h2 class="section-title">Contact us</h2>
-      <form class="contact-form">
-        <input type="text" placeholder="Full Name" required />
-        <input type="email" placeholder="Email Address" required />
-        <input type="tel" placeholder="Phone Number" required />
-        <textarea placeholder="Your Message" required></textarea>
-        <button type="submit" class="cont-btn">Send Message</button>
-      </form>
+      <div class="eyebrow">Your voice matters</div>
+      <h2 class="section-title">Share Your Feedback</h2>
+      <p class="section-copy">
+        Help us improve Richsteve Academy. Share your feedback, report an issue,
+        or suggest how we can make our website and services better.
+      </p>
+
+      <div class="feedback-cta-actions">
+        <a class="cta-btn" href="/feedback">Give Feedback</a>
+      </div>
+
+      <p class="feedback-cta-note">
+        No sign-in needed. You can send your feedback anonymously if you prefer.
+      </p>
     </div>
   </section>
 </main>

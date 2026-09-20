@@ -1,0 +1,610 @@
+package handlers
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/mail"
+	"os"
+	"path/filepath"
+	"school-backend/helpers"
+	"school-backend/middleware"
+	"school-backend/models"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gorilla/mux"
+)
+
+// StudentRegistrationHandler serves the PUBLIC self-registration flow.
+//
+// It is deliberately separate from StudentHandler.RegisterStudent, which is
+// the admin/staff-created path and remains unchanged. The two differ in one
+// important way: an admin-created student is immediately active, while a
+// self-registered student lands in the 'pending' state and cannot log in until
+// the school office approves them (see AuthHandler.Login).
+//
+// The academic session is NEVER taken from the request. Both paths read the
+// school's currently active session from the database, so a student cannot
+// enrol themselves into an arbitrary academic year by editing the form.
+type StudentRegistrationHandler struct {
+	DB *sql.DB
+}
+
+func NewStudentRegistrationHandler(db *sql.DB) *StudentRegistrationHandler {
+	return &StudentRegistrationHandler{DB: db}
+}
+
+// registrationClosedMessage is the reply an applicant gets when the intake is
+// shut: the public page renders it, and this endpoint returns it, so someone
+// who submits a stale form sees the same sentence the page would have shown
+// them and the two cannot drift apart.
+//
+// It is deliberately non-specific -- it says registration is closed and points
+// at the office, without revealing whether a session exists, whether one is
+// active, or who decided what. The applicant needs to know what to do next, not
+// the state of the school's configuration.
+const registrationClosedMessage = "Student registration is currently closed. " + contactOfficeTail
+
+// contactOfficeTail is the "what now?" half of every closed-registration
+// message. The public page composes fuller sentences around it (it knows the
+// session name and whether a session exists at all), while the API uses the
+// generic wording above; both end the same way.
+const contactOfficeTail = "Please contact the school office for admission enquiries."
+
+// notifyStudentAndParent is the mail seam for the registration flow.
+//
+// It is a variable rather than a direct call so the approval path can be
+// exercised without an SMTP server. That matters more here than anywhere else
+// in the codebase: on approval the one-time password exists ONLY inside the
+// message that is sent, so a test that cannot observe the message cannot check
+// the single most important thing this flow does -- and could not prove the
+// converse either, that a failed delivery leaves the account untouched.
+//
+// Production always uses helpers.NotifyStudentAndParent. Nothing outside a
+// test assigns this.
+var notifyStudentAndParent = helpers.NotifyStudentAndParent
+
+// The avatar and body ceilings are the shared ones defined in
+// upload_limits.go, so this endpoint and the five authenticated avatar
+// uploads cannot drift apart.
+//
+// This endpoint is the only upload reachable WITHOUT authentication, so it is
+// the one an anonymous caller can hammer with a multi-gigabyte body; see
+// capAvatarUploadBody for why MaxBytesReader and not the ParseMultipartForm
+// argument is what actually stops that.
+
+// PublicRegisterStudent creates a PENDING student account from the public
+// registration form.
+//
+// Expectations of the caller are deliberately low: this endpoint is
+// unauthenticated, so every field is treated as untrusted input. In
+// particular the client cannot set the academic session, the registration
+// number, the role, the account status, or the password -- there is no
+// password field on the form at all. Credentials are issued by the school
+// office after review; see ApproveStudent.
+func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter, r *http.Request) {
+	capAvatarUploadBody(w, r)
+
+	// ---------------------------------------------------------------------
+	// THE REGISTRATION WINDOW GATE. This is the authoritative check for
+	// whether the school is accepting applications, and it runs before the
+	// body is read as fields, before the class is validated, before the email
+	// is checked, and long before a password is hashed. Two reasons:
+	//
+	//  1. It cannot be bypassed. The public page hides the form when the
+	//     window is shut, but hiding a form is not enforcement -- anyone can
+	//     POST here directly. Everything below this point assumes the window
+	//     is open, so there is no route to the INSERT that skips this check.
+	//
+	//  2. It leaks nothing. A closed school answers every request identically,
+	//     whether or not the email is already registered and whether or not the
+	//     chosen class exists, so this endpoint cannot be used to probe which
+	//     accounts or classes the school has while the intake is shut.
+	//
+	// Note that the value read is the WINDOW, not the active session. An
+	// active session with a closed window is the ordinary state of a school
+	// mid-year; see helpers.RegistrationState.
+	window, err := helpers.RegistrationWindow(h.DB)
+	if err != nil {
+		log.Printf("registration window lookup failed: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Unable to check registration availability")
+		return
+	}
+	if !window.AllowsRegistration() {
+		writeJSONError(w, http.StatusForbidden, registrationClosedMessage)
+		return
+	}
+	// ---------------------------------------------------------------------
+
+	// Accept both multipart (form + optional photo) and plain urlencoded
+	// posts, so the endpoint still works if the photo field is dropped.
+	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
+		// ParseForm is the fallback for a non-multipart body; if that also
+		// fails the request really is malformed.
+		if err := r.ParseForm(); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "Invalid registration form")
+			return
+		}
+	}
+
+	fullName := strings.TrimSpace(r.FormValue("full_name"))
+	email := strings.TrimSpace(r.FormValue("email"))
+	phoneNumber := strings.TrimSpace(r.FormValue("phone_number"))
+	className := strings.TrimSpace(r.FormValue("class"))
+	gender := strings.ToLower(strings.TrimSpace(r.FormValue("gender")))
+	dateOfBirth := strings.TrimSpace(r.FormValue("date_of_birth"))
+
+	// No password is read from the request, because the public form does not
+	// ask for one. An applicant cannot choose their own credentials: the
+	// school office issues a one-time password only after approving the
+	// application (ApproveStudent), and the student sets a real password at
+	// first login. See the doc comment on PublicRegisterStudent.
+	if fullName == "" || email == "" || className == "" {
+		writeJSONError(w, http.StatusBadRequest, "Full name, email, and class are required")
+		return
+	}
+	// The email must actually be an address, not merely a non-empty string.
+	//
+	// This endpoint previously checked only that the field was filled in, and
+	// nothing else in the stack caught a malformed value either: the form is
+	// submitted with novalidate and the script posts it with fetch(), so the
+	// browser's own type="email" check never runs. An applicant could therefore
+	// complete registration with "not-an-email", and the account would be
+	// created, reviewed, and approved -- at which point the one-time password,
+	// which exists ONLY inside the email that is sent (see ApproveStudent),
+	// went into an address no mail server can deliver to. The office held a
+	// pending row they could not admit, and the student held an account they
+	// could never log into, with nothing on screen explaining why.
+	//
+	// net/mail.ParseAddress is the standard library's parser and accepts the
+	// forms the form realistically receives ("Name <a@b.com>" is normalised to
+	// its address part below). A display name is stripped rather than rejected,
+	// because a phone's autofill can supply one and the address inside it is
+	// still perfectly valid.
+	address, parseErr := mail.ParseAddress(email)
+	if parseErr != nil {
+		writeJSONError(w, http.StatusBadRequest,
+			"Please enter a valid email address -- we send your login details there.")
+		return
+	}
+	// Store just the address, dropping any display name the client supplied.
+	email = address.Address
+
+	// ParseAddress is deliberately permissive, and one thing it allows cannot
+	// work here: a domain with no dot in it. "ada@example" is a legal address
+	// under the RFCs, because a host on a local network needs no dot -- but this
+	// form is only ever filled in by members of the public, and no public
+	// mailbox is reachable at a dotless domain. It reaches us most often as a
+	// half-typed domain, which is exactly the mistake worth catching: someone
+	// types "ada@gmail" or "ada@yahoo", the address parses, the account is
+	// created, and the credentials go nowhere. Requiring a dot rejects the typo
+	// while accepting every address a real mail provider issues.
+	if _, domain, found := strings.Cut(email, "@"); !found || !strings.Contains(domain, ".") {
+		writeJSONError(w, http.StatusBadRequest,
+			"Please enter a valid email address -- we send your login details there.")
+		return
+	}
+	if gender != "" && gender != "male" && gender != "female" {
+		writeJSONError(w, http.StatusBadRequest, "Gender must be male or female")
+		return
+	}
+	// Date of birth is optional, but if supplied it must be a real ISO date
+	// and must be in the past. Parsing here (rather than letting Postgres
+	// reject it) produces a message that actually tells the applicant what
+	// is wrong.
+	var dob interface{}
+	if dateOfBirth != "" {
+		parsed, err := time.Parse("2006-01-02", dateOfBirth)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "Date of birth must be a valid date (YYYY-MM-DD)")
+			return
+		}
+		if !parsed.Before(time.Now()) {
+			writeJSONError(w, http.StatusBadRequest, "Date of birth must be in the past")
+			return
+		}
+		dob = parsed
+	}
+
+	// The class must come from the school-controlled class list -- never an
+	// arbitrary, freely-typed value.
+	okClass, err := helpers.IsOfficialClass(h.DB, className)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to validate class")
+		return
+	}
+	if !okClass {
+		writeJSONError(w, http.StatusBadRequest, "Please choose one of the school's classes")
+		return
+	}
+
+	// The academic session is assigned by the backend, never submitted by the
+	// applicant. It is taken from the SAME row the window check above read,
+	// rather than looked up a second time, so the window that was verified and
+	// the session the student is enrolled into can never be two different
+	// sessions (which a concurrent activate/close could otherwise produce).
+	sessionName := window.SessionName
+
+	// Compare case-insensitively: the login lookup is case-insensitive too
+	// (see AuthHandler.Login and the LOWER() indexes in migration 013), so a
+	// case-sensitive check here would let "A@x.com" and "a@x.com" both exist
+	// while only one of them could ever be logged into unambiguously.
+	var existing int
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE LOWER(email) = LOWER($1)", email).Scan(&existing); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to check email")
+		return
+	}
+	if existing > 0 {
+		writeJSONError(w, http.StatusConflict, "An account with this email already exists")
+		return
+	}
+
+	// The account is sealed with a password NOBODY knows. It is not taken from
+	// the request -- there is no password field to take it from -- and the
+	// plaintext is discarded on this line, never emailed and never logged.
+	//
+	// It is a real bcrypt hash rather than an empty string or a sentinel like
+	// 'PENDING', because password_hashed is NOT NULL and because a plausible
+	// looking-but-invalid credential is exactly the sort of value that later
+	// gets compared as if it meant something. A hash of an unknown secret
+	// simply never matches. ApproveStudent replaces it with the one-time
+	// password once the school office has actually reviewed the application.
+	sealedPassword, err := helpers.GenerateTempPassword()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to secure your account")
+		return
+	}
+	hashedPassword, err := helpers.HashPassword(sealedPassword)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to secure your account")
+		return
+	}
+
+	// Registration numbers come from a durable Postgres sequence. On the
+	// astronomically unlikely chance of a collision with a pre-existing
+	// (e.g. legacy/manually seeded) reg_number, retry with a fresh one instead
+	// of failing the whole registration.
+	const maxAttempts = 5
+	var (
+		newStudentID int
+		regNumber    string
+		insertErr    error
+	)
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		regNumber, err = helpers.GenerateRegNumber(h.DB)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to generate registration number")
+			return
+		}
+
+		// status is hard-coded to 'pending' and role to 'student': neither is
+		// read from the request, so an applicant cannot approve themselves or
+		// register as another role.
+		insertErr = h.DB.QueryRow(
+			`INSERT INTO students
+			   (full_name, phone_number, email, class, session, reg_number, user_name,
+			    password_hashed, is_first_login, role, status, gender, date_of_birth, created_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'student', $9, $10, $11, NOW())
+			 RETURNING id`,
+			fullName, phoneNumber, email, className, sessionName, regNumber, email,
+			hashedPassword, models.StudentStatusPending, nullableString(gender), dob,
+		).Scan(&newStudentID)
+		if insertErr == nil {
+			break
+		}
+		if !isUniqueViolation(insertErr) {
+			break
+		}
+	}
+	if insertErr != nil {
+		log.Printf("public student registration failed for %q: %v", email, insertErr)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to complete registration")
+		return
+	}
+
+	// The photo is saved only AFTER the row exists, so the filename can use the
+	// real student ID (matching the naming every other avatar upload uses). A
+	// failure here is logged but must not fail the registration -- the account
+	// is already created and the student can upload a photo later.
+	avatarPath := h.saveRegistrationAvatar(r, newStudentID)
+	if avatarPath != "" {
+		if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", avatarPath, newStudentID); err != nil {
+			log.Printf("Warning: registration avatar saved but not recorded for student %d: %v", newStudentID, err)
+		}
+	}
+
+	body := fmt.Sprintf(
+		"Dear %s,\n\nThank you for registering with Richsteve Academy.\n"+
+			"Reg Number: %s\nClass: %s\nAcademic Session: %s\n\n"+
+			"Your registration has been received and is awaiting approval by the school office. "+
+			"Once it has been approved, we will email you a one-time password. "+
+			"You will choose your own password the first time you log in.\n\n"+
+			"Regards,\nRichsteve Academy",
+		fullName, regNumber, className, sessionName,
+	)
+	if err := notifyStudentAndParent(h.DB, models.Student{
+		FullName:  fullName,
+		Email:     email,
+		RegNumber: regNumber,
+	}, "Registration received", body); err != nil {
+		log.Printf("Warning: registration notification failed for %s: %v", email, err)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(struct {
+		RegNumber string `json:"reg_number"`
+		Message   string `json:"message"`
+	}{
+		RegNumber: regNumber,
+		Message:   "Registration received. Your account is awaiting approval by the school office.",
+	})
+}
+
+// saveRegistrationAvatar writes the optional photo uploaded with the form and
+// returns its public path, or "" when no usable photo was supplied.
+//
+// It reuses validateAvatarFile, so the same extension, sniffed-MIME and
+// decodability checks that guard every other upload apply here too.
+func (h *StudentRegistrationHandler) saveRegistrationAvatar(r *http.Request, studentID int) string {
+	file, header, err := r.FormFile("avatar")
+	if err != nil {
+		return "" // no photo supplied -- entirely optional
+	}
+	defer file.Close()
+
+	if err := validateAvatarFile(file, header.Filename); err != nil {
+		log.Printf("registration avatar rejected for student %d: %v", studentID, err)
+		return ""
+	}
+
+	uploadDir := "./frontend/static/uploads/avatars"
+	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+		log.Printf("failed to create avatar upload directory: %v", err)
+		return ""
+	}
+
+	filename := fmt.Sprintf("student_%d_%d_%s", studentID, time.Now().Unix(), sanitizeFilename(header.Filename))
+	dst, err := os.Create(filepath.Join(uploadDir, filename))
+	if err != nil {
+		log.Printf("failed to create avatar file for student %d: %v", studentID, err)
+		return ""
+	}
+	defer dst.Close()
+
+	if _, err := io.Copy(dst, file); err != nil {
+		log.Printf("failed to write avatar for student %d: %v", studentID, err)
+		return ""
+	}
+	return "/static/uploads/avatars/" + filename
+}
+
+// pendingStudent is one row of the approval queue.
+type pendingStudent struct {
+	ID          int
+	FullName    string
+	Email       string
+	PhoneNumber string
+	Class       string
+	Session     string
+	Gender      string
+	RegNumber   string
+	AvatarPath  string
+	SubmittedAt time.Time
+}
+
+// ListPendingStudents returns every self-registration awaiting approval.
+// Shared by the admin and admin-staff approval queues.
+func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.DB.Query(`
+		SELECT id, full_name, email, COALESCE(phone_number, ''), class, session,
+		       COALESCE(gender, ''), reg_number, COALESCE(avatar_path, ''), created_at
+		FROM students
+		WHERE status = 'pending'
+		ORDER BY created_at ASC
+	`)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load pending registrations")
+		return
+	}
+	defer rows.Close()
+
+	pending := make([]pendingStudent, 0)
+	for rows.Next() {
+		var p pendingStudent
+		if err := rows.Scan(&p.ID, &p.FullName, &p.Email, &p.PhoneNumber, &p.Class, &p.Session,
+			&p.Gender, &p.RegNumber, &p.AvatarPath, &p.SubmittedAt); err != nil {
+			log.Printf("Error scanning pending student: %v", err)
+			continue
+		}
+		pending = append(pending, p)
+	}
+	if err := rows.Err(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to read pending registrations")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(pending)
+}
+
+// ApproveStudent admits a pending self-registration, moving it to 'active' so
+// the student can log in.
+//
+// Approval is also the moment the student's credentials come into existence.
+// The public form never asked for a password, so the account was created
+// sealed (see PublicRegisterStudent); this is where a one-time password is
+// generated, hashed, stored, and emailed to the address on the application.
+// The plaintext exists only inside the outgoing email -- it is never logged
+// and never stored, and the UPDATE below is the only place it touches the
+// database.
+//
+// ORDER MATTERS HERE, and it is the opposite of the obvious one. The email is
+// sent BEFORE the account is activated, not after:
+//
+//   - If the mail fails first, nothing has changed. The registration is still
+//     pending, the office sees the failure, and they can simply approve again.
+//   - If the account were activated first and the mail then failed, there
+//     would be an ACTIVE student holding a password that was never delivered
+//     and that nobody -- not the student, not the office -- could read. The
+//     only recovery would be to delete the registration and start over, which
+//     also throws away the application the student filled in.
+//
+// The residual failure is an email that arrives and an UPDATE that then fails,
+// which leaves the student holding a password that does not work yet. That is
+// recoverable: approving again issues a fresh password and a fresh email, and
+// the stale one was never valid for anything.
+//
+// The UPDATE is scoped to status = 'pending', which makes the operation
+// idempotent-safe and prevents this endpoint from being used to "approve" a
+// student who is already active, graduated, or has left the school.
+func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *http.Request) {
+	adminID, _ := middleware.UserIDFromContext(r)
+
+	studentID, ok := parseStudentIDParam(w, r)
+	if !ok {
+		return
+	}
+
+	// Read the application first, scoped to 'pending'. This is also where an
+	// unknown ID, or one already approved, is rejected -- before any password
+	// is generated and before any mail is sent.
+	var student models.Student
+	err := h.DB.QueryRow(
+		"SELECT id, full_name, email, reg_number, class, session FROM students WHERE id = $1 AND status = 'pending'",
+		studentID,
+	).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber, &student.Class, &student.Session)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSONError(w, http.StatusNotFound, "No pending registration found with that ID")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load the pending registration")
+		return
+	}
+
+	oneTimePassword, err := helpers.GenerateTempPassword()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to issue a login password")
+		return
+	}
+	hashed, err := helpers.HashPassword(oneTimePassword)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to issue a login password")
+		return
+	}
+
+	// Deliver the credentials before activating anything. The plaintext
+	// appears here and nowhere else: not in a log line, not in the response.
+	body := fmt.Sprintf(
+		"Dear %s,\n\nYour registration has been approved.\n"+
+			"Reg Number: %s\nClass: %s\n\n"+
+			"One-time password: %s\n\n"+
+			"Log in at the school website with your email address and this one-time "+
+			"password. You will be asked to choose your own password the first time you "+
+			"log in, after which this one-time password stops working.\n\n"+
+			"If you did not apply to Richsteve Academy, please contact the school office.\n\n"+
+			"Regards,\nRichsteve Academy",
+		student.FullName, student.RegNumber, student.Class, oneTimePassword,
+	)
+	if err := notifyStudentAndParent(h.DB, student, "Registration approved", body); err != nil {
+		// Nothing was changed, so the office can retry. Log the failure and the
+		// identity -- NEVER the password -- so the cause can be diagnosed.
+		log.Printf("approval of student %d (%s) aborted: the notification email could not be sent: %v",
+			studentID, student.Email, err)
+		writeJSONError(w, http.StatusBadGateway,
+			"Could not email the student their login details, so nothing was changed. "+
+				"Check the email settings and try approving again.")
+		return
+	}
+
+	// is_first_login is set back to TRUE deliberately. It is the database
+	// field the first-login setup modal is driven from (see
+	// PageHandler.dashboardProfile), so the student is required to replace the
+	// one-time password with their own before the modal stops appearing.
+	result, err := h.DB.Exec(`
+		UPDATE students
+		SET status = 'active', password_hashed = $1, is_first_login = TRUE,
+		    approved_by = $2, approved_at = NOW()
+		WHERE id = $3 AND status = 'pending'
+	`, hashed, adminID, studentID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to approve registration")
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+		// Someone else approved or rejected this application between the read
+		// above and this write. Their password is the live one; this one is
+		// void, and saying so is better than reporting a success that did not
+		// happen.
+		writeJSONError(w, http.StatusConflict,
+			"This registration was already handled by someone else. If the student "+
+				"cannot log in, ask them to use the most recent email.")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"message": "Student approved. A one-time password has been emailed to them.",
+	})
+}
+
+// RejectStudent discards a pending self-registration.
+//
+// This DELETES the row rather than flagging it, and that is a deliberate
+// choice: a pending row is an application, not a student record. Nothing
+// references it -- the account never logged in, has no results, no attendance
+// and no payments -- and keeping rejected applications forever would pollute
+// every student listing and the class rosters the result system reads.
+//
+// The DELETE is scoped to status = 'pending', so this endpoint can never be
+// used to remove an active, graduated, or departed student, which would
+// destroy real academic records. That guard is the important part.
+func (h *StudentRegistrationHandler) RejectStudent(w http.ResponseWriter, r *http.Request) {
+	studentID, ok := parseStudentIDParam(w, r)
+	if !ok {
+		return
+	}
+
+	var regNumber, email string
+	if err := h.DB.QueryRow("SELECT reg_number, email FROM students WHERE id = $1 AND status = 'pending'", studentID).
+		Scan(&regNumber, &email); err != nil {
+		writeJSONError(w, http.StatusNotFound, "No pending registration found with that ID")
+		return
+	}
+
+	if _, err := h.DB.Exec("DELETE FROM students WHERE id = $1 AND status = 'pending'", studentID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to reject registration")
+		return
+	}
+
+	log.Printf("pending student registration rejected: id=%d reg=%s email=%s", studentID, regNumber, email)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Registration rejected"})
+}
+
+// parseStudentIDParam reads and validates the {id} path parameter shared by the
+// approve/reject endpoints, writing the error response itself on failure.
+func parseStudentIDParam(w http.ResponseWriter, r *http.Request) (int, bool) {
+	raw := strings.TrimSpace(mux.Vars(r)["id"])
+	if raw == "" {
+		writeJSONError(w, http.StatusBadRequest, "Student ID is required")
+		return 0, false
+	}
+	id, err := strconv.Atoi(raw)
+	if err != nil || id <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Invalid student ID")
+		return 0, false
+	}
+	return id, true
+}

@@ -1,8 +1,8 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
     const requiredRole = "admin";
 
     if (!token || role !== requiredRole) {
@@ -118,7 +118,7 @@
   const emailMessage = document.getElementById("emailMessage");
   const messageCount = document.getElementById("messageCount");
   const emailStatus = document.getElementById("emailStatus");
-  const emailToken = localStorage.getItem("token");
+  const emailToken = localStorage.getItem("token") || sessionStorage.getItem("token");
   const emailHeaders = {
     Authorization: "Bearer " + emailToken,
     "Content-Type": "application/json",

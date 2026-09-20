@@ -37,16 +37,11 @@
             <button class="active" type="button">Login</button>
           </div>
 
-          <div
-            class="login-role-group"
-            style="
-              display: grid;
-              grid-template-columns: repeat(5, minmax(0, 1fr));
-              gap: 8px;
-              margin-bottom: 20px;
-            "
-          >
-            <!--<span class="login-role-label">Access Role</span>-->
+          <div class="login-role-group" role="group" aria-label="Access role">
+            <!-- The Admin Staff role is deliberately not offered here. Admin
+                 staff who hold a row in the teachers table sign in with the
+                 Teacher button and are routed to /admin-staff/dashboard by the
+                 backend, which reads their employee_role. -->
             <button
               class="login-role active"
               type="button"
@@ -79,14 +74,6 @@
             >
               Admin
             </button>
-            <!-- <button
-              class="login-role"
-              type="button"
-              data-role="admin_staff"
-              aria-pressed="false"
-            >
-              Admin Staff
-            </button> -->
           </div>
 
           <div class="field-wrap">
@@ -125,29 +112,24 @@
 
           <div class="options-row">
             <label class="check-wrap">
-              <input type="checkbox" />
-              <span>Remember me</span>
+              <input type="checkbox" id="rememberMe" checked />
+              <span>Keep me signed in</span>
             </label>
-            <a href="#" class="forgot-password">Forgot password?</a>
+            <!-- There is no self-service password reset: no reset route, no
+                 reset token, no email flow exists in the backend. A "Forgot
+                 password?" link that goes nowhere is worse than none, because
+                 it reads as a feature. This says what actually happens
+                 instead. -->
+            <span class="login-hint">Forgot your password? Ask the office</span>
           </div>
 
-          <p
-            id="loginError"
-            class="login-error"
-            style="
-              display: none;
-              color: #ba1a1a;
-              margin: 0 0 14px;
-              font-weight: 600;
-            "
-          ></p>
+          <p id="loginError" class="login-error" role="alert"></p>
           <button type="submit" class="login-btn" id="loginButton">
             Secure Login
           </button>
 
           <div class="login-meta">
-            <a href="#">Terms</a>
-            <a href="#">Privacy</a>
+            <a href="/register">New student? Register</a>
           </div>
         </div>
       </form>
@@ -160,6 +142,7 @@
       const identityLabel = document.getElementById("identityLabel");
       const loginButton = document.getElementById("loginButton");
       const showToggle = document.getElementById("passwordToggle");
+      const rememberMe = document.getElementById("rememberMe");
       const roleLabels = {
         student: "Student",
         teacher: "Teacher",
@@ -260,9 +243,30 @@
             );
           }
 
-          // Always save to localStorage regardless of checkbox
-          localStorage.setItem("token", token);
-          localStorage.setItem("role", actualRole);
+          // "Keep me signed in" decides WHERE the bearer token is kept. It
+          // defaults to checked so the previous behaviour -- a token that
+          // survives closing the browser -- is unchanged for anyone who does
+          // not touch it.
+          //
+          // Unchecking it puts the token in sessionStorage instead, which the
+          // browser discards when the tab closes, so a shared office or lab
+          // machine does not stay signed in for whoever sits down next. Both
+          // choices work identically for the rest of the session, because every
+          // page reads the token as "localStorage || sessionStorage".
+          //
+          // This site's authentication does not depend on either store: the
+          // server sets an HttpOnly auth_token cookie at login and
+          // AuthMiddleWare validates the JWT against the sessions table. The
+          // stored copy is only what the pages attach as a bearer token, and
+          // the role stored beside it is used for navigation -- never for
+          // authorisation, which the backend decides from the verified token.
+          const store =
+            rememberMe && rememberMe.checked ? localStorage : sessionStorage;
+          const other = store === localStorage ? sessionStorage : localStorage;
+          other.removeItem("token");
+          other.removeItem("role");
+          store.setItem("token", token);
+          store.setItem("role", actualRole);
           window.location.href = redirectPaths[actualRole];
         } catch (error) {
           errorBox.textContent =

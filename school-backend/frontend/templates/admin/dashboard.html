@@ -65,7 +65,10 @@
       <div class="card">
         <div class="card-header">
           <div class="card-title">Recent Registration</div>
-          <a href="/admin/registration" class="card-link">View All →</a>
+          <!-- This table lists students, so "View All" belongs on the student
+               list. It previously pointed at the registration form, which is
+               not a list of anything. -->
+          <a href="/admin/students" class="card-link">View All →</a>
         </div>
         <table class="data-table">
           <thead>
@@ -81,7 +84,7 @@
             <tr>
               <td>{{ .RegNumber }}</td>
               <td>{{ .FullName }}</td>
-              <td>{{ .Role }}</td>
+              <td>{{ .Class }}</td>
               <td>
                 <span class="badge badge-paid">Active</span>
               </td>
@@ -99,11 +102,14 @@
 
       <div class="card action-card">
         <div class="card-title">Quick Action</div>
-        <button class="action-btn" onclick="location.href = '/admin/registration'">
+        <button
+          class="action-btn"
+          onclick="location.href = '/admin/pending-students'"
+        >
           <span class="action-icon amber"></span>
           <span>
-            <span class="action-text-label">Register Student</span>
-            <span class="action-text-sub">Issue reg number + receipt</span>
+            <span class="action-text-label">Pending Registrations</span>
+            <span class="action-text-sub">Approve new students</span>
           </span>
         </button>
         <button class="action-btn" onclick="location.href = '/admin/teachers'">
@@ -158,8 +164,8 @@
   (function () {
     // Auth check
     (function () {
-      const token = localStorage.getItem("token");
-      const role = localStorage.getItem("role");
+      const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+      const role = localStorage.getItem("role") || sessionStorage.getItem("role");
       // if (!token || role !== "admin") {
       //   window.location.href = "/login";
       //   return;
@@ -171,7 +177,7 @@
       }
     })();
 
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
     const headers = {
       Authorization: "Bearer " + token,
       "Content-Type": "application/json",

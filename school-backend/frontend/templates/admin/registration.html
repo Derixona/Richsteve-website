@@ -9,15 +9,13 @@
   <div class="page-body">
     <section class="page-intro">
       <div>
-        <div class="page-pill">Admissions</div>
-        <h2>New student admission</h2>
+        <div class="page-pill">Staff accounts</div>
+        <h2>Register a teacher or parent</h2>
         <p>
-          Create a student account and issue login details for the new school
-          record.
+          Create a teacher or parent account and issue login details. Students
+          register themselves on the public admission form and are approved from
+          the Classes &rsaquo; Pending Students queue.
         </p>
-      </div>
-      <div class="page-intro-meta">
-        <span class="page-chip accent" id="activeSessionChip">Loading active session...</span>
       </div>
     </section>
 
@@ -36,7 +34,10 @@
               <label for="reg-category">Registration Category *</label>
               <select id="reg-category" name="category" required>
                 <option value="">-- Select Category --</option>
-                <option value="student">Student</option>
+                <!-- Students are deliberately absent: they self-register on the
+                     public /register form and are admitted through the pending
+                     approval queue. This panel is for accounts the school
+                     office creates on someone's behalf. -->
                 <option value="teacher">Teacher</option>
                 <option value="parent">Parent</option>
               </select>
@@ -85,34 +86,6 @@
               There is no username to choose -- the email address above is
               used to log in.
             </p>
-          </div>
-
-          <div class="form-section" id="student-fields" style="display: none">
-            <div class="form-section-title">Student details</div>
-            <div class="field-row">
-              <div class="field-wrap">
-                <label for="student-class">Class *</label>
-                <select id="student-class" name="student_class">
-                  <option value="">-- Select Class --</option>
-                </select>
-              </div>
-              <div class="field-wrap">
-                <label for="student-gender">Gender</label>
-                <select id="student-gender" name="gender">
-                  <option value="">-- Select Gender --</option>
-                  <option value="male">Male</option>
-                  <option value="female">Female</option>
-                </select>
-              </div>
-            </div>
-            <div class="field-row single-field-row">
-              <div class="field-wrap">
-                <span class="field-note" id="activeSessionNote"
-                  >The student will be registered under the school's current
-                  active academic session.</span
-                >
-              </div>
-            </div>
           </div>
 
           <div class="form-section" id="teacher-fields" style="display: none">
@@ -203,6 +176,10 @@
           <li>Confirm the email address is active.</li>
           <li>Confirm the selected registration category.</li>
         </ul>
+        <p class="sidecard-note">
+          Students do not appear here. They apply on the public admission form
+          and are approved from the Pending Students queue.
+        </p>
         <div class="sidecard-contact">
           <span class="sidecard-contact-label">Need help?</span>
           <strong>Contact the school office</strong>
@@ -212,8 +189,8 @@
   </div>
 </main>
 <script>
-  const token = localStorage.getItem("token");
-  const role = localStorage.getItem("role");
+  const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+  const role = localStorage.getItem("role") || sessionStorage.getItem("role");
   const headers = {
     Authorization: "Bearer " + token,
     "Content-Type": "application/json",
@@ -225,7 +202,6 @@
 
   function updateFormFields() {
     const category = document.getElementById("reg-category")?.value || "";
-    const studentFields = document.getElementById("student-fields");
     const teacherFields = document.getElementById("teacher-fields");
     const parentFields = document.getElementById("parent-fields");
     const passwordField = document.getElementById("password-field");
@@ -233,7 +209,6 @@
     const subjectInput = document.getElementById("subject");
     const childInput = document.getElementById("child-reg-number");
     if (
-      !studentFields ||
       !teacherFields ||
       !parentFields ||
       !passwordField ||
@@ -244,55 +219,12 @@
       console.error("Registration sections or fields not found");
       return;
     }
-    studentFields.style.display = category === "student" ? "block" : "none";
     teacherFields.style.display = category === "teacher" ? "block" : "none";
     parentFields.style.display = category === "parent" ? "block" : "none";
     passwordField.style.display = category === "teacher" ? "none" : "block";
     passwordInput.required = category !== "teacher";
     subjectInput.required = category === "teacher";
     childInput.required = category === "parent";
-  }
-
-  async function loadOfficialClasses() {
-    const select = document.getElementById("student-class");
-    try {
-      const response = await fetch("/classes", { headers });
-      const classes = await response.json();
-      if (!Array.isArray(classes)) return;
-      select.innerHTML =
-        '<option value="">-- Select Class --</option>' +
-        classes
-          .map(function (c) {
-            return '<option value="' + c.name + '">' + c.name + "</option>";
-          })
-          .join("");
-    } catch (error) {
-      console.error("Failed to load classes", error);
-    }
-  }
-
-  async function loadActiveSession() {
-    const chip = document.getElementById("activeSessionChip");
-    const note = document.getElementById("activeSessionNote");
-    try {
-      const response = await fetch("/academic/current", { headers });
-      const data = await response.json();
-      if (data && data.session) {
-        chip.textContent = "Active session: " + data.session.name;
-        if (note)
-          note.textContent =
-            "The student will be registered under the current active session (" +
-            data.session.name +
-            ").";
-      } else {
-        chip.textContent = "No active session configured";
-        if (note)
-          note.textContent =
-            "No active academic session is configured yet -- ask an administrator to create and activate one before registering students.";
-      }
-    } catch (error) {
-      chip.textContent = "Unable to load active session";
-    }
   }
 
   async function logout() {
@@ -325,8 +257,19 @@
       .getElementById("reg-category")
       .addEventListener("change", updateFormFields);
 
-    loadOfficialClasses();
-    loadActiveSession();
+    // Let links elsewhere (#/admin/registration?category=parent, used by the
+    // Parents page's "Add Parent" button) land on the right category instead
+    // of an empty form. Only the two categories the panel still offers are
+    // honoured -- anything else (including ?category=student) leaves the
+    // select blank so the admin chooses deliberately.
+    const requestedCategory = new URLSearchParams(window.location.search).get(
+      "category",
+    );
+    const categorySelect = document.getElementById("reg-category");
+    if (requestedCategory === "teacher" || requestedCategory === "parent") {
+      categorySelect.value = requestedCategory;
+    }
+    updateFormFields();
 
     registrationForm.addEventListener("submit", async function (event) {
       event.preventDefault();
@@ -347,10 +290,6 @@
       const email = document.getElementById("email")?.value?.trim();
       const phone = document.getElementById("phoneNumber")?.value?.trim();
       const password = document.getElementById("password")?.value?.trim();
-      const studentClass = document
-        .getElementById("student-class")
-        ?.value?.trim();
-      const gender = document.getElementById("student-gender")?.value?.trim();
       const subject = document.getElementById("subject")?.value?.trim();
       const employeeRole = document
         .getElementById("employee-role")
@@ -359,13 +298,6 @@
         .getElementById("child-reg-number")
         ?.value?.trim();
 
-      console.log("Form values:", {
-        category,
-        fullName,
-        email,
-        password,
-        childRegNumber,
-      });
       if (
         !fullName ||
         !phone ||
@@ -379,22 +311,7 @@
 
       let endpoint;
       let payload;
-      if (category === "student") {
-        endpoint = "/student/register";
-        payload = {
-          full_name: fullName,
-          phone_number: phone,
-          email,
-          password: password,
-          class: studentClass,
-          gender: gender,
-        };
-        if (!studentClass) {
-          registrationStatus.className = "form-status error";
-          registrationStatus.textContent = "Please select the student's class.";
-          return;
-        }
-      } else if (category === "teacher") {
+      if (category === "teacher") {
         endpoint = "/teacher/register";
         payload = {
           full_name: fullName,
@@ -408,7 +325,7 @@
           registrationStatus.textContent = "Please enter the subject taught.";
           return;
         }
-      } else {
+      } else if (category === "parent") {
         endpoint = "/parent/register";
         payload = {
           full_name: fullName,
@@ -423,6 +340,14 @@
             "Please enter the child registration number.";
           return;
         }
+      } else {
+        // Reachable only if the select is driven past its two options (a
+        // stale cached page, or a hand-crafted request). Fail loudly rather
+        // than sending the form to an undefined endpoint.
+        registrationStatus.className = "form-status error";
+        registrationStatus.textContent =
+          "Please select Teacher or Parent. Students register themselves on the public admission form.";
+        return;
       }
 
       registrationStatus.className = "form-status";
@@ -445,11 +370,9 @@
 
         registrationStatus.className = "form-status success";
         registrationStatus.textContent =
-          category === "student"
-            ? "Student registered. Registration number: " + result.reg_number
-            : category === "teacher"
-              ? "Teacher registered. One-time password sent by email."
-              : "Parent registered successfully.";
+          category === "teacher"
+            ? "Teacher registered. One-time password sent by email."
+            : "Parent registered successfully.";
         registrationForm.reset();
         updateFormFields();
       } catch (error) {

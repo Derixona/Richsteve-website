@@ -91,6 +91,14 @@
           </label>
           <div class="row-actions">
             <button class="small-btn" type="button" data-action="view">View</button>
+            <!-- Teaching assignments control who may enter subject scores, so
+                 they are offered only for real teachers. Admin staff live in
+                 this same table but are not permitted to enter marks at all
+                 (see authorizeScoreWriter), so assigning them something would
+                 grant a permission that authorizes nothing. -->
+            {{ if eq .Role "teacher" }}
+            <button class="small-btn" type="button" data-action="assign">Subjects</button>
+            {{ end }}
             <button class="small-btn danger" type="button" data-action="delete">Delete</button>
           </div>
         </div>
@@ -265,12 +273,298 @@
       }
     }
 
+    // ---------------------------------------------------------------------
+    // Teaching assignments.
+    //
+    // Teacher score entry is gated on the teacher_assignments table: a teacher
+    // may enter marks for a (class, subject) pair only when a row exists for
+    // exactly that pair. Nothing else in the system creates those rows, so
+    // without this screen no teacher could enter any marks at all.
+    //
+    // A teacher may hold any number of pairs -- there is no single-subject
+    // limit. Adding the same pair twice is a no-op on the server rather than an
+    // error, so a double click cannot create a duplicate.
+    //
+    // Granting and revoking are admin-only. That is enforced by the endpoints
+    // themselves (CreateTeacherAssignment and DeleteTeacherAssignment both
+    // refuse a non-admin caller); hiding the button from anyone else is a
+    // convenience, not the restriction.
+    // ---------------------------------------------------------------------
+
+    // The class list is fetched once per page load and reused by every modal:
+    // it changes about as often as the school's year groups do. The promise is
+    // cached rather than the result so two modals opened at once share one
+    // request; a failure clears it so a later attempt retries instead of
+    // caching the error for the life of the page.
+    let classOptionsPromise = null;
+    function loadClassOptions() {
+      if (!classOptionsPromise) {
+        classOptionsPromise = fetch("/result/classes", { headers })
+          .then(readJSON)
+          .then(function (classes) {
+            if (!Array.isArray(classes)) throw new Error("Failed to load the class list.");
+            return classes;
+          })
+          .catch(function (error) {
+            classOptionsPromise = null;
+            throw error;
+          });
+      }
+      return classOptionsPromise;
+    }
+
+    function optionHTML(value, label) {
+      return '<option value="' + esc(String(value)) + '">' + esc(label) + "</option>";
+    }
+
+    // One row per assignment, each with its own Remove button. The buttons are
+    // inert until wired up by wireAssignmentRemoval below, so a partially
+    // rendered list cannot be clicked into an undefined handler.
+    function assignmentListHTML(assignments) {
+      if (!assignments.length) {
+        return (
+          '<p class="empty-state">No subjects assigned. This teacher cannot enter any marks yet.</p>'
+        );
+      }
+      return (
+        '<ul class="assignment-list">' +
+        assignments
+          .map(function (a) {
+            return (
+              "<li>" +
+              '<span class="assignment-pair"><strong>' +
+              dash(a.class_name) +
+              "</strong> &middot; " +
+              dash(a.subject_name) +
+              "</span>" +
+              '<button type="button" class="small-btn danger" data-assignment-id="' +
+              esc(String(a.id)) +
+              '" data-assignment-label="' +
+              esc(a.class_name + " - " + a.subject_name) +
+              '">Remove</button>' +
+              "</li>"
+            );
+          })
+          .join("") +
+        "</ul>"
+      );
+    }
+
+    async function assignTeacher(row, button) {
+      const teacherID = row.dataset.teacherId;
+      const name = row.dataset.name || "this teacher";
+
+      window.setButtonLoading(button, true, "Loading...");
+      let classes = [];
+      let assignments = [];
+      try {
+        const loaded = await Promise.all([
+          loadClassOptions(),
+          fetch("/teacher/" + teacherID + "/assignments", { headers }).then(function (response) {
+            return readJSON(response).then(function (data) {
+              if (!response.ok || !Array.isArray(data.assignments)) {
+                throw new Error(data.error || "Failed to load this teacher's assignments.");
+              }
+              return data.assignments;
+            });
+          }),
+        ]);
+        classes = loaded[0];
+        assignments = loaded[1];
+      } catch (error) {
+        window.showToast(error.message || "Could not load the teaching assignments.", "error");
+        return;
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+
+      const modal = window.openModal({
+        title: "Subjects for " + name,
+        size: "large",
+        bodyHTML:
+          '<p class="muted-note">A teacher may enter marks only for the class and subject pairs listed below. ' +
+          "Add as many as the timetable requires.</p>" +
+          '<div class="field-row result-entry-filters">' +
+          '<div class="field-wrap"><label for="assignClass">Class</label>' +
+          '<select id="assignClass"><option value="">Select a class</option>' +
+          classes
+            .map(function (c) {
+              return optionHTML(c.id, c.name);
+            })
+            .join("") +
+          "</select></div>" +
+          '<div class="field-wrap"><label for="assignSubject">Subject</label>' +
+          '<select id="assignSubject" disabled><option value="">Select a class first</option></select></div>' +
+          "</div>" +
+          '<div class="form-actions">' +
+          '<button type="button" class="login-btn" id="assignAdd" disabled>Add assignment</button>' +
+          "</div>" +
+          '<div id="assignmentList">' +
+          assignmentListHTML(assignments) +
+          "</div>",
+        footerHTML:
+          '<button type="button" class="small-btn secondary" data-value="close">Close</button>',
+      });
+
+      const body = modal.body;
+      const classSelect = body.querySelector("#assignClass");
+      const subjectSelect = body.querySelector("#assignSubject");
+      const addButton = body.querySelector("#assignAdd");
+      const listNode = body.querySelector("#assignmentList");
+
+      function renderList(next) {
+        assignments = next;
+        listNode.innerHTML = assignmentListHTML(assignments);
+        wireAssignmentRemoval();
+      }
+
+      // Reloading the list after every change, rather than editing it in place,
+      // means what is on screen is what the server holds -- including the case
+      // where the pair was already assigned and the server returned it unchanged.
+      async function refreshList() {
+        const response = await fetch("/teacher/" + teacherID + "/assignments", { headers });
+        const data = await readJSON(response);
+        if (!response.ok || !Array.isArray(data.assignments)) {
+          throw new Error(data.error || "Failed to reload the assignments.");
+        }
+        renderList(data.assignments);
+      }
+
+      classSelect.addEventListener("change", async function () {
+        const classID = classSelect.value;
+        subjectSelect.disabled = true;
+        addButton.disabled = true;
+        subjectSelect.innerHTML = '<option value="">Loading subjects...</option>';
+        if (!classID) {
+          subjectSelect.innerHTML = '<option value="">Select a class first</option>';
+          return;
+        }
+        try {
+          const response = await fetch(
+            "/result/subjects-for-class?class_id=" + encodeURIComponent(classID),
+            { headers },
+          );
+          const subjects = await readJSON(response);
+          if (!response.ok || !Array.isArray(subjects)) {
+            throw new Error(subjects.error || "Failed to load the subjects for that class.");
+          }
+          if (!subjects.length) {
+            // Not an error: a class with nothing on its timetable simply has
+            // nothing to assign, and saying so is clearer than an empty dropdown.
+            subjectSelect.innerHTML =
+              '<option value="">No subjects on this class\'s timetable</option>';
+            return;
+          }
+          subjectSelect.innerHTML =
+            '<option value="">Select a subject</option>' +
+            subjects
+              .map(function (s) {
+                return optionHTML(s.id, s.name);
+              })
+              .join("");
+          subjectSelect.disabled = false;
+        } catch (error) {
+          subjectSelect.innerHTML = '<option value="">Select a class first</option>';
+          window.showToast(error.message || "Could not load the subjects.", "error");
+        }
+      });
+
+      subjectSelect.addEventListener("change", function () {
+        addButton.disabled = !subjectSelect.value;
+      });
+
+      async function addAssignment() {
+        const classID = classSelect.value;
+        const subjectID = subjectSelect.value;
+        if (!classID || !subjectID) return;
+
+        // Disabled for the duration, so a double click cannot fire two writes.
+        window.setButtonLoading(addButton, true, "Adding...");
+        try {
+          const response = await fetch("/teacher/" + teacherID + "/assignments", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ class_id: Number(classID), subject_id: Number(subjectID) }),
+          });
+          const result = await readJSON(response);
+          if (!response.ok) {
+            window.showToast(result.error || "Failed to save the assignment.", "error");
+            return;
+          }
+          await refreshList();
+          window.showToast(
+            result.created === false
+              ? "That assignment was already in place."
+              : "Assignment added.",
+            "success",
+          );
+        } catch (error) {
+          window.showToast("Could not reach the server. Please try again.", "error");
+        } finally {
+          window.setButtonLoading(addButton, false);
+          // A successful add leaves the same pair selected, which makes adding a
+          // second subject to the same class a single click.
+          addButton.disabled = !subjectSelect.value;
+        }
+      }
+
+      addButton.addEventListener("click", addAssignment);
+
+      async function removeAssignment(removeButton) {
+        const assignmentID = removeButton.dataset.assignmentId;
+        const label = removeButton.dataset.assignmentLabel || "this assignment";
+        const confirmed = await window.confirmAction({
+          title: "Remove this assignment?",
+          message:
+            "This removes <strong>" +
+            esc(label) +
+            "</strong>. If marks were already entered for it, they are kept, but the teacher can no longer " +
+            "edit them and an administrator must restore the assignment.",
+          confirmText: "Remove assignment",
+          danger: true,
+        });
+        if (!confirmed) return;
+
+        window.setButtonLoading(removeButton, true, "Removing...");
+        try {
+          const response = await fetch("/teacher/assignments/" + assignmentID, {
+            method: "DELETE",
+            headers,
+          });
+          const result = await readJSON(response);
+          if (!response.ok) {
+            window.showToast(result.error || "Failed to remove the assignment.", "error");
+            return;
+          }
+          await refreshList();
+          window.showToast(result.message || "Assignment removed.", "success");
+        } catch (error) {
+          window.showToast("Could not reach the server. Please try again.", "error");
+        } finally {
+          // If the row is gone this is a no-op on a detached node; if the
+          // request failed the button returns to its normal state.
+          window.setButtonLoading(removeButton, false);
+        }
+      }
+
+      function wireAssignmentRemoval() {
+        listNode.querySelectorAll("button[data-assignment-id]").forEach(function (removeButton) {
+          removeButton.addEventListener("click", function () {
+            removeAssignment(removeButton);
+          });
+        });
+      }
+
+      wireAssignmentRemoval();
+    }
+
     list.addEventListener("click", function (event) {
       const button = event.target.closest("button[data-action]");
       if (!button) return;
       const row = button.closest("[data-teacher-row]");
       if (!row) return;
       if (button.dataset.action === "view") viewTeacher(row, button);
+      else if (button.dataset.action === "assign") assignTeacher(row, button);
       else if (button.dataset.action === "delete") deleteTeacher(row, button);
     });
 

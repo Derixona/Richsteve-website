@@ -179,6 +179,40 @@ label {
   box-shadow: 0 8px 18px rgba(0, 32, 69, 0.2);
 }
 
+/* The role picker. auto-fit divides the row evenly however many roles are
+   offered, and minmax(0, 1fr) lets each button shrink below its content width
+   instead of overflowing on a narrow screen.
+   This replaces an inline style that hard-coded five equal columns for four
+   buttons, reserving an empty fifth of the row and squeezing the rest. */
+.login-role-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+/* The login form's own error line. The element is emptied and hidden by
+   default; the page's script sets display:block when it has something to say.
+   Kept separate from .register-alert (which the registration page uses) so the
+   two cannot restyle each other. */
+.login-error {
+  display: none;
+  margin: 0 0 14px;
+  color: #ba1a1a;
+  font-weight: 600;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+/* Stands where a "Forgot password?" link would go. There is no self-service
+   reset in this application, so this states what to do instead rather than
+   offering a link that goes nowhere. */
+.login-hint {
+  color: var(--on-surface-variant);
+  font-size: 0.78rem;
+  text-align: right;
+}
+
 .field-wrap {
   position: relative;
   margin-bottom: 18px;
@@ -200,16 +234,6 @@ label {
   outline: none;
   border-color: rgba(254, 214, 91, 0.9);
   box-shadow: 0 0 0 4px rgba(254, 214, 91, 0.16);
-}
-
-.field-icon {
-  position: absolute;
-  right: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--primary-color);
-  font-size: 1.1rem;
-  opacity: 0.8;
 }
 
 .options-row {
@@ -326,7 +350,15 @@ label {
    so the show/hide toggle is keyboard reachable and announces its state via
    aria-pressed.
    --------------------------------------------------------------------------- */
+/* The eye toggle that sits inside a password field. This rule was previously
+   split across two identical selectors several hundred lines apart; they have
+   been merged here, with the values that were actually winning (the later
+   block's opacity of 0.62, not the earlier 0.8) so the rendering is unchanged. */
 .field-icon {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
   display: grid;
   place-items: center;
   width: 24px;
@@ -335,6 +367,7 @@ label {
   border: none;
   background: none;
   color: var(--primary-color);
+  font-size: 1.1rem;
   opacity: 0.62;
 }
 
@@ -388,3 +421,302 @@ label {
     animation-duration: 1.4s;
   }
 }
+
+/* ==========================================
+   PUBLIC STUDENT REGISTRATION
+   ==========================================
+   The registration form reuses the login card wholesale (.login-page,
+   .login-container, .field-wrap, .login-btn) and only adds what a longer
+   application form needs: a wider card, two-column rows, a styled <select>
+   (the login page has only inputs), and message styling. Nothing here
+   redefines an existing class -- every rule below is new. */
+
+.login-page form.register-form {
+  width: min(100%, 720px);
+}
+
+.register-intro {
+  margin: 0 0 20px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--on-surface-variant);
+  background: rgba(0, 32, 69, 0.04);
+  border-left: 3px solid var(--secondary-color);
+  border-radius: 0 10px 10px 0;
+  padding: 12px 14px;
+}
+
+.register-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.register-select {
+  width: 100%;
+  border: 1px solid rgba(116, 119, 127, 0.28);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #fdfdff;
+  color: var(--text-color);
+  font-family: var(--font-body);
+  font-size: 0.98rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.register-select:focus {
+  outline: none;
+  border-color: rgba(254, 214, 91, 0.9);
+  box-shadow: 0 0 0 4px rgba(254, 214, 91, 0.16);
+}
+
+/* The file input reads as a normal text field with a compact picker button. */
+.field-wrap input[type="file"] {
+  padding: 12px 16px;
+  font-size: 0.88rem;
+  background: #f7f9ff;
+}
+
+.field-wrap input[type="file"]::file-selector-button {
+  font-family: var(--font-heading);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--primary-color);
+  background: var(--secondary-color);
+  border: none;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-right: 12px;
+  cursor: pointer;
+}
+
+.register-hint {
+  margin: 6px 0 0;
+  font-size: 0.76rem;
+  color: var(--on-surface-variant);
+}
+
+.register-alert,
+.register-success {
+  display: none;
+  margin: 0 0 14px;
+  font-weight: 600;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.register-alert {
+  color: #ba1a1a;
+  background: rgba(186, 26, 26, 0.07);
+}
+
+.register-success {
+  color: #1b5e20;
+  background: rgba(27, 94, 32, 0.08);
+}
+
+.register-closed {
+  border-left-color: rgba(186, 26, 26, 0.55);
+  color: #ba1a1a;
+}
+
+/* "We could not check" is NOT the same message as "the school closed
+   registration", and the styling is what carries that distinction at a
+   glance. Reusing the red closed treatment here would make an outage or a
+   misconfiguration look like a decision the school had made -- which is the
+   mistake this panel exists to correct. So the badge is neutral (the primary
+   navy at low opacity) and the body text keeps the ordinary muted colour. */
+.register-unavailable-panel .register-unavailable-icon {
+  color: var(--primary-color);
+  background: rgba(0, 32, 69, 0.07);
+}
+
+.register-unavailable-panel .register-closed {
+  border-left-color: rgba(0, 32, 69, 0.28);
+  color: var(--on-surface-variant);
+}
+
+/* The whole closed panel: shown in place of the form when the school is not
+   accepting applications. It replaces the form rather than disabling it, so
+   there is nothing to submit and nothing to re-enable from the console. */
+.register-closed-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 28px 22px 24px;
+}
+
+.register-closed-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  color: #ba1a1a;
+  background: rgba(186, 26, 26, 0.08);
+}
+
+.register-closed-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.register-closed-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--primary-color);
+}
+
+/* The shared .register-intro is a left-ruled callout, which reads oddly
+   centred under a heading. Inside the closed panel it becomes a plain
+   centred paragraph with no rule. */
+.register-closed-panel .register-intro {
+  margin: 0 0 12px;
+  max-width: 44ch;
+  background: transparent;
+  border-left: 0;
+  border-radius: 0;
+  padding: 0;
+  font-size: 0.92rem;
+  color: var(--on-surface-variant);
+}
+
+/* Preview of the photograph the applicant selected. */
+.register-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* Needed explicitly: the rule above is an author style, so it would otherwise
+   beat the user-agent's [hidden] { display: none } and the empty preview would
+   render before any file is chosen. */
+.register-preview[hidden] {
+  display: none;
+}
+
+.register-preview img {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid rgba(0, 32, 69, 0.15);
+  background: #f2f6ff;
+}
+
+/* Scoped to the preview rather than a shared .small-btn, because this page
+   does not load dashboard.css where that class lives. */
+.register-preview button {
+  border: 1px solid rgba(0, 32, 69, 0.15);
+  background: #f2f6ff;
+  color: var(--primary-color);
+  font-family: var(--font-heading);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 8px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.register-preview button:hover {
+  border-color: var(--primary-color);
+}
+
+/* Advisory note under the password fields; grows from empty so the layout does
+   not jump when it first fills. */
+.register-match {
+  margin: -6px 0 14px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.register-match.ok {
+  color: #1b5e20;
+}
+
+.register-match.bad {
+  color: #ba1a1a;
+}
+
+/* Explains, in place of the removed password fields, how an applicant
+   eventually gets their credentials. Styled as information rather than a
+   warning, because it describes the normal path -- but with enough weight that
+   it is not skipped over, since an applicant who expects to choose a password
+   here would otherwise wonder whether the form is broken. */
+.register-note {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 4px 0 18px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(0, 32, 69, 0.12);
+  background: rgba(0, 32, 69, 0.04);
+}
+
+.register-note p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--primary-color);
+}
+
+.register-note-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(0, 32, 69, 0.08);
+  color: var(--primary-color);
+}
+
+.register-note-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+@media (max-width: 640px) {
+  .register-note {
+    padding: 12px 13px;
+    gap: 10px;
+  }
+  .register-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* iOS Safari zooms the whole page whenever a focused form control renders
+     below 16px, and does NOT zoom back out afterwards -- the applicant is left
+     scrolled sideways with the submit button off-screen. The desktop size here
+     is 0.98rem (about 15.7px), which is just under the threshold, so this
+     fires on every phone. Setting an absolute 16px at the small breakpoint
+     stops it. max(1rem, 16px) keeps the intent readable if the root size is
+     ever changed, and the extra 0.3px is invisible next to a sideways-
+     scrolling form.
+
+     The file input is included because its ::file-selector-button inherits
+     the same trap. */
+  .field-wrap input,
+  .field-wrap select,
+  .field-wrap textarea,
+  .register-select {
+    font-size: max(1rem, 16px);
+  }
+}
+

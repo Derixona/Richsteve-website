@@ -23,9 +23,26 @@
   .news,
   .testify,
   .new-letter,
-  .cont-form,
+  .feedback-cta,
   .gallery-section {
     padding: 56px 0;
+  }
+
+  /* The public feedback form: one column at phone width. The name/email and
+     type/rating pairs are side by side only where there is room for both, and
+     a half-width rating row at 375px would put the star choices under a
+     visitor's thumb rather than in front of their eyes. */
+  .feedback-row {
+    grid-template-columns: 1fr;
+  }
+
+  .feedback-form {
+    padding: 22px 18px;
+  }
+
+  .feedback-star span {
+    min-width: 40px;
+    padding: 9px 6px;
   }
 
   .sch-logo span {

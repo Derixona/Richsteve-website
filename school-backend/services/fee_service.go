@@ -1,0 +1,200 @@
+package services
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"school-backend/helpers"
+)
+
+// FeeService answers the one question a payment status is made of:
+// WHAT DOES THIS STUDENT STILL OWE?
+//
+// WHY THIS EXISTS AS ITS OWN SERVICE. Payment status was previously derived
+// from the EXISTENCE of a payment row -- "does this student have a successful
+// payment? then they are Paid". That is a different question from "have they
+// paid what they owe", and the two disagree in both directions:
+//
+//   - A student who paid ₦60,000 of a ₦100,000 fee has a successful payment
+//     row, so the old rule called them Paid while ₦40,000 was still owed.
+//   - A student whose class has fees configured but who has paid nothing has
+//     no successful row, so the same rule called them "not paid" without ever
+//     saying how much was missing.
+//
+// Status is therefore computed from the outstanding BALANCE, not from the
+// presence of a record:
+//
+//	Outstanding == 0  ->  PAID
+//	Outstanding  > 0  ->  UNPAID
+//
+// THE ARITHMETIC IS NOT REIMPLEMENTED HERE. What is owed is read from
+// fee_structures -- the school-defined table that students cannot influence --
+// and what has been paid is summed from payments with payment_status =
+// 'success', which is the authoritative server-set state written by Paystack
+// verification and the webhook. Both are the same sources
+// PaymentHandler.GetOutstandingFees already uses, so the dashboard figure and
+// the payment page figure cannot disagree.
+
+// FeeStatus is the display status derived from a balance.
+type FeeStatus string
+
+const (
+	// FeeStatusPaid means the student owes nothing for the current term.
+	FeeStatusPaid FeeStatus = "PAID"
+	// FeeStatusUnpaid means a balance remains.
+	FeeStatusUnpaid FeeStatus = "UNPAID"
+	// FeeStatusNoFees means the school has not configured any fee for this
+	// student's class in the current session/term, so there is nothing to owe.
+	//
+	// This is deliberately NOT reported as PAID. A student in a class with no
+	// fee structure has not demonstrated that they paid anything; calling that
+	// "PAID" would put a green badge on an account the office may simply not
+	// have billed yet, and would hide a misconfigured fee structure behind a
+	// state that looks like success.
+	FeeStatusNoFees FeeStatus = "NO FEES"
+	// FeeStatusUnknown means the balance could not be computed -- no active
+	// session or term is configured, or the lookup failed. It is distinct from
+	// UNPAID so that an unconfigured school year does not read as every student
+	// owing money.
+	FeeStatusUnknown FeeStatus = "UNKNOWN"
+)
+
+// FeeBalance is one student's position for the current academic session and
+// term.
+type FeeBalance struct {
+	StudentID   int
+	ClassName   string
+	SessionID   int
+	SessionName string
+	TermID      int
+	TermName    string
+	// TotalDue is the sum of every fee_structures amount for the student's
+	// class in this session and term.
+	TotalDue float64
+	// TotalPaid is the sum of successful payments for this session and term.
+	TotalPaid float64
+	// Outstanding is TotalDue - TotalPaid, floored at zero. A student who has
+	// overpaid does not carry a negative balance into the status calculation:
+	// "owes nothing" and "is owed money" are both PAID, and a negative number
+	// here would otherwise propagate into a sum over several fees.
+	Outstanding float64
+	Status      FeeStatus
+}
+
+// OutstandingForStudent computes a student's balance for the school's current
+// active session and term.
+//
+// It returns a FeeBalance whose Status is FeeStatusUnknown with a nil error
+// when the school has no active session or term. That is a real, supported
+// state -- a school year that has not been set up yet -- and a dashboard must
+// still render in it. An error is returned only when a query failed.
+func OutstandingForStudent(db *sql.DB, studentID int) (FeeBalance, error) {
+	balance := FeeBalance{StudentID: studentID, Status: FeeStatusUnknown}
+	if db == nil || studentID <= 0 {
+		return balance, nil
+	}
+
+	if err := db.QueryRow("SELECT COALESCE(class, '') FROM students WHERE id = $1", studentID).Scan(&balance.ClassName); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return balance, nil
+		}
+		return balance, fmt.Errorf("load student class: %w", err)
+	}
+
+	// No active session or term is a valid state, not a failure. helpers returns
+	// a descriptive error for it; it is swallowed here on purpose, and the
+	// caller gets FeeStatusUnknown rather than a 500 on a dashboard.
+	sessionID, sessionName, err := helpers.ActiveAcademicSession(db)
+	if err != nil {
+		return balance, nil
+	}
+	termID, termName, err := helpers.ActiveTerm(db, sessionID)
+	if err != nil {
+		return balance, nil
+	}
+	balance.SessionID, balance.SessionName = sessionID, sessionName
+	balance.TermID, balance.TermName = termID, termName
+
+	// What is owed. fee_structures is keyed by class NAME through the classes
+	// table, matching how every other fee query in this codebase resolves it.
+	var due sql.NullFloat64
+	if err := db.QueryRow(`
+		SELECT SUM(fs.amount)
+		FROM fee_structures fs
+		JOIN classes c ON c.id = fs.class_id
+		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3
+	`, balance.ClassName, sessionID, termID).Scan(&due); err != nil {
+		return balance, fmt.Errorf("sum fee structures: %w", err)
+	}
+	if due.Valid {
+		balance.TotalDue = RoundToTwoDecimals(due.Float64)
+	}
+
+	// What has been paid. payment_status = 'success' is the authoritative
+	// server-set state (migration 010); it is written only by Paystack
+	// verification and the webhook, never by the client.
+	if err := db.QueryRow(`
+		SELECT COALESCE(SUM(amount_paid), 0)
+		FROM payments
+		WHERE student_id = $1
+		  AND academic_session_id = $2
+		  AND term_id = $3
+		  AND payment_status = 'success'
+	`, studentID, sessionID, termID).Scan(&balance.TotalPaid); err != nil {
+		return balance, fmt.Errorf("sum payments: %w", err)
+	}
+	balance.TotalPaid = RoundToTwoDecimals(balance.TotalPaid)
+
+	switch {
+	case balance.TotalDue <= 0:
+		balance.Status = FeeStatusNoFees
+	default:
+		balance.Status, balance.Outstanding = StatusForTotals(balance.TotalDue, balance.TotalPaid)
+	}
+
+	return balance, nil
+}
+
+// StatusForTotals is the status rule itself: given what a student owes for the
+// term and what they have paid, what is their status, and what is left?
+//
+// It is exported and separate from OutstandingForStudent so that callers who
+// already hold the two totals -- the payment page builds them per fee type --
+// can reach the same answer without re-querying and without restating the rule.
+// Two implementations of "outstanding > 0 means unpaid" is exactly the drift
+// this whole service exists to prevent, and it is how the dashboard and the
+// payment page could have ended up disagreeing about the same student.
+//
+// Outstanding is floored at zero: a student who has overpaid owes nothing, and
+// a negative number would otherwise propagate into any sum taken over it.
+func StatusForTotals(totalDue, totalPaid float64) (FeeStatus, float64) {
+	if totalDue <= 0 {
+		// Deliberately NOT PAID. See FeeStatusNoFees: a class with no fee
+		// structure has not demonstrated payment.
+		return FeeStatusNoFees, 0
+	}
+	outstanding := RoundToTwoDecimals(totalDue - totalPaid)
+	if outstanding < 0 {
+		outstanding = 0
+	}
+	if outstanding == 0 {
+		return FeeStatusPaid, 0
+	}
+	return FeeStatusUnpaid, outstanding
+}
+
+// FeeStatusLabel renders a balance as the short string a dashboard badge
+// shows. Kept beside the calculation so the two cannot drift apart.
+func FeeStatusLabel(status FeeStatus) string {
+	switch status {
+	case FeeStatusPaid:
+		return "Paid"
+	case FeeStatusUnpaid:
+		return "Unpaid"
+	case FeeStatusNoFees:
+		return "No fees on record"
+	default:
+		return "Not available"
+	}
+}

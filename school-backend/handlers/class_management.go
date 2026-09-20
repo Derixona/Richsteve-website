@@ -3,7 +3,6 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"log"
 	"net/http"
 	"school-backend/models"
 
@@ -47,10 +46,14 @@ func (h *ClassManagementHandler) ListClasses(w http.ResponseWriter, r *http.Requ
 	for rows.Next() {
 		var c classSummary
 		if err := rows.Scan(&c.ID, &c.Name, &c.StudentCount); err != nil {
-			log.Printf("Error scanning class: %v", err)
-			continue
+			writeRowsError(w, "class list", err)
+			return
 		}
 		classes = append(classes, c)
+	}
+	if err := rows.Err(); err != nil {
+		writeRowsError(w, "class list", err)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -101,10 +104,14 @@ func (h *ClassManagementHandler) GetClassStudents(w http.ResponseWriter, r *http
 	for rows.Next() {
 		var s classStudent
 		if err := rows.Scan(&s.ID, &s.FullName, &s.RegNumber, &s.Gender, &s.Class, &s.Status, &s.HasPublished); err != nil {
-			log.Printf("Error scanning class student: %v", err)
-			continue
+			writeRowsError(w, "class roster", err)
+			return
 		}
 		students = append(students, s)
+	}
+	if err := rows.Err(); err != nil {
+		writeRowsError(w, "class roster", err)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

@@ -1,8 +1,8 @@
 {{ define "content" }}
 <script>
   (function () {
-    const token = localStorage.getItem("token");
-    const role = localStorage.getItem("role");
+    const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+    const role = localStorage.getItem("role") || sessionStorage.getItem("role");
     const requiredRole = "parent";
 
     if (!token || role !== requiredRole) {
@@ -12,8 +12,8 @@
   })();
 </script>
 <script>
-  const token = localStorage.getItem("token");
-  const role = localStorage.getItem("role");
+  const token = localStorage.getItem("token") || sessionStorage.getItem("token");
+  const role = localStorage.getItem("role") || sessionStorage.getItem("role");
 
   if (!token) {
     window.location.href = "/login";
@@ -59,7 +59,15 @@
       </div>
       <div class="stat-card">
         <div class="stat-label">Payment Status</div>
-        <div class="stat-number">{{ .PaymentStatus }}</div>
+        <!-- Derived from the child's outstanding balance, not from whether a
+             payment row exists: outstanding of zero is Paid, anything above
+             zero is Unpaid. A parent who has paid part of the term's fees sees
+             Unpaid AND the amount still owed, rather than a green "Paid" on the
+             strength of a single successful transaction. -->
+        <div class="stat-number" style="font-size:1.1rem;">{{ .PaymentStatus }}</div>
+        {{ if .FeeOutstanding }}
+        <div class="stat-sub">&#8358;{{ .FeeOutstanding }} outstanding</div>
+        {{ end }}
       </div>
       <div class="stat-card red">
         <div class="stat-label">Current Session</div>

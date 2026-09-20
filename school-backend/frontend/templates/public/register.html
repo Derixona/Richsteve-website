@@ -1,0 +1,411 @@
+{{ define "register" }}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Student Registration</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="shortcut icon"
+      href="/static/assets/img/Rcculogo.png"
+      type="image/x-icon"
+    />
+    <link rel="stylesheet" href="/static/assets/css/global.css" />
+    <link rel="stylesheet" href="/static/assets/css/page.css" />
+    <link rel="stylesheet" href="/static/assets/css/media.css" />
+  </head>
+
+  <body>
+    <div class="login-page">
+      <div class="login-logo">
+        <a href="/">
+          <img src="/static/assets/img/Rcculogo.png" alt="School logo"
+        /></a>
+        <span class="login-school-name">RCCU</span>
+        <p class="login-school-full">Ado L.G.A Benue State.</p>
+      </div>
+
+      <form id="registerForm" class="register-form" novalidate>
+        <div class="login-container">
+          <div class="login-tabs" aria-label="Registration">
+            <button class="active" type="button">Student Registration</button>
+          </div>
+
+          {{ if .RegistrationOpen }}
+          <p class="register-intro">
+            Applying for the
+            <strong>{{ .ActiveSession }}</strong> academic session. Fill in your
+            details and submit. The school office will review your application,
+            and once it is approved a one-time password is sent to your email.
+          </p>
+
+          <div class="field-wrap">
+            <label for="full_name">Full name</label>
+            <input
+              type="text"
+              id="full_name"
+              name="full_name"
+              placeholder="Surname First name Other name"
+              autocomplete="name"
+              required
+            />
+          </div>
+
+          <div class="register-grid">
+            <div class="field-wrap">
+              <label for="email">Email address</label>
+              <input
+                type="email"
+                id="email"
+                name="email"
+                placeholder="you@example.com"
+                autocomplete="email"
+                required
+              />
+            </div>
+            <div class="field-wrap">
+              <label for="phone_number">Phone number</label>
+              <input
+                type="tel"
+                id="phone_number"
+                name="phone_number"
+                placeholder="080 0000 0000"
+                autocomplete="tel"
+              />
+            </div>
+          </div>
+
+          <div class="register-grid">
+            <div class="field-wrap">
+              <!-- Populated from the school's own classes table, never a
+                   hardcoded list, so an applicant can only pick a class the
+                   school actually runs. -->
+              <label for="class">Class</label>
+              <select id="class" name="class" class="register-select" required>
+                <option value="">Select your class</option>
+                {{ range .Classes }}
+                <option value="{{ . }}">{{ . }}</option>
+                {{ end }}
+              </select>
+            </div>
+            <div class="field-wrap">
+              <label for="gender">Gender</label>
+              <select id="gender" name="gender" class="register-select">
+                <option value="">Prefer not to say</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-wrap">
+            <label for="date_of_birth">Date of birth</label>
+            <input type="date" id="date_of_birth" name="date_of_birth" />
+          </div>
+
+          <!-- There is deliberately NO password field here. An applicant
+               chooses nothing that grants access: the school office issues a
+               one-time password only after it has reviewed and approved the
+               application, and that password is emailed to the address above
+               (see StudentRegistrationHandler.ApproveStudent). The student sets
+               their own password at first login.
+
+               This replaces the previous flow, where the applicant picked a
+               password before the school had seen the application at all --
+               which meant an unapproved applicant already held live
+               credentials, and the office had no way to hand over access on a
+               channel it controlled. -->
+          <div class="register-note">
+            <span class="register-note-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <path d="M4 6.5h16v11H4z" />
+                <path d="m4 7 8 6 8-6" />
+              </svg>
+            </span>
+            <p>
+              You will not choose a password now. Once the school office has
+              reviewed your application, a one-time password is sent to your
+              email address. You will choose your own password the first time
+              you log in.
+            </p>
+          </div>
+
+          <div class="field-wrap">
+            <label for="avatar">Passport photograph (optional)</label>
+            <!-- Only the formats the server can actually decode
+                 (validateAvatarFile). WebP was offered here but rejected
+                 server-side, and because the photo is optional the rejection
+                 was silent: the applicant saw "registration received" and the
+                 record simply had no picture. -->
+            <input
+              type="file"
+              id="avatar"
+              name="avatar"
+              accept="image/jpeg,image/png,image/gif"
+            />
+            <p class="register-hint">
+              JPG, PNG or GIF, up to 5&nbsp;MB. You can also add this later from
+              your dashboard.
+            </p>
+            <!-- Preview of the chosen photograph. Shown only once a file is
+                 picked, so an applicant can confirm they attached the right
+                 picture before submitting -- the photo is optional and cannot
+                 be corrected from the public form afterwards. -->
+            <div class="register-preview" id="avatarPreviewWrap" hidden>
+              <img id="avatarPreview" alt="Preview of the photograph you selected" />
+              <!-- Styled by .register-preview button: this page does not load
+                   dashboard.css, so .small-btn would not apply here. -->
+              <button type="button" id="avatarClear">Remove photo</button>
+            </div>
+          </div>
+
+          <p
+            id="registerError"
+            class="register-alert"
+            role="alert"
+          ></p>
+          <p
+            id="registerSuccess"
+            class="register-success"
+            role="status"
+            aria-live="polite"
+          ></p>
+
+          <button type="submit" class="login-btn" id="registerButton">
+            Submit registration
+          </button>
+
+          <div class="login-meta">
+            <a href="/login">Already registered? Log in</a>
+          </div>
+          {{ else if .RegistrationUnavailable }}
+          <!-- NOT CLOSED. The school may well be open for applications; what
+               has failed is our ability to confirm it (the window could not be
+               read, or no classes are configured so there is nothing to apply
+               for). Rendering the "Registration Closed" panel here would
+               assert something we do not know, and would hide a real fault
+               behind a message that looks like a deliberate decision by the
+               school -- which is exactly the bug this branch exists to fix.
+
+               The wording comes from the handler, which also logs the actual
+               cause for an operator. An applicant is told to try again, which
+               is the only useful advice when the state is unknown. -->
+          <div class="register-closed-panel register-unavailable-panel" role="status">
+            <span class="register-closed-icon register-unavailable-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M12 8h.01M11.4 11.6h1.2v5h-1.2z" />
+              </svg>
+            </span>
+            <h2 class="register-closed-title">Registration Unavailable</h2>
+            <p class="register-intro register-closed">{{ .ClosedMessage }}</p>
+            <div class="login-meta">
+              <a href="/login">Back to login</a>
+            </div>
+          </div>
+          {{ else }}
+          <!-- Registration is closed. The backend refuses the POST as well
+               (see handlers/registration.go) -- this branch exists so an
+               applicant is told plainly, rather than filling in a form that
+               cannot succeed. Note that NO fields and NO submit button render
+               here, so there is nothing to send even if this markup were
+               edited in a devtools console; correctness does not depend on
+               this branch at all.
+
+               The wording comes from the page handler, which is the only place
+               that knows WHY it is closed: no session yet, or a session whose
+               intake has finished. -->
+          <div class="register-closed-panel" role="status">
+            <span class="register-closed-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <rect x="4" y="10.5" width="16" height="10" rx="2.5" />
+                <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+              </svg>
+            </span>
+            <h2 class="register-closed-title">Registration Closed</h2>
+            <p class="register-intro register-closed">{{ .ClosedMessage }}</p>
+            <div class="login-meta">
+              <a href="/login">Back to login</a>
+            </div>
+          </div>
+          {{ end }}
+        </div>
+      </form>
+    </div>
+
+    <script>
+      // The form posts multipart/form-data directly to /register so the photo
+      // travels with the rest of the application. The endpoint reads ONLY
+      // these named fields -- it ignores anything else, derives the academic
+      // session itself, and always creates the account as 'pending'.
+      const form = document.getElementById("registerForm");
+      const errorBox = document.getElementById("registerError");
+      const successBox = document.getElementById("registerSuccess");
+      const submitButton = document.getElementById("registerButton");
+
+      function showError(message) {
+        errorBox.textContent = message;
+        errorBox.style.display = "block";
+        successBox.style.display = "none";
+      }
+
+      // Local preview of the chosen photograph. The object URL is revoked when
+      // it is replaced or cleared, because the browser holds the blob alive
+      // until it is released.
+      const avatarInput = document.getElementById("avatar");
+      const previewWrap = document.getElementById("avatarPreviewWrap");
+      const previewImage = document.getElementById("avatarPreview");
+      const avatarClear = document.getElementById("avatarClear");
+      let previewURL = "";
+
+      function clearPreview() {
+        if (previewURL) {
+          URL.revokeObjectURL(previewURL);
+          previewURL = "";
+        }
+        if (previewImage) previewImage.removeAttribute("src");
+        if (previewWrap) previewWrap.hidden = true;
+        if (avatarInput) avatarInput.value = "";
+      }
+
+      if (avatarInput && previewWrap && previewImage) {
+        avatarInput.addEventListener("change", function () {
+          const file = avatarInput.files[0];
+          if (!file) {
+            clearPreview();
+            return;
+          }
+          if (previewURL) URL.revokeObjectURL(previewURL);
+          previewURL = URL.createObjectURL(file);
+          previewImage.src = previewURL;
+          previewWrap.hidden = false;
+        });
+      }
+
+      if (avatarClear) {
+        avatarClear.addEventListener("click", clearPreview);
+      }
+
+      if (form && submitButton) {
+        form.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          errorBox.style.display = "none";
+          successBox.style.display = "none";
+
+          const payload = new FormData();
+          payload.append(
+            "full_name",
+            document.getElementById("full_name").value.trim(),
+          );
+          payload.append("email", document.getElementById("email").value.trim());
+          payload.append(
+            "phone_number",
+            document.getElementById("phone_number").value.trim(),
+          );
+          payload.append("class", document.getElementById("class").value);
+          payload.append("gender", document.getElementById("gender").value);
+          payload.append(
+            "date_of_birth",
+            document.getElementById("date_of_birth").value,
+          );
+
+          const photo = document.getElementById("avatar").files[0];
+          if (photo) {
+            // The accept attribute is only a hint: a user can switch the picker
+            // to "All files", and a phone can hand over a format the picker
+            // claims to exclude. The server rejects anything that is not
+            // JPG/PNG/GIF, and because the photo is optional it does so
+            // silently -- so catch it here, where it can still be explained,
+            // rather than letting the application succeed with no picture.
+            if (!/\.(jpe?g|png|gif)$/i.test(photo.name)) {
+              showError(
+                "Please attach your photograph as a JPG, PNG or GIF file. " +
+                  "Other formats are not accepted.",
+              );
+              return;
+            }
+            if (photo.size > 5 * 1024 * 1024) {
+              showError("Your photograph must be 5 MB or smaller.");
+              return;
+            }
+            payload.append("avatar", photo);
+          }
+
+          submitButton.disabled = true;
+          submitButton.classList.add("is-loading");
+          submitButton.innerHTML =
+            '<span class="btn-spinner" aria-hidden="true"></span> Submitting...';
+          submitButton.setAttribute("aria-busy", "true");
+
+          try {
+            const response = await fetch("/register", {
+              method: "POST",
+              body: payload,
+            });
+            const responseText = await response.text();
+            let data = {};
+            try {
+              data = responseText ? JSON.parse(responseText) : {};
+            } catch (parseError) {
+              data = {};
+            }
+
+            if (!response.ok) {
+              throw new Error(
+                data.error ||
+                  responseText ||
+                  "We could not submit your registration. Please try again.",
+              );
+            }
+
+            // Built with textContent rather than innerHTML, so the registration
+            // number is inserted as text. The number is server-generated today
+            // and so not attacker-controlled, but an innerHTML sink fed from a
+            // response body is exactly the shape that becomes an XSS the moment
+            // anything upstream starts echoing a field back.
+            form.reset();
+            clearPreview();
+            successBox.textContent = "";
+            successBox.append("Thank you. Your application was received.");
+            successBox.append(document.createElement("br"));
+            successBox.append("Your registration number is ");
+            const regNumber = document.createElement("strong");
+            regNumber.textContent = data.reg_number || "";
+            successBox.append(regNumber);
+            successBox.append(".");
+            successBox.append(document.createElement("br"));
+            successBox.append(
+              "You will be able to log in once the school office approves it.",
+            );
+            successBox.style.display = "block";
+            submitButton.textContent = "Registration submitted";
+            return;
+          } catch (error) {
+            showError(
+              error.message ||
+                "Unable to reach the server. Please try again shortly.",
+            );
+          }
+
+          submitButton.disabled = false;
+          submitButton.classList.remove("is-loading");
+          submitButton.removeAttribute("aria-busy");
+          submitButton.textContent = "Submit registration";
+        });
+      }
+    </script>
+  </body>
+</html>
+{{ end }}

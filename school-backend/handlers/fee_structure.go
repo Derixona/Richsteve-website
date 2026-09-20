@@ -3,10 +3,10 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"log"
 	"net/http"
 	"school-backend/middleware"
 	"strconv"
+	"strings"
 
 	"github.com/gorilla/mux"
 )
@@ -75,10 +75,14 @@ func (h *FeeStructureHandler) ListFeeStructures(w http.ResponseWriter, r *http.R
 	for rows.Next() {
 		var f feeStructureRow
 		if err := rows.Scan(&f.ID, &f.ClassID, &f.ClassName, &f.SessionID, &f.SessionName, &f.TermID, &f.TermName, &f.FeeType, &f.Amount); err != nil {
-			log.Printf("Error scanning fee structure: %v", err)
-			continue
+			writeRowsError(w, "fee structure", err)
+			return
 		}
 		fees = append(fees, f)
+	}
+	if err := rows.Err(); err != nil {
+		writeRowsError(w, "fee structure", err)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -103,6 +107,13 @@ func (h *FeeStructureHandler) CreateFeeStructure(w http.ResponseWriter, r *http.
 		writeJSONError(w, http.StatusBadRequest, "Class, session, and term are required")
 		return
 	}
+	// Trimmed before the empty check, and before the INSERT. Left untrimmed,
+	// "School Fees " and "School Fees" are two different fee types as far as the
+	// UNIQUE constraint and every lookup are concerned -- so a trailing space
+	// created a second, invisible fee row that no student could ever pay, and
+	// the student's own request (which IS trimmed in InitializePayment) would
+	// never match the row that was meant for them.
+	req.FeeType = strings.TrimSpace(req.FeeType)
 	if req.FeeType == "" {
 		req.FeeType = "School Fees"
 	}
@@ -120,6 +131,27 @@ func (h *FeeStructureHandler) CreateFeeStructure(w http.ResponseWriter, r *http.
 			writeJSONError(w, http.StatusBadRequest, "Invalid "+check.table+" reference")
 			return
 		}
+	}
+
+	// The term must belong to the session. The loop above only proves each id
+	// exists somewhere, so it happily accepts a term that belongs to a
+	// different year -- and the pair does not survive: the student's payment
+	// page looks a fee up by (active session, active term of that session), so
+	// a row stored as 2026/2027 + a 2025/2026 term can never match. The fee
+	// simply never applies, and the school never asks for the money. This is
+	// invisible from the admin's side, because the row is listed and looks
+	// correct.
+	var termBelongsToSession bool
+	if err := h.DB.QueryRow(
+		"SELECT EXISTS(SELECT 1 FROM terms WHERE id = $1 AND session_id = $2)",
+		req.TermID, req.SessionID,
+	).Scan(&termBelongsToSession); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to validate the term")
+		return
+	}
+	if !termBelongsToSession {
+		writeJSONError(w, http.StatusBadRequest, "The selected term does not belong to the selected session")
+		return
 	}
 
 	var id int

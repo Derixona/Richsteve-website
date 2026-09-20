@@ -1,0 +1,478 @@
+{{ define "content" }}
+<main class="main-content">
+  <div class="topbar">
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
+    <div class="topbar-title">Visitor Feedback</div>
+    <div class="topbar-date">Feedback from the public website</div>
+  </div>
+
+  <div class="page-body">
+    <section class="page-intro">
+      <div>
+        <div class="page-pill">Public feedback</div>
+        <h2>What visitors are telling us</h2>
+        <p>
+          Feedback sent through the public form on the website. It is readable
+          by the main admin only, and the notes written here are internal: the
+          visitor who sent a message never sees them.
+        </p>
+      </div>
+      <div class="page-intro-meta">
+        <span class="page-chip accent"
+          >{{ .View.Shown }} of {{ .View.Total }} shown</span
+        >
+      </div>
+    </section>
+
+    {{/*
+      Summary cards. Every number is counted by the database (see Summary in
+      services/feedback_service.go) rather than by counting the rows on this
+      page: the page shows at most 50 rows, so counting them here would report
+      "3 new" whenever there were 50.
+    */}}
+    <div class="stats-grid">
+      <div class="stat-card navy">
+        <div class="stat-label">Total received</div>
+        <div class="stat-number" data-summary="total">{{ .View.Summary.Total }}</div>
+        <div class="stat-sub">Every submission, including archived</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">New</div>
+        <div class="stat-number" data-summary="new">{{ .View.Summary.New }}</div>
+        <div class="stat-sub">Not yet reviewed</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Reviewed</div>
+        <div class="stat-number" data-summary="reviewed">{{ .View.Summary.Reviewed }}</div>
+        <div class="stat-sub">Looked at by the office</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Resolved</div>
+        <div class="stat-number" data-summary="resolved">{{ .View.Summary.Resolved }}</div>
+        <div class="stat-sub">Dealt with</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Feedback</div>
+        <span class="page-chip">{{ .View.Total }} matching</span>
+      </div>
+
+      {{/*
+        The filters submit as a GET back to this same path, so the current view
+        lives in the URL: it can be bookmarked, shared with the office, and it
+        survives a refresh. Each choice is applied by the DATABASE rather than
+        by hiding rows in the browser, which is what keeps a page of 50 rows
+        from having to hold every submission ever received in order to search
+        it.
+      */}}
+      <form class="fb-filters" method="GET" action="/admin/feedback">
+        <div class="fb-filter-field fb-filter-search">
+          <label class="fb-filter-label" for="fbSearch">Search</label>
+          <input
+            type="search"
+            id="fbSearch"
+            class="table-search"
+            name="q"
+            value="{{ .View.Filter.Search }}"
+            placeholder="Name, email or message"
+          />
+        </div>
+
+        <div class="fb-filter-field">
+          <label class="fb-filter-label" for="fbStatusFilter">Status</label>
+          <select id="fbStatusFilter" name="status">
+            <option value="" {{ if eq .View.Filter.Status "" }}selected{{ end }}>All statuses</option>
+            {{ range .View.Statuses }}
+            <option value="{{ .Value }}" {{ if eq .Value $.View.Filter.Status }}selected{{ end }}>{{ .Label }}</option>
+            {{ end }}
+          </select>
+        </div>
+
+        <div class="fb-filter-field">
+          <label class="fb-filter-label" for="fbCategoryFilter">Type</label>
+          <select id="fbCategoryFilter" name="category">
+            <option value="" {{ if eq .View.Filter.Category "" }}selected{{ end }}>All types</option>
+            {{ range .View.Categories }}
+            <option value="{{ .Value }}" {{ if eq .Value $.View.Filter.Category }}selected{{ end }}>{{ .Label }}</option>
+            {{ end }}
+          </select>
+        </div>
+
+        {{/*
+          The rating filter is written out rather than looped: html/template has
+          no range-over-integers, and the five options are fixed. The submitted
+          value is checked against 1-5 on the server before it becomes a filter,
+          so a crafted ?rating= does nothing but fall back to "all".
+        */}}
+        <div class="fb-filter-field">
+          <label class="fb-filter-label" for="fbRatingFilter">Rating</label>
+          <select id="fbRatingFilter" name="rating">
+            <option value="" {{ if not .View.Filter.HasRating }}selected{{ end }}>All ratings</option>
+            <option value="1" {{ if eq .View.Filter.RatingValue 1 }}selected{{ end }}>1 star</option>
+            <option value="2" {{ if eq .View.Filter.RatingValue 2 }}selected{{ end }}>2 stars</option>
+            <option value="3" {{ if eq .View.Filter.RatingValue 3 }}selected{{ end }}>3 stars</option>
+            <option value="4" {{ if eq .View.Filter.RatingValue 4 }}selected{{ end }}>4 stars</option>
+            <option value="5" {{ if eq .View.Filter.RatingValue 5 }}selected{{ end }}>5 stars</option>
+          </select>
+        </div>
+
+        <div class="fb-filter-actions">
+          <button type="submit" class="small-btn">Apply</button>
+          <a class="small-btn secondary" href="/admin/feedback">Reset</a>
+        </div>
+      </form>
+
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Rating</th>
+              <th>Feedback</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="feedbackBody">
+            {{/*
+              Every value below is written with {{ }} and is therefore escaped
+              by html/template before it reaches the browser. A submission whose
+              message is a <script> tag is rendered here as the visible text
+              "<script>" and never executes -- which is the guarantee this whole
+              screen depends on, because the message is whatever a stranger
+              typed into a public form. Nothing on this page may be changed to
+              inject one of these values with innerHTML or a template.HTML
+              conversion.
+            */}}
+            {{ range .View.Rows }}
+            <tr data-feedback-row data-id="{{ .ID }}" data-status="{{ .Status }}">
+              <td class="fb-nowrap">{{ .SubmittedAt }}</td>
+              <td>
+                {{ .Name }}
+                {{ if .IsAnonymous }}<span class="fb-anon">anonymous</span>{{ end }}
+              </td>
+              <td>{{ .CategoryLabel }}</td>
+              <td>
+                {{ if .HasRating }}
+                <span class="fb-stars" aria-label="{{ .Rating }} out of 5"
+                  >{{ .Rating }}<span aria-hidden="true">/5</span></span
+                >
+                {{ else }}
+                <span class="fb-muted">&mdash;</span>
+                {{ end }}
+              </td>
+              <td class="fb-message-cell">
+                <span class="fb-snippet">{{ .Message }}</span>
+              </td>
+              <td>
+                <span class="badge {{ .StatusClass }}" data-status-badge>{{ .StatusLabel }}</span>
+              </td>
+              <td>
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="small-btn"
+                    data-action="view"
+                    data-id="{{ .ID }}"
+                  >
+                    View
+                  </button>
+                </div>
+              </td>
+            </tr>
+            {{ else }}
+            <tr>
+              <td colspan="7" class="empty-table">
+                {{ if .View.Filtered }}No feedback matches this filter.{{ else }}No feedback has been received yet.{{ end }}
+              </td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+
+      {{ if gt .View.TotalPages 1 }}
+      <div class="fb-pager">
+        <span class="fb-pager-info">Page {{ .View.Page }} of {{ .View.TotalPages }}</span>
+        <div class="fb-pager-actions">
+          {{ if gt .View.Page 1 }}
+          <a class="small-btn secondary" href="/admin/feedback?{{ .View.PageQuery }}page={{ .View.PrevPage }}">Previous</a>
+          {{ end }}
+          {{ if lt .View.Page .View.TotalPages }}
+          <a class="small-btn secondary" href="/admin/feedback?{{ .View.PageQuery }}page={{ .View.NextPage }}">Next</a>
+          {{ end }}
+        </div>
+      </div>
+      {{ end }}
+    </div>
+  </div>
+</main>
+
+{{/*
+  The status choices for the detail dialog, rendered once here by the server
+  from the same list the database constraint and the filter use. The dialog
+  copies them in, which keeps the wording in one place.
+
+  A status the browser invents is refused by the server regardless -- the
+  service checks it against models.FeedbackStatuses before it writes, and the
+  column itself has a CHECK constraint behind that.
+*/}}
+<template id="fbStatusOptions">
+  {{ range .View.Statuses }}<option value="{{ .Value }}">{{ .Label }}</option>{{ end }}
+</template>
+
+<script>
+  (function () {
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token");
+    const authHeaders = {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    };
+
+    // escapeHTML is applied to EVERY value taken from the server before it goes
+    // into markup. These messages were typed by strangers into a public form,
+    // and interpolating one into innerHTML unescaped is the single mistake that
+    // would turn this screen into a way to run script in the admin's browser.
+    const esc = window.escapeHTML;
+
+    // Read through .content: a <template>'s children live in a separate
+    // document fragment, so document.querySelectorAll does not see them.
+    const statusTemplate = document.getElementById("fbStatusOptions");
+    const statusOptionsHTML = statusTemplate ? statusTemplate.innerHTML : "";
+
+    const STATUS_LABEL = {};
+    const STATUS_CLASS = {};
+    statusTemplate.content.querySelectorAll("option").forEach(function (option) {
+      STATUS_LABEL[option.value] = option.textContent;
+      // Mirrors feedbackStatusClass in handlers/feedback.go, so a row repainted
+      // here after a save looks exactly like the same row rendered by the
+      // server. archive is muted rather than coloured: it is a retired record,
+      // not an outcome.
+      STATUS_CLASS[option.value] =
+        option.value === "new"
+          ? "badge-pending"
+          : option.value === "archived"
+            ? "badge-muted"
+            : "badge-paid";
+    });
+
+    const SUMMARY_KEYS = ["new", "reviewed", "resolved"];
+
+    function statusBadgeHTML(status) {
+      const label = STATUS_LABEL[status] || status;
+      const cls = STATUS_CLASS[status] || "badge-muted";
+      return '<span class="badge ' + cls + '" data-status-badge>' + esc(label) + "</span>";
+    }
+
+    // A rating shown as stars AND as a number. The number is always present
+    // because stars alone cannot be read out by a screen reader and are easy to
+    // miscount.
+    function ratingHTML(rating) {
+      if (!rating) return '<span class="fb-muted">No rating given</span>';
+      let stars = "";
+      for (let i = 0; i < 5; i++) {
+        stars += i < rating ? "★" : "☆";
+      }
+      return (
+        '<span class="fb-stars" aria-label="' +
+        rating +
+        ' out of 5"><span aria-hidden="true">' +
+        stars +
+        "</span> " +
+        rating +
+        "/5</span>"
+      );
+    }
+
+    function detailRow(label, valueHTML) {
+      return (
+        '<div class="fb-detail-row">' +
+        '<div class="fb-detail-label">' +
+        esc(label) +
+        "</div>" +
+        '<div class="fb-detail-value">' +
+        valueHTML +
+        "</div>" +
+        "</div>"
+      );
+    }
+
+    // Moves one summary card's number by delta. Total is never moved: a status
+    // change does not add or remove a submission, it only moves it between the
+    // other cards. Leaving these stale would put a number on screen that
+    // contradicts the row directly below it.
+    function shiftSummary(status, delta) {
+      if (SUMMARY_KEYS.indexOf(status) === -1) return;
+      const el = document.querySelector('[data-summary="' + status + '"]');
+      if (!el) return;
+      const current = parseInt(el.textContent, 10);
+      if (isNaN(current)) return;
+      el.textContent = Math.max(0, current + delta);
+    }
+
+    async function readError(response, fallback) {
+      const body = await response.json().catch(function () {
+        return {};
+      });
+      return new Error(body.error || fallback);
+    }
+
+    async function openDetail(id, trigger) {
+      let item;
+      try {
+        const response = await fetch(
+          "/admin/feedback/" + encodeURIComponent(id),
+          { headers: authHeaders },
+        );
+        if (!response.ok) {
+          throw await readError(response, "Could not load that feedback.");
+        }
+        item = await response.json();
+      } catch (error) {
+        window.showToast(error.message, "error");
+        return;
+      }
+
+      const bodyHTML =
+        '<div class="fb-detail">' +
+        detailRow("Name", item.name ? esc(item.name) : "Anonymous") +
+        detailRow("Email", item.email ? esc(item.email) : "Not given") +
+        detailRow("Type", esc(item.category_label)) +
+        detailRow("Rating", ratingHTML(item.rating)) +
+        detailRow("Submitted", esc(item.submitted_at)) +
+        detailRow("Reviewed at", item.reviewed_at ? esc(item.reviewed_at) : "Not reviewed yet") +
+        detailRow("Reviewed by", item.reviewed_by ? esc(item.reviewed_by) : "—") +
+        "</div>" +
+        '<div class="fb-block">' +
+        "<h4>Message</h4>" +
+        // esc() around the visitor's own words: this is the one field on the
+        // page a stranger controls completely.
+        '<p class="fb-message">' + esc(item.message) + "</p>" +
+        "</div>" +
+        '<div class="fb-block">' +
+        "<h4>Status</h4>" +
+        '<label class="fb-filter-label" for="fbStatus">Mark this feedback as</label>' +
+        '<select id="fbStatus">' + statusOptionsHTML + "</select>" +
+        '<p class="fb-hint">Setting a status records the time and the account that made the change. Choosing &ldquo;New&rdquo; clears that review record again.</p>' +
+        "</div>" +
+        '<div class="fb-block">' +
+        "<h4>Admin notes</h4>" +
+        '<p class="fb-hint">Internal only. The visitor who sent this feedback never sees these notes.</p>' +
+        '<label class="fb-filter-label" for="fbNotes">Note</label>' +
+        '<textarea id="fbNotes" class="fb-notes" rows="4" maxlength="4000" placeholder="What was done about this, and by whom"></textarea>' +
+        "</div>";
+
+      const footerHTML =
+        '<button type="button" class="small-btn secondary" data-role="close">Close</button>' +
+        '<button type="button" class="small-btn" data-role="save">Save changes</button>';
+
+      const modal = window.openModal({
+        title: "Feedback detail",
+        size: "large",
+        bodyHTML: bodyHTML,
+        footerHTML: footerHTML,
+      });
+
+      // The two fields are filled through the DOM rather than concatenated into
+      // the markup above. A note is free text that may contain "</textarea>",
+      // and building it as a string is exactly how that would break out of the
+      // element it belongs in.
+      modal.el.querySelector("#fbStatus").value = item.status;
+      modal.el.querySelector("#fbNotes").value = item.admin_notes || "";
+
+      const saveButton = modal.el.querySelector('[data-role="save"]');
+      modal.el
+        .querySelector('[data-role="close"]')
+        .addEventListener("click", function () {
+          modal.close();
+        });
+
+      saveButton.addEventListener("click", async function () {
+        const status = modal.el.querySelector("#fbStatus").value;
+        const notes = modal.el.querySelector("#fbNotes").value;
+
+        window.setButtonLoading(saveButton, true, "Saving...");
+
+        // Two endpoints, two writes: the status carries the review audit, and
+        // the notes are the office's own record. Keeping them separate keeps
+        // each one's authorization and validation independent.
+        try {
+          const statusResponse = await fetch(
+            "/admin/feedback/" + encodeURIComponent(id) + "/status",
+            {
+              method: "PUT",
+              headers: authHeaders,
+              body: JSON.stringify({ status: status }),
+            },
+          );
+          if (!statusResponse.ok) {
+            throw await readError(statusResponse, "Could not update the status.");
+          }
+
+          const notesResponse = await fetch(
+            "/admin/feedback/" + encodeURIComponent(id) + "/notes",
+            {
+              method: "PUT",
+              headers: authHeaders,
+              body: JSON.stringify({ admin_notes: notes }),
+            },
+          );
+          if (!notesResponse.ok) {
+            throw await readError(notesResponse, "Could not save the notes.");
+          }
+        } catch (error) {
+          // The button goes back to its idle label so the admin can try again.
+          // It is never left disabled by a failure.
+          window.setButtonLoading(saveButton, false);
+          window.showToast(error.message, "error");
+          return;
+        }
+
+        window.setButtonLoading(saveButton, false);
+        window.showToast("Feedback updated.", "success");
+
+        // Repaint the row and the summary cards in place. The alternative --
+        // reloading the page -- would lose the admin's scroll position and
+        // re-run the search for every single status change, which is the wrong
+        // trade when the change is one row.
+        const row = document.querySelector(
+          '[data-feedback-row][data-id="' + id + '"]',
+        );
+        if (row && row.dataset.status !== status) {
+          const previous = row.dataset.status;
+          row.dataset.status = status;
+          const badge = row.querySelector("[data-status-badge]");
+          if (badge) {
+            const replacement = document.createElement("span");
+            replacement.innerHTML = statusBadgeHTML(status);
+            badge.replaceWith(replacement.firstChild);
+          }
+          // Archived has no summary card of its own, and shiftSummary ignores
+          // it; the archived count is visible in the filter instead.
+          shiftSummary(previous, -1);
+          shiftSummary(status, 1);
+        }
+
+        modal.close();
+        if (trigger) trigger.focus();
+      });
+    }
+
+    // Event delegation: one listener for the whole table rather than one per
+    // row, so a page of 50 rows does not create 50 listeners.
+    const body = document.getElementById("feedbackBody");
+    if (body) {
+      body.addEventListener("click", function (event) {
+        const button = event.target.closest('[data-action="view"]');
+        if (!button) return;
+        openDetail(button.dataset.id, button);
+      });
+    }
+  })();
+</script>
+{{ end }}

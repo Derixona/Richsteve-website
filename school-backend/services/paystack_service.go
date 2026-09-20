@@ -137,9 +137,15 @@ type paystackVerifyResponse struct {
 }
 
 // VerifyTransaction independently asks Paystack for the true status and
-// amount of a transaction by its reference. amountKobo is returned in
-// kobo, exactly as Paystack reports it -- callers must divide by 100 to
-// compare against naira amounts stored locally.
+// amount of a transaction by its reference. amountKobo is returned in kobo,
+// exactly as Paystack reports it -- callers must compare it against the
+// expected amount converted with helpers.NairaToKobo. Dividing by 100 and
+// comparing floats instead reintroduces exactly the rounding error that
+// shared conversion exists to avoid, and a false mismatch there marks a
+// paid transaction failed.
+//
+// currency is returned so the caller can reject a transaction settled in a
+// different currency whose numeric amount happens to match.
 func (s *PaystackService) VerifyTransaction(reference string) (status string, amountKobo int64, currency string, rawResponse string, err error) {
 	key, err := s.secretKey()
 	if err != nil {

@@ -21,10 +21,39 @@
         <div class="page-pill">Academic structure</div>
         <h2>Manage sessions and terms centrally.</h2>
         <p>
-          Registration, result entry, and payments automatically use
-          whichever session and term are marked <strong>Active</strong>
-          below -- nobody has to type the session name into a form again.
+          Result entry and payments automatically use whichever session and
+          term are marked <strong>Active</strong> below -- nobody has to type
+          the session name into a form again.
         </p>
+        <p>
+          <strong>Student registration is controlled separately.</strong> A
+          session stays active all year, but the school only accepts new
+          applications for part of it, so each active session has its own
+          <strong>Registration open / closed</strong> switch below. Closing it
+          stops the public sign-up form accepting applications immediately.
+        </p>
+      </div>
+    </section>
+
+    <!-- The current academic state, stated once, in one place.
+         Everything below this card is a list the administrator has to scan:
+         which session is active, which term is active, and whether the school
+         is currently taking applications. Each of those facts is visible as a
+         badge further down, but only after hunting for it among every session
+         and every term -- and the admission switch in particular is the one
+         control whose state is worth knowing before reading anything else,
+         because leaving it open by accident is not a cosmetic mistake.
+
+         This card adds NO new state and NO new request. It is rendered from
+         the same /academic/sessions response that fills the lists below, so
+         there is exactly one source of truth for the session (the activated
+         session row in the database) and no second copy to fall out of sync. -->
+    <section class="card" id="academicStateCard" aria-live="polite">
+      <div class="card-header">
+        <div class="card-title">Current academic state</div>
+      </div>
+      <div class="academic-state" id="academicState">
+        <p class="small-text">Loading the current session, term and admission status...</p>
       </div>
     </section>
 
@@ -57,10 +86,99 @@
     const sessionsList = document.getElementById("sessionsList");
     const sessionFormStatus = document.getElementById("sessionFormStatus");
 
+    // The element that states the current session, term and admission status.
+    const academicState = document.getElementById("academicState");
+
+    // renderAcademicState fills the summary card from the SAME response that
+    // fills the lists below it. It reads nothing else and stores nothing: the
+    // active session and active term are whatever the database says they are,
+    // so this card cannot disagree with the list, and closing admission here
+    // is the same call the per-session button makes.
+    function renderAcademicState(sessions) {
+      if (!Array.isArray(sessions) || sessions.length === 0) {
+        academicState.innerHTML =
+          '<p class="small-text">No academic session exists yet. Create one below, then mark it ' +
+          "current -- until then, result entry, payments and student registration have no " +
+          "session to work in.</p>";
+        return;
+      }
+
+      const active = sessions.find(function (s) { return s.status === "active"; }) || null;
+      const activeTerm = active
+        ? ((active.terms || []).find(function (t) { return t.status === "active"; }) || null)
+        : null;
+
+      // A session with no active term is a real operational problem: result
+      // entry and payments key off the active term, so work silently has
+      // nowhere to go. It is reported as a warning rather than an empty field.
+      const termValue = activeTerm
+        ? '<span class="badge badge-paid">' + activeTerm.name + "</span>"
+        : active
+          ? '<span class="badge badge-pending">No active term</span>'
+          : '<span class="small-text">No session is active</span>';
+
+      const sessionValue = active
+        ? '<span class="badge badge-paid">' + active.name + "</span>"
+        : '<span class="badge badge-pending">None active</span>';
+
+      // Three states, not two: open, closed, and "there is no active session
+      // to admit anyone into" -- which is neither, and would otherwise read as
+      // merely closed.
+      const regOpen = active && active.registration_open === true;
+      let admissionValue;
+      let admissionBtn = "";
+      if (!active) {
+        admissionValue = '<span class="badge badge-pending">Unavailable</span>';
+      } else if (regOpen) {
+        admissionValue = '<span class="badge badge-paid">Open</span>';
+        admissionBtn =
+          '<button type="button" class="small-btn secondary" onclick="window.__setRegistration(' +
+          active.id + ', false)">Close admission</button>';
+      } else {
+        admissionValue = '<span class="badge badge-pending">Closed</span>';
+        admissionBtn =
+          '<button type="button" class="small-btn" onclick="window.__setRegistration(' +
+          active.id + ', true)">Open admission</button>';
+      }
+
+      const row = function (label, value, control) {
+        return (
+          '<div class="attendance-row academic-state-row">' +
+          '<div class="attendance-name">' + label + "</div>" +
+          '<div class="academic-state-value">' + value + "</div>" +
+          (control ? '<div class="academic-state-action">' + control + "</div>" : "") +
+          "</div>"
+        );
+      };
+
+      let html = "";
+      html += row("Current academic session", sessionValue, "");
+      html += row("Current term", termValue, "");
+      html += row("Admission status", admissionValue, admissionBtn);
+
+      if (!active) {
+        html +=
+          '<p class="small-text academic-state-note">No session is active. Result entry, ' +
+          "payments and public registration all depend on the active session, so they are " +
+          "unavailable until one is marked current below.</p>";
+      } else if (!activeTerm) {
+        html +=
+          '<p class="small-text academic-state-note">The active session has no active term. ' +
+          "Create a term below and mark it active before entering results or taking payments.</p>";
+      } else if (regOpen) {
+        html +=
+          '<p class="small-text academic-state-note">The school is accepting new student ' +
+          "applications. Closing admission stops the public form accepting them immediately.</p>";
+      }
+
+      academicState.innerHTML = html;
+    }
+
     async function loadSessions() {
       try {
         const response = await fetch("/academic/sessions", { headers });
         const sessions = await response.json();
+        renderAcademicState(sessions);
         if (!Array.isArray(sessions) || sessions.length === 0) {
           sessionsList.innerHTML = "<p>No academic sessions have been created yet.</p>";
           return;
@@ -73,7 +191,16 @@
             const activateBtn = term.status === "active"
               ? ""
               : '<button type="button" class="small-btn" onclick="window.__activateTerm(' + term.id + ')">Make active</button>';
-            return '<div class="attendance-row"><div class="attendance-name">' + term.name + "</div>" + activeBadge + " " + activateBtn + "</div>";
+            // A term row is a label, a status badge and (unless the term is
+            // already active) a button -- not the six-column teacher-roster row
+            // that .attendance-row defines. Without a class of its own the
+            // label was laid out in .attendance-row's 52px avatar column, and
+            // because .attendance-name allows breaking anywhere, "First Term"
+            // wrapped mid-word. .session-term-row gives it three columns
+            // (dashboard.css, end of file, so it outranks .attendance-row's own
+            // media queries) and leaves .attendance-row untouched for the pages
+            // that actually render a roster.
+            return '<div class="attendance-row session-term-row"><div class="attendance-name">' + term.name + "</div>" + activeBadge + " " + activateBtn + "</div>";
           }).join("") || "<p>No terms created yet for this session.</p>";
 
           const sessionBadge = session.status === "active"
@@ -83,10 +210,51 @@
             ? ""
             : '<button type="button" class="small-btn" onclick="window.__activateSession(' + session.id + ')">Make current session</button>';
 
-          return '<div class="card" style="margin-bottom:16px;">' +
-            '<div class="card-header"><div class="card-title">' + session.name + " " + sessionBadge + "</div>" + activateSessionBtn + "</div>" +
+          // The registration window is INDEPENDENT of the session status, so it
+          // gets its own badge and its own control rather than being folded into
+          // the Activate button. An active session with registration closed is
+          // the ordinary state of a school mid-year -- it is not a problem to be
+          // fixed, so it is labelled plainly rather than flagged as an error.
+          //
+          // The button can only ever OPEN registration for the active session:
+          // the backend refuses to open any other (see SetRegistration), because
+          // the active session is the one applicants are enrolled into. Closing
+          // is always permitted -- a school must be able to shut its intake.
+          const isActive = session.status === "active";
+          const regOpen = session.registration_open === true;
+          const regBadge = regOpen
+            ? '<span class="badge badge-paid">Registration open</span>'
+            : '<span class="badge badge-pending">Registration closed</span>';
+          let regBtn = "";
+          if (regOpen) {
+            regBtn = '<button type="button" class="small-btn secondary" onclick="window.__setRegistration(' + session.id + ', false)">Close registration</button>';
+          } else if (isActive) {
+            regBtn = '<button type="button" class="small-btn" onclick="window.__setRegistration(' + session.id + ', true)">Open registration</button>';
+          } else {
+            // Not the active session, so it cannot be opened. Say why instead of
+            // offering a button that the backend would reject with a 409.
+            regBtn = '<span class="session-hint">Make this the current session to open registration</span>';
+          }
+
+          // Two inline styles were removed from this markup and replaced by
+          // classes, because both were doing layout work that has to respond to
+          // screen width: the card's bottom margin, and the gap above the term
+          // form (see .session-card / .session-term-form in dashboard.css).
+          //
+          // The header is .session-card-header for the same reason. It carries a
+          // title whose text is followed by a badge, plus a "Make current
+          // session" button when the session is not active -- three things in a
+          // flex row that did not wrap, so on a narrow screen the title was
+          // squeezed until "2026/2027" and its badge broke onto separate lines
+          // and the button was compressed with them.
+          return '<div class="card session-card">' +
+            '<div class="card-header session-card-header"><div class="card-title">' + session.name + " " + sessionBadge + "</div>" + activateSessionBtn + "</div>" +
+            '<div class="attendance-row session-registration-row">' +
+              '<div class="attendance-name">Student registration</div>' +
+              regBadge + " " + regBtn +
+            "</div>" +
             terms +
-            '<form class="field-row single-field-row" style="margin-top:12px;" onsubmit="window.__createTerm(event, ' + session.id + ')">' +
+            '<form class="field-row session-term-form" onsubmit="window.__createTerm(event, ' + session.id + ')">' +
               '<div class="field-wrap"><input type="text" placeholder="New term name (e.g. First Term)" data-new-term-input required /></div>' +
               '<div class="form-actions"><button type="submit" class="small-btn secondary">Add term</button></div>' +
             "</form>" +
@@ -94,6 +262,12 @@
         }).join("");
       } catch (error) {
         sessionsList.innerHTML = "<p>Failed to load sessions.</p>";
+        // The summary is the one card that must never be left mid-load: it
+        // states whether the school is admitting students, and "Loading..." is
+        // indistinguishable from a stale "Open" to someone glancing at it.
+        academicState.innerHTML =
+          '<p class="small-text">Could not load the current academic state. Reload the page to ' +
+          "try again -- do not assume admission is open or closed from this screen.</p>";
       }
     }
 
@@ -105,6 +279,30 @@
     window.__activateTerm = async function (id) {
       await fetch("/academic/terms/" + id + "/activate", { method: "PUT", headers });
       loadSessions();
+    };
+
+    // Open or close PUBLIC student registration for a session.
+    //
+    // This calls the one endpoint that owns the window; the button state above
+    // is only a convenience. If the request is refused (a non-active session,
+    // say) the server's own words are shown, so the UI never has to invent an
+    // explanation for a state it guessed wrong about -- and the reload puts the
+    // real state on screen rather than leaving the optimistic one there.
+    window.__setRegistration = async function (id, open) {
+      try {
+        const response = await fetch("/academic/sessions/" + id + "/registration", {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ open: open }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Failed to update registration");
+        if (window.showToast) window.showToast(result.message || "Registration updated.", "success");
+        loadSessions();
+      } catch (error) {
+        if (window.showToast) window.showToast(error.message, "error");
+        loadSessions();
+      }
     };
 
     window.__createTerm = async function (event, sessionId) {
