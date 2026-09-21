@@ -390,3 +390,85 @@ func TestSetupPhotoRolesHaveAnAvatarRoute(t *testing.T) {
 		}
 	}
 }
+
+// TestPublicHomeLayoutIsNotPinnedInline is the regression test for a responsive
+// bug that reading the stylesheet could never have revealed.
+//
+// The proprietor/about section is a two-column grid on desktop and is meant to
+// become a single column on a phone. page.css has carried that collapse at
+// @media (max-width: 900px) the whole time, and it never once applied: the same
+// grid-template-columns was ALSO written as a style attribute on the element in
+// home.html, and an inline declaration outranks every stylesheet rule short of
+// !important. The breakpoint was dead code for the one element it named.
+//
+// At 375px that left the portrait and the welcome address side by side at
+// roughly 155px per column, with .about-img's height:100% stretching the
+// photograph into a cropped vertical strip.
+//
+// The rule asserted here is deliberately general rather than about that one
+// section: a layout property a media query has to be able to change cannot live
+// in a style attribute, wherever on the page it appears.
+func TestPublicHomeLayoutIsNotPinnedInline(t *testing.T) {
+	path := filepath.Join("..", "frontend", "templates", "public", "home.html")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	// The properties the home page's phone breakpoints exist to change.
+	layoutProperties := []string{"grid-template-columns", "flex-direction", "display"}
+
+	inline := regexp.MustCompile(`style\s*=\s*"([^"]*)"`)
+	for _, match := range inline.FindAllStringSubmatch(string(source), -1) {
+		for _, property := range layoutProperties {
+			if strings.Contains(match[1], property) {
+				t.Errorf("%s pins %q in a style attribute:\n\tstyle=%q\n"+
+					"An inline declaration outranks every stylesheet rule, so the media "+
+					"query meant to change this property at phone width can never apply. "+
+					"Move it into the stylesheet beside the rule it belongs to.",
+					path, property, match[1])
+			}
+		}
+	}
+}
+
+// TestPublicHomeHeroHeadingIsSizedForPhones covers the page's one genuine
+// horizontal overflow.
+//
+// .hero-text h1 is clamp(2.5rem, 4vw, 4rem). The 4vw middle term only reaches
+// the 2.5rem floor at a 1000px viewport, so every phone got the floor: 40px.
+// At 40px the unbreakable word "Comprehensive" is about 330px wide, while the
+// hero's 24px side padding plus .container's 32px gutter leave only 295px of a
+// 375px viewport -- so the headline ran through the gutters, and was clipped
+// outright below about 330px.
+//
+// The fix sizes the heading from the viewport at phone width. This asserts only
+// that such a rule EXISTS, and that it is viewport-relative rather than another
+// fixed size: pinning the exact numbers here would make a later tuning pass
+// fail for no reason, while the absence of the rule is exactly the bug.
+func TestPublicHomeHeroHeadingIsSizedForPhones(t *testing.T) {
+	const phoneTier = "@media (max-width: 480px)"
+
+	source, err := os.ReadFile(filepath.Join("..", "frontend", "static", "assets", "css", "media.css"))
+	if err != nil {
+		t.Fatalf("read media.css: %v", err)
+	}
+
+	start := strings.Index(string(source), phoneTier)
+	if start < 0 {
+		t.Fatalf("media.css has no %s tier, so the hero heading falls back to the "+
+			"40px floor that overflows every phone viewport", phoneTier)
+	}
+
+	tier := string(source)[start:]
+	rule := regexp.MustCompile(`(?s)\.hero-text h1\s*\{([^}]*)\}`).FindStringSubmatch(tier)
+	if rule == nil {
+		t.Fatalf("the %s tier of media.css does not size .hero-text h1, so the heading "+
+			"keeps the base rule's 40px floor and overflows the hero at 320-410px", phoneTier)
+	}
+	if !strings.Contains(rule[1], "vw") {
+		t.Errorf(".hero-text h1 is sized with %q at phone width, which is another fixed "+
+			"size rather than one that tracks the viewport -- the overflow this tier "+
+			"exists to remove will come back at the narrowest phones", strings.TrimSpace(rule[1]))
+	}
+}

@@ -117,7 +117,17 @@ func newRouter(db *sql.DB) *mux.Router {
 	// NoDirectoryListing stops http.FileServer answering a directory request
 	// with a generated index: without it, GET /static/uploads/avatars/ listed
 	// every avatar filename on the system to anyone who asked.
-	imgDir := "../img/"
+	// imgDir must name the directory the assets really live in. It previously
+	// read "../img/", a path that has not existed since the images moved under
+	// frontend/static/, and because this route is registered before the general
+	// /static/ mount below it claimed the whole /static/assets/img/ prefix and
+	// answered every request under it with a 404 -- the site logo, the
+	// proprietor's portrait, and the default-avatar.svg that eleven templates
+	// and notify.js fall back to when an account has no photograph. The
+	// fallback 404ing too is what turned "no picture" into a broken-image icon
+	// on every dashboard. It is spelled the same way as staticDir and
+	// handlers/uploadsDir so the three cannot drift apart again.
+	imgDir := "./frontend/static/assets/img/"
 	staticDir := "./frontend/static/"
 	r.PathPrefix("/static/assets/img/").Handler(http.StripPrefix("/static/assets/img/",
 		helpers.NoDirectoryListing(imgDir)(http.FileServer(http.Dir(imgDir)))))
