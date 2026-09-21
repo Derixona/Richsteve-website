@@ -266,6 +266,12 @@ h1, h2, h3, h4, h5, h6 {
 
 .about-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Vertical centring of the portrait against the welcome column, which used to
+     be supplied by an inline style on the element in home.html. It has to live
+     here instead: that style also carried grid-template-columns, and an inline
+     declaration cannot be overridden by the @media (max-width: 900px) block
+     below, so the section never collapsed on a phone. */
+  align-items: center;
   margin-top: 2rem;
 }
 
@@ -482,6 +488,14 @@ footer {
   .gallery-grid,
   .contact-form {
     grid-template-columns: 1fr;
+  }
+
+  /* In the two-column layout the portrait is stretched to the height of the
+     welcome column beside it, and object-fit: cover crops it to fit. Once the
+     grid is one column that row height is no longer something to match, so the
+     image keeps its own aspect ratio and is shown whole. */
+  .about-img {
+    height: auto;
   }
 
   .main-header nav ul {

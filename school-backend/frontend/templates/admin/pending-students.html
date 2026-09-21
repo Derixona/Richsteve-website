@@ -36,7 +36,10 @@
       .map(function (applicant) {
         // Every value below came from a public, unauthenticated form, so it is
         // escaped before going anywhere near innerHTML.
-        const avatar = applicant.AvatarPath || "/static/assets/img/pngwing.com.png";
+        // The same placeholder every other template uses for "no photograph".
+        // It used to name a white-background stock cartoon instead, which put
+        // a different fallback on this table than on the rest of the app.
+        const avatar = applicant.AvatarPath || "/static/assets/img/default-avatar.svg";
         const gender = applicant.Gender || "-";
         const phone = applicant.PhoneNumber || "-";
         return (

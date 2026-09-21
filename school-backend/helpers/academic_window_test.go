@@ -14,10 +14,10 @@ import (
 // change, rather than letting the expectations drift out of step with it.
 const registrationWindowSQL = `SELECT id, name, registration_open FROM academic_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1`
 
-// newMockedWindowDB returns a *sql.DB backed by sqlmock, with the call to
+// newMockedAcademicDB returns a *sql.DB backed by sqlmock, with the call to
 // ExpectationsWereMet wired into cleanup so a test cannot silently pass by
 // leaving an expectation unsatisfied.
-func newMockedWindowDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
+func newMockedAcademicDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
 	t.Helper()
 
 	db, mock, err := sqlmock.New()
@@ -100,7 +100,7 @@ func TestRegistrationWindowReadsTheAdminChoice(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db, mock := newMockedWindowDB(t)
+			db, mock := newMockedAcademicDB(t)
 			mock.ExpectQuery(regexp.QuoteMeta(registrationWindowSQL)).
 				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "registration_open"}).
 					AddRow(7, "2026/2027", tc.open))
@@ -133,7 +133,7 @@ func TestRegistrationWindowReadsTheAdminChoice(t *testing.T) {
 // perfectly ordinary fresh install, and would force every caller to special-
 // case the one situation that is guaranteed to happen at least once.
 func TestRegistrationWindowWithNoActiveSessionIsNotAnError(t *testing.T) {
-	db, mock := newMockedWindowDB(t)
+	db, mock := newMockedAcademicDB(t)
 	mock.ExpectQuery(regexp.QuoteMeta(registrationWindowSQL)).
 		WillReturnError(sql.ErrNoRows)
 
@@ -162,7 +162,7 @@ func TestRegistrationWindowWithNoActiveSessionIsNotAnError(t *testing.T) {
 // sentinel were ever inverted. Callers must be able to tell the two apart, so
 // a real failure has to surface as an error.
 func TestRegistrationWindowLookupFailureIsReported(t *testing.T) {
-	db, mock := newMockedWindowDB(t)
+	db, mock := newMockedAcademicDB(t)
 	mock.ExpectQuery(regexp.QuoteMeta(registrationWindowSQL)).
 		WillReturnError(errors.New("connection reset by peer"))
 

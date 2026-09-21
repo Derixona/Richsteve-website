@@ -73,7 +73,16 @@ func currentSessionName(db *sql.DB) string {
 // defaultAvatar is the image shown on a profile card when the user has not
 // uploaded one. Using a real file (rather than an empty src) means the card
 // never renders a broken-image icon.
-const defaultAvatar = "/static/assets/img/pngwing.com.png"
+//
+// It must be the SAME asset the templates fall back to. Every one of them --
+// and notify.js, and the onerror on the sidebar profile card in
+// dashboard-layout.html -- names default-avatar.svg, so the server resolving
+// "no photograph" to a different file put two different placeholders on one
+// screen: the branded mark wherever the template chose, and a stock cartoon
+// face on an opaque white square in the sidebar card, which reads as a white
+// disc against the card's dark navy. Keeping the two in step is what
+// TestStaticImageReferencesResolve and TestDefaultAvatarAssetExists guard.
+const defaultAvatar = "/static/assets/img/default-avatar.svg"
 
 // roleLabel maps an internal role to the label shown on the dashboard profile
 // card. AdminStaff is spelled "Admin Staff" (with a space) to match how the
@@ -360,9 +369,12 @@ func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 	classesMissing := classesErr == nil && len(classes) == 0
 	if classesMissing {
 		log.Printf("registration is unavailable: the classes table is empty, so the " +
-			"application form cannot offer a class to apply for. The class list is seeded " +
-			"by migrations 006/008/017 and cannot be recreated from the admin UI -- check " +
-			"that the migrations have been applied to this database.")
+			"application form cannot offer a class to apply for. The list is seeded by the " +
+			"class-list migrations (006/008/017), and on a database where those are already " +
+			"recorded as applied they will never run again -- the runner skips an applied " +
+			"migration permanently. So a restore has to be carried by a NEW migration, not by " +
+			"re-running an old one; telling an operator to check that 006/008/017 have been " +
+			"applied sends them to look at the one thing that is certainly already true.")
 	}
 	registrationUnavailable := windowErr != nil || classesErr != nil || classesMissing
 

@@ -109,17 +109,17 @@
         A caring learning community where academic brilliance, discipline, and
         leadership development work together.
       </p>
-      <div
-        class="about-grid"
-        style="
-          display: grid;
-          gap: 2rem;
-          align-items: center;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          margin-top: 2rem;
-          text-align: left;
-        "
-      >
+      <!-- The layout belongs to .about-grid in page.css, NOT to a style
+           attribute. It used to be duplicated here as an inline style, and an
+           inline grid-template-columns outranks every stylesheet rule -- which
+           silently killed the @media (max-width: 900px) collapse for this one
+           section. The proprietor's portrait and welcome address therefore
+           stayed side by side on a phone: each column fell to ~155px, and
+           .about-img's height:100% turned the portrait into a ~155x600px strip
+           cropped to a sliver. With the declaration back in the stylesheet the
+           existing breakpoint does its job -- one column, portrait first, then
+           the welcome message at full width. -->
+      <div class="about-grid">
         <img
           class="about-img"
           src="/static/assets/img/proprietor.jpg"
