@@ -14,6 +14,28 @@ import (
 	"gopkg.in/mail.v2"
 )
 
+// The two transports SendEmail can deliver through. See mailProvider.
+const (
+	providerBrevo = "brevo"
+	providerSMTP  = "smtp"
+)
+
+// defaultFromName is the display name on outgoing mail when MAIL_FROM_NAME is
+// unset.
+const defaultFromName = "Richsteve Academy"
+
+// SendEmail delivers one plain-text message.
+//
+// It is the single seam every email in this application passes through --
+// registration confirmations, approval one-time passwords, welcome mail,
+// payment receipts, and the admin compose endpoint -- so which transport runs
+// underneath is a deployment decision and not a per-caller one.
+//
+// Two transports exist. SMTP (the original, and still the default) dials the
+// server in SMTP_HOST; the Brevo API (see brevo.go) posts over HTTPS. The
+// second is not a preference: some hosting platforms drop outbound SMTP
+// packets outright, which no SMTP configuration can work around, and the HTTP
+// transport is what gets mail out there. mailProvider decides which is used.
 func SendEmail(to, subject, body string) error {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("failed to load .env for email config: %w", err)
@@ -27,6 +49,73 @@ func SendEmail(to, subject, body string) error {
 		return fmt.Errorf("email recipient, subject, and body are required")
 	}
 
+	provider, err := mailProvider()
+	if err != nil {
+		return err
+	}
+	if provider == providerBrevo {
+		return sendViaBrevo(to, subject, body)
+	}
+	return sendViaSMTP(to, subject, body)
+}
+
+// mailProvider names the transport SendEmail should use.
+//
+// MAIL_PROVIDER chooses explicitly when it is set. When it is not, the
+// presence of BREVO_API_KEY decides -- which makes adding that one variable to
+// an environment the whole of the migration onto the API, while an environment
+// that has never heard of Brevo (a developer's laptop, most obviously) keeps
+// using SMTP exactly as it did before, with no config change and no surprise.
+//
+// An unrecognised value is an error rather than a silent fallback to SMTP.
+// Quietly mailing through the transport the operator did not ask for would
+// turn a typo -- "Bravo", "brevo " with a stray character -- into mail going
+// out the path they were trying to move off, which is precisely the failure
+// this setting exists to end.
+func mailProvider() (string, error) {
+	switch p := strings.ToLower(strings.TrimSpace(os.Getenv("MAIL_PROVIDER"))); p {
+	case "":
+		if strings.TrimSpace(os.Getenv("BREVO_API_KEY")) != "" {
+			return providerBrevo, nil
+		}
+		return providerSMTP, nil
+	case providerBrevo, providerSMTP:
+		return p, nil
+	default:
+		return "", fmt.Errorf("unknown MAIL_PROVIDER %q: expected %q or %q", p, providerBrevo, providerSMTP)
+	}
+}
+
+// sendViaBrevo resolves the Brevo settings and hands off to the API transport.
+//
+// The sender address is MAIL_FROM, falling back to SMTP_USER -- on an
+// environment that has both, the address already proven to be the school's
+// mailbox is the right default, and it is the one that has to be registered as
+// a verified sender in Brevo anyway.
+func sendViaBrevo(to, subject, body string) error {
+	apiKey := strings.TrimSpace(os.Getenv("BREVO_API_KEY"))
+	if apiKey == "" {
+		return fmt.Errorf("MAIL_PROVIDER is set to %q but BREVO_API_KEY is empty", providerBrevo)
+	}
+
+	fromEmail := strings.TrimSpace(os.Getenv("MAIL_FROM"))
+	if fromEmail == "" {
+		fromEmail = strings.TrimSpace(os.Getenv("SMTP_USER"))
+	}
+	if fromEmail == "" {
+		return fmt.Errorf("no sender address: set MAIL_FROM (or SMTP_USER) to an address verified as a sender in Brevo")
+	}
+
+	fromName := strings.TrimSpace(os.Getenv("MAIL_FROM_NAME"))
+	if fromName == "" {
+		fromName = defaultFromName
+	}
+
+	return sendViaBrevoAPI(apiKey, fromEmail, fromName, to, subject, body)
+}
+
+// sendViaSMTP delivers by dialling the SMTP server named in the environment.
+func sendViaSMTP(to, subject, body string) error {
 	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
 	portStr := strings.TrimSpace(os.Getenv("SMTP_PORT"))
 	user := strings.TrimSpace(os.Getenv("SMTP_USER"))
