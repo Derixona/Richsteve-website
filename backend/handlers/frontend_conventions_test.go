@@ -13,7 +13,7 @@ import (
 func frontendFiles(t *testing.T, exts ...string) []string {
 	t.Helper()
 	var found []string
-	for _, root := range []string{"../frontend/templates", "../frontend/static/js"} {
+	for _, root := range []string{"../../frontend/templates", "../../frontend/static/js"} {
 		err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
@@ -329,7 +329,7 @@ func TestStaticImageReferencesResolve(t *testing.T) {
 // A student reappearing in the admin panel would mean two student-intake paths
 // that can drift apart, which is exactly what the split is meant to prevent.
 func TestAdminRegistrationPanelIsTeacherAndParentOnly(t *testing.T) {
-	panel, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "admin", "registration.html"))
+	panel, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "admin", "registration.html"))
 	if err != nil {
 		t.Fatalf("read admin registration panel: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestAdminRegistrationPanelIsTeacherAndParentOnly(t *testing.T) {
 
 	// The endpoint must stay alive regardless: the admin-staff page still uses
 	// it, and the public form is a separate handler on its own route.
-	staffPage, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "admin-staff", "add-student.html"))
+	staffPage, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "admin-staff", "add-student.html"))
 	if err != nil {
 		t.Fatalf("read admin-staff add-student page: %v", err)
 	}
@@ -368,7 +368,7 @@ func TestAdminRegistrationPanelIsTeacherAndParentOnly(t *testing.T) {
 // registered in main.go, so adding a role to the card without wiring its
 // backend route fails here instead of silently in the browser.
 func TestSetupPhotoRolesHaveAnAvatarRoute(t *testing.T) {
-	layout, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "dashboard-layout.html"))
+	layout, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "dashboard-layout.html"))
 	if err != nil {
 		t.Fatalf("read dashboard layout: %v", err)
 	}
@@ -409,7 +409,7 @@ func TestSetupPhotoRolesHaveAnAvatarRoute(t *testing.T) {
 // section: a layout property a media query has to be able to change cannot live
 // in a style attribute, wherever on the page it appears.
 func TestPublicHomeLayoutIsNotPinnedInline(t *testing.T) {
-	path := filepath.Join("..", "frontend", "templates", "public", "home.html")
+	path := filepath.Join("..", "..", "frontend", "templates", "public", "home.html")
 	source, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
@@ -449,7 +449,7 @@ func TestPublicHomeLayoutIsNotPinnedInline(t *testing.T) {
 func TestPublicHomeHeroHeadingIsSizedForPhones(t *testing.T) {
 	const phoneTier = "@media (max-width: 480px)"
 
-	source, err := os.ReadFile(filepath.Join("..", "frontend", "static", "assets", "css", "media.css"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "frontend", "static", "assets", "css", "media.css"))
 	if err != nil {
 		t.Fatalf("read media.css: %v", err)
 	}

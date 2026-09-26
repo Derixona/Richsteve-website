@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -42,22 +44,54 @@ type AvatarHandler struct {
 	// UploadDir overrides uploadsDir. Tests point it at a temporary directory
 	// so they exercise a real file on disk; the server leaves it empty.
 	UploadDir string
+
+	// Cloudinary overrides the process-wide Cloudinary service.
+	//
+	// It is an interface rather than the concrete service so that the proxy
+	// path -- which is where an authorization bug would expose a photograph --
+	// can be driven in a test without reaching the network. The server leaves
+	// it nil and the package-wide service built from the environment is used.
+	Cloudinary avatarObjectStore
+}
+
+// avatarObjectStore is the part of the Cloudinary service this handler needs.
+//
+// Narrow on purpose: serving a photograph requires fetching its bytes and
+// nothing else, so the handler cannot upload, delete, or build a URL even by
+// accident. The concrete *services.CloudinaryService satisfies it.
+type avatarObjectStore interface {
+	Open(ctx context.Context, publicID string) (io.ReadCloser, string, error)
+}
+
+// objectStore returns the Cloudinary store to read from, or nil when uploads
+// are being kept on the local filesystem.
+func (h *AvatarHandler) objectStore() avatarObjectStore {
+	if h.Cloudinary != nil {
+		return h.Cloudinary
+	}
+	if svc := cloudinaryForUploads(); svc != nil {
+		return svc
+	}
+	return nil
 }
 
 const (
 	// uploadsURLPath is the URL prefix every avatar upload stores on the
 	// account row, and therefore the prefix this handler answers.
 	uploadsURLPath = "/static/uploads/"
-	// uploadsDir is where that prefix is rooted on disk.
-	uploadsDir = "./frontend/static/uploads"
 )
 
 // uploadRoot is the directory the stored URLs are relative to.
+//
+// It comes from UploadsDir (upload_storage.go) rather than a literal here, so
+// that the directory files are READ from is decided in the same place as the
+// directory they are WRITTEN to -- and so production can point both at a
+// persistent volume with UPLOAD_ROOT.
 func (h *AvatarHandler) uploadRoot() string {
 	if root := strings.TrimSpace(h.UploadDir); root != "" {
 		return root
 	}
-	return uploadsDir
+	return UploadsDir()
 }
 
 // avatarOwner is the account a stored avatar path belongs to.
@@ -326,12 +360,26 @@ func (h *AvatarHandler) parentLinkedToStudent(userID, studentID string) (bool, e
 	return linked, nil
 }
 
-// serveAvatarFile sends the avatar from disk.
+// serveAvatarFile sends the avatar, from whichever store holds it.
 //
-// The path is rebuilt from the stored value rather than taken from the URL, and
-// the result is checked to be inside the upload root -- the database match
-// upstream already makes an escape impossible, and this makes it impossible
-// twice over.
+// TWO STORES, ONE ORDER. A file is looked for on the local disk first and, only
+// if it is not there, in Cloudinary. The order matters and is not arbitrary:
+//
+//   - Local first keeps every existing behaviour identical. Local development
+//     has no Cloudinary configured, so the disk is the only store; the
+//     photographs already committed to the repository keep being served from
+//     where they have always been.
+//   - A deployment with Cloudinary writes NEW uploads there and never to disk,
+//     so a new photograph is simply absent locally and falls through. The two
+//     stores cannot disagree about the same file, because every upload is named
+//     with a Unix timestamp and therefore has exactly one name in one store.
+//
+// AUTHORIZATION HAS ALREADY HAPPENED. This function is reached only after
+// findAvatarOwner resolved the file to an account and mayViewAvatar approved
+// the caller, so nothing here re-decides who may look. What it must not do is
+// become a second, weaker way to reach a file -- which is why the disk path is
+// rebuilt from the stored value rather than the URL and re-checked to be inside
+// the upload root below.
 //
 // http.ServeContent is used instead of http.FileServer or http.ServeFile
 // because it handles the conditional and ranged requests the browser sends for
@@ -340,23 +388,28 @@ func (h *AvatarHandler) parentLinkedToStudent(userID, studentID string) (bool, e
 func (h *AvatarHandler) serveAvatarFile(w http.ResponseWriter, r *http.Request, storedPath string) {
 	root := filepath.Clean(h.uploadRoot())
 	onDisk := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(storedPath, uploadsURLPath)))
-	if onDisk != root && !strings.HasPrefix(onDisk, root+string(filepath.Separator)) {
-		writeJSONError(w, http.StatusNotFound, "Avatar not found")
+
+	// The stored path came from the database and matched a row, so an escape is
+	// already impossible; this makes it impossible twice over.
+	if onDisk == root || !strings.HasPrefix(onDisk, root+string(filepath.Separator)) {
+		h.serveAvatarFromObjectStore(w, r, storedPath)
 		return
 	}
 
 	file, err := os.Open(onDisk)
 	if err != nil {
-		// A row whose file is gone: replaced without the row being updated, or
-		// removed outside the application.
-		writeJSONError(w, http.StatusNotFound, "Avatar not found")
+		// Not on disk. Either this deployment stores uploads in Cloudinary, or
+		// the row names a file that has gone -- replaced without the row being
+		// updated, or removed outside the application. Both are answered the
+		// same way, and only the first can succeed.
+		h.serveAvatarFromObjectStore(w, r, storedPath)
 		return
 	}
 	defer file.Close()
 
 	info, err := file.Stat()
 	if err != nil || info.IsDir() {
-		writeJSONError(w, http.StatusNotFound, "Avatar not found")
+		h.serveAvatarFromObjectStore(w, r, storedPath)
 		return
 	}
 
@@ -365,4 +418,55 @@ func (h *AvatarHandler) serveAvatarFile(w http.ResponseWriter, r *http.Request, 
 	// its own copy, and Last-Modified (set by ServeContent) keeps that cheap.
 	w.Header().Set("Cache-Control", "private")
 	http.ServeContent(w, r, filepath.Base(onDisk), info.ModTime(), file)
+}
+
+// serveAvatarFromObjectStore streams an avatar held in Cloudinary.
+//
+// The bytes are fetched by THIS process using a signed delivery URL built from
+// the API secret, and relayed to the caller. The signed URL is a bearer
+// credential -- anyone holding it can fetch the photograph until it expires --
+// so it is never written to a response, never logged, and never reaches the
+// browser. The client sees only the image.
+//
+// Everything that could not be served is a 404, matching what a missing file on
+// disk produces. Nothing here distinguishes "no such asset" from "the store is
+// unreachable", because the caller has already been told they may see this
+// picture and has no use for the difference.
+func (h *AvatarHandler) serveAvatarFromObjectStore(w http.ResponseWriter, r *http.Request, storedPath string) {
+	store := h.objectStore()
+	if store == nil {
+		writeJSONError(w, http.StatusNotFound, "Avatar not found")
+		return
+	}
+
+	publicID, ok := CloudinaryPublicID(storedPath)
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, "Avatar not found")
+		return
+	}
+
+	body, contentType, err := store.Open(r.Context(), publicID)
+	if err != nil {
+		// Logged because this is an operational failure an operator has to be
+		// able to see -- a bad signing configuration or an unset secret looks
+		// exactly like this. The error text carries the public id and a status,
+		// never the signature or the secret.
+		log.Printf("avatar: could not fetch %q from object storage: %v", publicID, err)
+		writeJSONError(w, http.StatusNotFound, "Avatar not found")
+		return
+	}
+	defer body.Close()
+
+	w.Header().Set("Content-Type", contentType)
+	// Same reasoning as the disk path: one account owns this picture, so no
+	// shared cache may hold a copy for a different caller.
+	w.Header().Set("Cache-Control", "private")
+	w.WriteHeader(http.StatusOK)
+
+	if _, err := io.Copy(w, body); err != nil {
+		// The status line is already sent, so this cannot become an error
+		// response. It is worth a log line all the same: a truncated image is
+		// otherwise indistinguishable from a client that went away.
+		log.Printf("avatar: streaming %q to the client failed: %v", publicID, err)
+	}
 }

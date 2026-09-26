@@ -542,7 +542,7 @@ func (h *PageHandler) FeedbackForm(w http.ResponseWriter, r *http.Request) {
 		data["FormVisible"] = true
 	}
 
-	h.render(w, r, []string{"frontend/templates/layout.html", "frontend/templates/public/feedback.html"}, "layout", data)
+	h.render(w, r, []string{"../frontend/templates/layout.html", "../frontend/templates/public/feedback.html"}, "layout", data)
 }
 
 // ---------------------------------------------------------------------------
@@ -979,7 +979,7 @@ func (h *PageHandler) AdminFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.render(w, r,
-		[]string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/feedback.html"},
+		[]string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/feedback.html"},
 		"dashboard-layout",
 		map[string]interface{}{
 			"Title": "Visitor Feedback",

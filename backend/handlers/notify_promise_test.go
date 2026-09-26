@@ -33,7 +33,7 @@ func TestNotifyModalPromisesSettle(t *testing.T) {
 	}
 
 	script := filepath.Join("testdata", "notify_confirm_test.js")
-	target := filepath.Join("..", "frontend", "static", "js", "notify.js")
+	target := filepath.Join("..", "..", "frontend", "static", "js", "notify.js")
 
 	out, err := exec.Command(node, script, target).CombinedOutput()
 	if err != nil {

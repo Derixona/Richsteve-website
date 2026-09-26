@@ -11,7 +11,7 @@ import (
 
 // parentTemplatePath is the one template both /parent/dashboard and
 // /parent/children render.
-const parentTemplatePath = "../frontend/templates/parent/dashboard.html"
+const parentTemplatePath = "../../frontend/templates/parent/dashboard.html"
 
 // templateAction matches one {{ ... }} action, including the whitespace-trim
 // variants ({{- -}}).

@@ -301,7 +301,7 @@ func (h *PageHandler) Home(w http.ResponseWriter, r *http.Request) {
 		// whole public home page. Log it and render with zeros.
 		log.Printf("Database error: failed to load home statistics: %v", err)
 	}
-	h.render(w, r, []string{"frontend/templates/layout.html", "frontend/templates/public/home.html"}, "layout", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/layout.html", "../frontend/templates/public/home.html"}, "layout", map[string]interface{}{
 		"Title":         "Home",
 		"TotalStudents": totalStudents,
 		"TotalTeachers": totalTeachers,
@@ -310,11 +310,11 @@ func (h *PageHandler) Home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) Gallery(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/layout.html", "frontend/templates/public/gallery.html"}, "layout", map[string]interface{}{"Title": "Gallery"})
+	h.render(w, r, []string{"../frontend/templates/layout.html", "../frontend/templates/public/gallery.html"}, "layout", map[string]interface{}{"Title": "Gallery"})
 }
 
 func (h *PageHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/public/login.html"}, "login", map[string]interface{}{"Title": "Login"})
+	h.render(w, r, []string{"../frontend/templates/public/login.html"}, "login", map[string]interface{}{"Title": "Login"})
 }
 
 // RegisterPage serves the PUBLIC student self-registration form. It renders
@@ -412,7 +412,7 @@ func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 	// replace it. no-store keeps the state on the server, where it belongs.
 	w.Header().Set("Cache-Control", "no-store")
 
-	h.render(w, r, []string{"frontend/templates/public/register.html"}, "register", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/public/register.html"}, "register", map[string]interface{}{
 		"Title":                   "Student Registration",
 		"Classes":                 classes,
 		"ActiveSession":           window.SessionName,
@@ -497,7 +497,7 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating teachers", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/dashboard.html"}, "dashboard-layout", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/dashboard.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Admin Dashboard", "Role": "admin",
 		"TotalStudents": totalStudents, "TotalTeachers": totalTeachers, "TotalParents": totalParents,
 		"TeachersPresent": teachersPresent, "NewRegistrations": newRegistrations, "PendingPayments": pendingPayments,
@@ -507,7 +507,7 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) Registration(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/registration.html"}, "dashboard-layout", map[string]interface{}{"Title": "Registration", "Role": "admin", "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/registration.html"}, "dashboard-layout", map[string]interface{}{"Title": "Registration", "Role": "admin", "UserName": "Admin"})
 }
 
 func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
@@ -543,14 +543,14 @@ func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating students", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/students.html"}, "dashboard-layout", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/students.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Students", "Role": "admin", "UserName": "Admin", "Students": students,
 		"FirstLoginPending": firstLoginPending, "MaleCount": maleCount, "FemaleCount": femaleCount,
 	})
 }
 
 func (h *PageHandler) Teachers(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/teachers.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teachers", "Role": "admin", "UserName": "Admin", "Teachers": h.teacherList()})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/teachers.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teachers", "Role": "admin", "UserName": "Admin", "Teachers": h.teacherList()})
 }
 
 func (h *PageHandler) teacherList() []models.Teacher {
@@ -576,11 +576,11 @@ func (h *PageHandler) teacherList() []models.Teacher {
 }
 
 func (h *PageHandler) Emails(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/emails.html"}, "dashboard-layout", map[string]interface{}{"Title": "Send Emails", "Role": "admin", "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/emails.html"}, "dashboard-layout", map[string]interface{}{"Title": "Send Emails", "Role": "admin", "UserName": "Admin"})
 }
 
 func (h *PageHandler) Attendance(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/teachers.html"}, "dashboard-layout", map[string]interface{}{"Title": "Attendance", "Role": "admin", "UserName": "Admin", "Teachers": h.teacherList()})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/teachers.html"}, "dashboard-layout", map[string]interface{}{"Title": "Attendance", "Role": "admin", "UserName": "Admin", "Teachers": h.teacherList()})
 }
 
 // TeacherAttendanceHistory is the read-only attendance history page.
@@ -599,7 +599,7 @@ func (h *PageHandler) TeacherAttendanceHistory(w http.ResponseWriter, r *http.Re
 		role = "staff"
 		userName = "Admin Staff"
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/attendance-history.html"}, "dashboard-layout", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/attendance-history.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Teacher Attendance", "Role": role, "UserName": userName, "Teachers": h.attendanceTeacherList(),
 	})
 }
@@ -644,7 +644,7 @@ func (h *PageHandler) TeacherScoreEntry(w http.ResponseWriter, r *http.Request) 
 		writePageError(w, http.StatusNotFound, "Database error: teacher record not found", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/teacher/score-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Score Entry", "Role": "teacher", "Teacher": teacher})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/score-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Score Entry", "Role": "teacher", "Teacher": teacher})
 }
 
 // Results serves the main admin's result review workspace.
@@ -665,7 +665,7 @@ func (h *PageHandler) TeacherScoreEntry(w http.ResponseWriter, r *http.Request) 
 // answered from the page at all and looked, wrongly, like a question about the
 // subject that happened to be selected.
 func (h *PageHandler) Results(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/result-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Review", "Role": "admin", "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/result-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Review", "Role": "admin", "UserName": "Admin"})
 }
 
 // ScoreEntry and AdminStaffScoreEntry are GONE, along with the routes and the
@@ -697,7 +697,7 @@ func (h *PageHandler) AdminSettings(w http.ResponseWriter, r *http.Request) {
 	if role == "staff" {
 		name = "AdminStaff"
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Settings", "Role": role, "UserName": name})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Settings", "Role": role, "UserName": name})
 }
 
 func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
@@ -736,7 +736,7 @@ func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating parents", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/parents.html"}, "dashboard-layout", map[string]interface{}{"Title": "Parents", "Role": "admin", "UserName": "Admin", "Parents": parents})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"}, "dashboard-layout", map[string]interface{}{"Title": "Parents", "Role": "admin", "UserName": "Admin", "Parents": parents})
 }
 func (h *PageHandler) Payments(w http.ResponseWriter, r *http.Request) {
 	type PaymentRow struct {
@@ -774,7 +774,7 @@ func (h *PageHandler) Payments(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to count pending payments", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/payments.html"}, "dashboard-layout", map[string]interface{}{"Title": "Payments", "Role": "admin", "UserName": "Admin", "Payments": payments, "PendingCount": pendingCount})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/payments.html"}, "dashboard-layout", map[string]interface{}{"Title": "Payments", "Role": "admin", "UserName": "Admin", "Payments": payments, "PendingCount": pendingCount})
 }
 
 // ClassManagement renders the centralized class list. Clicking a class in
@@ -782,33 +782,33 @@ func (h *PageHandler) Payments(w http.ResponseWriter, r *http.Request) {
 // /classes/{id}/students API) -- never students from other classes.
 func (h *PageHandler) ClassManagement(w http.ResponseWriter, r *http.Request) {
 	role, _ := middleware.RoleFromContext(r)
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/classes.html"}, "dashboard-layout", map[string]interface{}{"Title": "Class Management", "Role": role, "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/classes.html"}, "dashboard-layout", map[string]interface{}{"Title": "Class Management", "Role": role, "UserName": "Admin"})
 }
 
 // AcademicSessions renders the academic session & term management page.
 func (h *PageHandler) AcademicSessions(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/academic-sessions.html"}, "dashboard-layout", map[string]interface{}{"Title": "Academic Sessions", "Role": "admin", "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/academic-sessions.html"}, "dashboard-layout", map[string]interface{}{"Title": "Academic Sessions", "Role": "admin", "UserName": "Admin"})
 }
 
 // Promotion renders the end-of-term promotion workflow: pick a class, see
 // who is eligible, and promote them to the next class (or graduate SS 3).
 func (h *PageHandler) Promotion(w http.ResponseWriter, r *http.Request) {
 	role, _ := middleware.RoleFromContext(r)
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/promotion.html"}, "dashboard-layout", map[string]interface{}{"Title": "Promotion", "Role": role, "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/promotion.html"}, "dashboard-layout", map[string]interface{}{"Title": "Promotion", "Role": role, "UserName": "Admin"})
 }
 
 // GraduatedStudents renders the dedicated list of graduated students --
 // searchable, with academic history, kept separate from active-class lists.
 func (h *PageHandler) GraduatedStudents(w http.ResponseWriter, r *http.Request) {
 	role, _ := middleware.RoleFromContext(r)
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/graduated-students.html"}, "dashboard-layout", map[string]interface{}{"Title": "Graduated Students", "Role": role, "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/graduated-students.html"}, "dashboard-layout", map[string]interface{}{"Title": "Graduated Students", "Role": role, "UserName": "Admin"})
 }
 
 // FeeStructures renders the admin page for defining what is due per
 // class/session/term -- the source of truth the student payment page and
 // Paystack initialization both read from.
 func (h *PageHandler) FeeStructures(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/fees.html"}, "dashboard-layout", map[string]interface{}{"Title": "Fee Structures", "Role": "admin", "UserName": "Admin"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/fees.html"}, "dashboard-layout", map[string]interface{}{"Title": "Fee Structures", "Role": "admin", "UserName": "Admin"})
 }
 
 func (h *PageHandler) AdminStaffDashboard(w http.ResponseWriter, r *http.Request) {
@@ -834,15 +834,15 @@ func (h *PageHandler) AdminStaffDashboard(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "Admin Staff Dashboard", "Role": "staff", "UserName": "Admin Staff", "TotalStudents": totalStudents, "TotalParents": totalParents, "ReadyResults": readyResults, "PendingReview": pendingReview})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "Admin Staff Dashboard", "Role": "staff", "UserName": "Admin Staff", "TotalStudents": totalStudents, "TotalParents": totalParents, "ReadyResults": readyResults, "PendingReview": pendingReview})
 }
 
 func (h *PageHandler) AdminStaffAddStudent(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/add-student.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Student", "Role": "staff", "UserName": "Admin Staff"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-student.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Student", "Role": "staff", "UserName": "Admin Staff"})
 }
 
 func (h *PageHandler) AdminStaffAddParent(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/add-parent.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-parent.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"})
 }
 
 // AdminStaffResultEntry is the single result REVIEW workspace for admin staff:
@@ -854,7 +854,7 @@ func (h *PageHandler) AdminStaffAddParent(w http.ResponseWriter, r *http.Request
 // implementation for the same job. Both were retired with their handlers; see
 // the route table in main.go.
 func (h *PageHandler) AdminStaffResultEntry(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin-staff/result-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Review", "Role": "staff", "UserName": "Admin Staff"})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/result-entry.html"}, "dashboard-layout", map[string]interface{}{"Title": "Result Review", "Role": "staff", "UserName": "Admin Staff"})
 }
 
 // AdminStaffScoreEntry was removed with the admin one -- see the note above
@@ -870,7 +870,7 @@ func (h *PageHandler) PendingStudents(w http.ResponseWriter, r *http.Request) {
 		role = "staff"
 		userName = "Admin Staff"
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/admin/pending-students.html"}, "dashboard-layout", map[string]interface{}{"Title": "Pending Registrations", "Role": role, "UserName": userName})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/pending-students.html"}, "dashboard-layout", map[string]interface{}{"Title": "Pending Registrations", "Role": role, "UserName": userName})
 }
 
 // currentStudent loads the authenticated student's own profile row using the
@@ -944,7 +944,7 @@ func (h *PageHandler) StudentDashboard(w http.ResponseWriter, r *http.Request) {
 		paymentStatus = services.FeeStatusLabel(balance.Status)
 	}
 
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/dashboard.html"}, "dashboard-layout", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/dashboard.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Student Dashboard", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName,
 		"RegNumber": student.RegNumber, "Class": student.Class, "Session": currentSessionName(h.DB), "Term": currentTermName(h.DB),
 		"RecentResults": recentResults, "PublishedCount": publishedCount, "AverageScore": fmt.Sprintf("%.1f", averageScore),
@@ -1001,7 +1001,7 @@ func (h *PageHandler) TeacherDashboard(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating attendance history", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/teacher/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teacher Dashboard", "Role": "teacher", "Teacher": teacher, "DaysPresent": daysPresent, "AttendanceDates": attendanceDates})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teacher Dashboard", "Role": "teacher", "Teacher": teacher, "DaysPresent": daysPresent, "AttendanceDates": attendanceDates})
 }
 
 func (h *PageHandler) TeacherSettings(w http.ResponseWriter, r *http.Request) {
@@ -1015,7 +1015,7 @@ func (h *PageHandler) TeacherSettings(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: teacher record not found", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/teacher/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teacher Settings", "Role": "teacher", "Teacher": teacher})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teacher Settings", "Role": "teacher", "Teacher": teacher})
 }
 
 func (h *PageHandler) Result(w http.ResponseWriter, r *http.Request) {
@@ -1024,7 +1024,7 @@ func (h *PageHandler) Result(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: student record not found for the logged-in user", nil)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/result.html"}, "dashboard-layout", map[string]interface{}{"Title": "My Results", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName, "RegNumber": student.RegNumber, "Class": student.Class})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/result.html"}, "dashboard-layout", map[string]interface{}{"Title": "My Results", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName, "RegNumber": student.RegNumber, "Class": student.Class})
 }
 
 func (h *PageHandler) Payment(w http.ResponseWriter, r *http.Request) {
@@ -1033,7 +1033,7 @@ func (h *PageHandler) Payment(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: student record not found for the logged-in user", nil)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/payment.html"}, "dashboard-layout", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/payment.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Make Payment", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName,
 		"RegNumber": student.RegNumber, "Class": student.Class, "Session": student.Session, "Email": student.Email,
 		"PaystackPublicKey": strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
@@ -1046,7 +1046,7 @@ func (h *PageHandler) PaymentHistory(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: student record not found for the logged-in user", nil)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/payment-history.html"}, "dashboard-layout", map[string]interface{}{
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/payment-history.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Payment History", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName,
 		"RegNumber": student.RegNumber, "Class": student.Class, "Session": student.Session,
 	})
@@ -1058,7 +1058,7 @@ func (h *PageHandler) Timetable(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: student record not found for the logged-in user", nil)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/timetables.html"}, "dashboard-layout", map[string]interface{}{"Title": "Timetable", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName, "Class": student.Class})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/timetables.html"}, "dashboard-layout", map[string]interface{}{"Title": "Timetable", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName, "Class": student.Class})
 }
 
 func (h *PageHandler) Settings(w http.ResponseWriter, r *http.Request) {
@@ -1067,7 +1067,7 @@ func (h *PageHandler) Settings(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: student record not found for the logged-in user", nil)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Settings", "Role": "student", "UserName": student.FullName, "Student": student})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/settings.html"}, "dashboard-layout", map[string]interface{}{"Title": "Settings", "Role": "student", "UserName": student.FullName, "Student": student})
 }
 
 // currentParent loads the authenticated parent's own profile row, plus a
@@ -1233,7 +1233,7 @@ func (h *PageHandler) renderParentDashboard(w http.ResponseWriter, r *http.Reque
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to load the parent's children", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/parent/dashboard.html"}, "dashboard-layout", view)
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/parent/dashboard.html"}, "dashboard-layout", view)
 }
 
 func (h *PageHandler) ParentDashboard(w http.ResponseWriter, r *http.Request) {
@@ -1255,7 +1255,7 @@ func (h *PageHandler) ParentResult(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to load the parent's children", err)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/student/result.html"}, "dashboard-layout", map[string]interface{}{"Title": "Child Results", "Role": "parent", "UserName": parent.FullName, "Children": children})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/result.html"}, "dashboard-layout", map[string]interface{}{"Title": "Child Results", "Role": "parent", "UserName": parent.FullName, "Children": children})
 }
 
 func (h *PageHandler) News(w http.ResponseWriter, r *http.Request) {
@@ -1264,5 +1264,5 @@ func (h *PageHandler) News(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusNotFound, "Database error: parent record not found for the logged-in user", nil)
 		return
 	}
-	h.render(w, r, []string{"frontend/templates/dashboard-layout.html", "frontend/templates/parent/news.html"}, "dashboard-layout", map[string]interface{}{"Title": "School News", "Role": "parent", "UserName": parent.FullName})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/parent/news.html"}, "dashboard-layout", map[string]interface{}{"Title": "School News", "Role": "parent", "UserName": parent.FullName})
 }

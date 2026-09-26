@@ -1065,7 +1065,7 @@ func TestAdminFeedbackTemplateEscapesTheMessage(t *testing.T) {
 	}
 
 	output := renderTemplatesForTest(t,
-		[]string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/feedback.html"},
+		[]string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/feedback.html"},
 		"dashboard-layout",
 		map[string]interface{}{
 			"Title":         "Visitor Feedback",
@@ -1118,7 +1118,7 @@ func TestAdminFeedbackTemplateEscapesTheMessage(t *testing.T) {
 // assistive technology.
 func TestPublicFeedbackTemplateRendersTheForm(t *testing.T) {
 	output := renderTemplatesForTest(t,
-		[]string{"../frontend/templates/layout.html", "../frontend/templates/public/feedback.html"},
+		[]string{"../../frontend/templates/layout.html", "../../frontend/templates/public/feedback.html"},
 		"layout",
 		map[string]interface{}{
 			"Title":       "Feedback",
@@ -1167,7 +1167,7 @@ func TestPublicFeedbackPageShowsNothingForAnUnknownNoticeCode(t *testing.T) {
 	}
 
 	output := renderTemplatesForTest(t,
-		[]string{"../frontend/templates/layout.html", "../frontend/templates/public/feedback.html"},
+		[]string{"../../frontend/templates/layout.html", "../../frontend/templates/public/feedback.html"},
 		"layout", data)
 
 	if strings.Contains(output, "<script>alert") {
