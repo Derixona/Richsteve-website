@@ -4,10 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"school-backend/email"
 	"school-backend/helpers"
@@ -353,26 +351,20 @@ func (h *ParentHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := os.MkdirAll("frontend/static/uploads/parents", 0755); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to prepare avatar storage")
-		return
-	}
 	// The timestamp gives each upload its own URL so a replaced photo is not
 	// masked by the browser's cached copy of the previous one.
 	ext := strings.ToLower(filepath.Ext(header.Filename))
 	filename := fmt.Sprintf("parent-%s-%d%s", userID, time.Now().Unix(), ext)
-	path := filepath.Join("frontend/static/uploads/parents", filename)
-	destination, err := os.Create(path)
+
+	// StoreUpload decides the backing store; see upload_storage.go. It writes
+	// to the SAME place AvatarHandler reads from, which is what a hand-written
+	// directory literal here got wrong.
+	avatarPath, err := StoreUpload(r.Context(), "parents", filename, file)
 	if err != nil {
+		log.Printf("parent avatar upload failed for %s: %v", userID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save avatar")
 		return
 	}
-	defer destination.Close()
-	if _, err := io.Copy(destination, file); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to save avatar")
-		return
-	}
-	avatarPath := "/static/uploads/parents/" + filename
 	if _, err := h.DB.Exec("UPDATE parents SET avatar_path = $1 WHERE id = $2", avatarPath, userID); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update avatar")
 		return

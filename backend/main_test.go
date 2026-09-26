@@ -38,7 +38,7 @@ import (
 func anUploadedAvatar(t *testing.T) (urlPath, onDisk string) {
 	t.Helper()
 
-	matches, err := filepath.Glob(filepath.Join("frontend", "static", "uploads", "*", "*"))
+	matches, err := filepath.Glob(filepath.Join("..", "frontend", "static", "uploads", "*", "*"))
 	if err != nil {
 		t.Fatalf("look for an uploaded avatar: %v", err)
 	}
@@ -48,7 +48,7 @@ func anUploadedAvatar(t *testing.T) (urlPath, onDisk string) {
 		}
 		// The uploads directory sits inside the directory /static/ serves, so
 		// the URL is the path below "frontend/static".
-		url, err := filepath.Rel(filepath.Join("frontend", "static"), match)
+		url, err := filepath.Rel(filepath.Join("..", "frontend", "static"), match)
 		if err != nil {
 			t.Fatalf("relativise %s: %v", match, err)
 		}
@@ -119,7 +119,7 @@ func TestTheUploadsPrefixIsClaimedEvenForFilesThatDoNotExist(t *testing.T) {
 func TestUploadedAvatarsAreAlsoRefusedByTheFileServerItself(t *testing.T) {
 	urlPath, onDisk := anUploadedAvatar(t)
 
-	staticDir := "./frontend/static/"
+	staticDir := "../frontend/static/"
 	r := mux.NewRouter()
 	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/",
 		helpers.NoUploadsServed("uploads")(
@@ -158,7 +158,7 @@ func TestPublicStaticAssetsAreStillServed(t *testing.T) {
 		"/static/assets/img/default-avatar.svg",
 	} {
 		t.Run(asset, func(t *testing.T) {
-			onDisk := filepath.Join("frontend", "static", filepath.FromSlash(strings.TrimPrefix(asset, "/static/")))
+			onDisk := filepath.Join("..", "frontend", "static", filepath.FromSlash(strings.TrimPrefix(asset, "/static/")))
 			if _, err := os.Stat(onDisk); err != nil {
 				// Not a skip: this test only means anything against a file that
 				// is really there, and quietly dropping the case would leave the

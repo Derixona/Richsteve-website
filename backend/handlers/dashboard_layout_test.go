@@ -17,8 +17,8 @@ import (
 // frontend/static/assets/css/dashboard.css.
 func TestDashboardSidebarVisibleByDefault(t *testing.T) {
 	tmpl, err := template.ParseFiles(
-		"../frontend/templates/dashboard-layout.html",
-		"../frontend/templates/admin/dashboard.html",
+		"../../frontend/templates/dashboard-layout.html",
+		"../../frontend/templates/admin/dashboard.html",
 	)
 	if err != nil {
 		t.Fatalf("failed to parse dashboard-layout templates: %v", err)

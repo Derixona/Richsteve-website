@@ -147,24 +147,14 @@ func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.
 
 	// Generate safe filename
 	filename := fmt.Sprintf("%s_%d_%s", account.contextID, time.Now().Unix(), sanitizeFilename(handler.Filename))
-	uploadDir := "./frontend/static/uploads/avatars"
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to create upload directory")
-		return
-	}
 
-	destPath := filepath.Join(uploadDir, filename)
-
-	// Save file
-	dst, err := os.Create(destPath)
+	// StoreUpload decides the backing store: Cloudinary when configured, the
+	// local filesystem otherwise. It returns the "/static/uploads/..." path to
+	// record, which is the same shape as before either way.
+	avatarPath, err := StoreUpload(r.Context(), "avatars", filename, file)
 	if err != nil {
+		log.Printf("admin avatar upload failed for %s: %v", account.contextID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save file")
-		return
-	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, file); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to write file")
 		return
 	}
 
@@ -174,7 +164,6 @@ func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.
 	// row is created here: an empty override means "no override", so the
 	// environment-configured password keeps working (see
 	// helpers.EffectiveAdminPasswordHash).
-	avatarPath := "/static/uploads/avatars/" + filename
 	if _, err := h.DB.Exec(`
 		INSERT INTO admin_credentials (account_id, password_hashed, avatar_path, updated_at)
 		VALUES ($1, '', $2, NOW())
@@ -318,29 +307,16 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 
 	// Generate safe filename
 	filename := fmt.Sprintf("student_%d_%d_%s", studentID, time.Now().Unix(), sanitizeFilename(handler.Filename))
-	uploadDir := "./frontend/static/uploads/avatars"
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to create upload directory")
-		return
-	}
 
-	filepath := filepath.Join(uploadDir, filename)
-
-	// Save file
-	dst, err := os.Create(filepath)
+	// StoreUpload decides the backing store; see upload_storage.go.
+	avatarPath, err := StoreUpload(r.Context(), "avatars", filename, file)
 	if err != nil {
+		log.Printf("student avatar upload failed for %d: %v", studentID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save file")
-		return
-	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, file); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to write file")
 		return
 	}
 
 	// Update database with avatar path
-	avatarPath := "/static/uploads/avatars/" + filename
 	if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", avatarPath, studentID); err != nil {
 		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
@@ -480,29 +456,16 @@ func (h *AdminSettingsHandler) UpdateTeacherAvatar(w http.ResponseWriter, r *htt
 
 	// Generate safe filename
 	filename := fmt.Sprintf("teacher_%d_%d_%s", teacherID, time.Now().Unix(), sanitizeFilename(handler.Filename))
-	uploadDir := "./frontend/static/uploads/avatars"
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to create upload directory")
-		return
-	}
 
-	filepath := filepath.Join(uploadDir, filename)
-
-	// Save file
-	dst, err := os.Create(filepath)
+	// StoreUpload decides the backing store; see upload_storage.go.
+	avatarPath, err := StoreUpload(r.Context(), "avatars", filename, file)
 	if err != nil {
+		log.Printf("teacher avatar upload failed for %d: %v", teacherID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save file")
-		return
-	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, file); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to write file")
 		return
 	}
 
 	// Update database with avatar path
-	avatarPath := "/static/uploads/avatars/" + filename
 	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = $1 WHERE id = $2", avatarPath, teacherID); err != nil {
 		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")

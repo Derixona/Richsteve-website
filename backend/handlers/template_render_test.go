@@ -22,13 +22,13 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 	}{
 		{
 			name:  "admin fee structures page",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/fees.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/fees.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Fee Structures", "Role": "admin", "UserName": "Admin"},
 		},
 		{
 			name:  "student results page (student role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/result.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/student/result.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "My Results", "Role": "student", "UserName": "Test Student", "RegNumber": "RC-001",
@@ -39,7 +39,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "student results page (parent role, with children)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/result.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/student/result.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Child Results", "Role": "parent", "UserName": "Test Parent", "ParentName": "Test Parent",
@@ -48,13 +48,13 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "student results page (parent role, no children)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/result.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/student/result.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Child Results", "Role": "parent", "UserName": "Test Parent", "ParentName": "Test Parent", "Children": []childSummary{}},
 		},
 		{
 			name:  "student settings page (profile forms)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/settings.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/student/settings.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Settings", "Role": "student", "UserName": "Test Student",
@@ -64,7 +64,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "dashboard layout with first-login setup modal",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/dashboard.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/student/dashboard.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Student Dashboard", "Role": "student", "UserName": "Test Student",
@@ -73,13 +73,13 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "admin-staff add-student page",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-student.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin-staff/add-student.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Add Student", "Role": "staff", "UserName": "Admin Staff"},
 		},
 		{
 			name:  "admin-staff add-parent page",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-parent.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin-staff/add-parent.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"},
 		},
@@ -88,13 +88,13 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			// exercised: an admin-only field or a staff-only branch in the shared
 			// sidebar would break one of these two.
 			name:  "result entry workspace (admin-staff role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/result-entry.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin-staff/result-entry.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Result Entry", "Role": "staff", "UserName": "Admin Staff"},
 		},
 		{
 			name:  "result entry workspace (admin role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/result-entry.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin-staff/result-entry.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Result Entry", "Role": "admin", "UserName": "Admin"},
 		},
@@ -105,7 +105,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			// teacher page under the teacher role, which is the only role that
 			// can reach it.
 			name:  "score entry page (teacher role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/score-entry.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/teacher/score-entry.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Score Entry", "Role": "teacher", "UserName": "Test Teacher",
@@ -117,7 +117,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			// same reason as the result workspace below: it is one template
 			// mounted under /admin/ and /admin-staff/, and the sidebar differs.
 			name:  "attendance history (admin role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/attendance-history.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/attendance-history.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Teacher Attendance", "Role": "admin", "UserName": "Admin",
@@ -126,7 +126,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "attendance history (admin staff role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/attendance-history.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/attendance-history.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Teacher Attendance", "Role": "staff", "UserName": "Admin Staff",
@@ -135,7 +135,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "admin parents page (view + delete actions)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/parents.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Parents", "Role": "admin", "UserName": "Admin",
@@ -152,13 +152,13 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "admin parents page (no parents)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/parents.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Parents", "Role": "admin", "UserName": "Admin", "Parents": []interface{}{}},
 		},
 		{
 			name:  "account settings page (admin role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/settings.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/settings.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Settings", "Role": "admin", "UserName": "Admin",
@@ -168,7 +168,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "account settings page (admin staff role)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/settings.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/settings.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Settings", "Role": "staff", "UserName": "AdminStaff",
@@ -178,7 +178,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "teacher settings page",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/settings.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/teacher/settings.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Teacher Settings", "Role": "teacher", "UserName": "Test Teacher",
@@ -189,7 +189,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "admin students page (view / departure / delete actions)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/students.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/students.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Students", "Role": "admin", "UserName": "Admin",
@@ -201,7 +201,7 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "admin students page (no students)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/students.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/students.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Students", "Role": "admin", "UserName": "Admin",
@@ -211,13 +211,13 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "archived students page (history modal)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/graduated-students.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/graduated-students.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Archived Students", "Role": "admin", "UserName": "Admin"},
 		},
 		{
 			name:  "admin teachers page (attendance + actions)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/teachers.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/teachers.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Teachers", "Role": "admin", "UserName": "Admin",
@@ -228,13 +228,13 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 		},
 		{
 			name:  "admin teachers page (no teachers)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/teachers.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/teachers.html"},
 			tmpl:  "dashboard-layout",
 			data:  map[string]interface{}{"Title": "Teachers", "Role": "admin", "UserName": "Admin", "Teachers": []models.Teacher{}},
 		},
 		{
 			name:  "admin payments page (approve / reject)",
-			files: []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/payments.html"},
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/payments.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Payments", "Role": "admin", "UserName": "Admin", "PendingCount": 1,

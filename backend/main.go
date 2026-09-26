@@ -127,8 +127,8 @@ func newRouter(db *sql.DB) *mux.Router {
 	// fallback 404ing too is what turned "no picture" into a broken-image icon
 	// on every dashboard. It is spelled the same way as staticDir and
 	// handlers/uploadsDir so the three cannot drift apart again.
-	imgDir := "./frontend/static/assets/img/"
-	staticDir := "./frontend/static/"
+	imgDir := "../frontend/static/assets/img/"
+	staticDir := "../frontend/static/"
 	r.PathPrefix("/static/assets/img/").Handler(http.StripPrefix("/static/assets/img/",
 		helpers.NoDirectoryListing(imgDir)(http.FileServer(http.Dir(imgDir)))))
 	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/",

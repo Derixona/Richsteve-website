@@ -234,7 +234,7 @@ func TestResultEntryIsASingleWorkflow(t *testing.T) {
 
 	// And the retired template must not still be sitting there, referenced by
 	// nothing and available to be wired back up by accident.
-	if _, err := os.Stat(filepath.Join("..", "frontend", "templates", "admin", "results.html")); err == nil {
+	if _, err := os.Stat(filepath.Join("..", "..", "frontend", "templates", "admin", "results.html")); err == nil {
 		t.Error("frontend/templates/admin/results.html still exists but no handler renders it; " +
 			"delete it with the routes that used it")
 	}
@@ -260,7 +260,7 @@ func TestResultEntryIsASingleWorkflow(t *testing.T) {
 func TestResultEntryCanPublish(t *testing.T) {
 	read := func(dir, name string) string {
 		t.Helper()
-		page, err := os.ReadFile(filepath.Join("..", "frontend", "templates", dir, name))
+		page, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", dir, name))
 		if err != nil {
 			t.Fatalf("read %s/%s: %v", dir, name, err)
 		}
@@ -580,7 +580,7 @@ func routeLineForMethod(t *testing.T, source, route, method string) (int, string
 // and a save or publish call appearing on it would mean the office had regained
 // a way to write marks from a page that is not the score-entry workflow.
 func TestTeacherAssignmentUIExists(t *testing.T) {
-	page, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "admin", "teachers.html"))
+	page, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "admin", "teachers.html"))
 	if err != nil {
 		t.Fatalf("read admin/teachers.html: %v", err)
 	}

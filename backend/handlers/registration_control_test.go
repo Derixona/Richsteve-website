@@ -102,7 +102,7 @@ func TestRegistrationWindowIsNotReachableWithoutAuth(t *testing.T) {
 // it, since the point of the feature is that an ACTIVE session can have a
 // CLOSED window.
 func TestAdminSessionPanelExposesTheRegistrationControl(t *testing.T) {
-	panel, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "admin", "academic-sessions.html"))
+	panel, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "admin", "academic-sessions.html"))
 	if err != nil {
 		t.Fatalf("read admin academic-sessions panel: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestAdminSessionPanelExposesTheRegistrationControl(t *testing.T) {
 // an "Open registration" button on an inactive session, where it would return a
 // 409 -- a control that cannot work is worse than no control.
 func TestAdminSessionPanelCannotOpenANonActiveSession(t *testing.T) {
-	panel, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "admin", "academic-sessions.html"))
+	panel, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "admin", "academic-sessions.html"))
 	if err != nil {
 		t.Fatalf("read admin academic-sessions panel: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestAdminSessionPanelCannotOpenANonActiveSession(t *testing.T) {
 // the school had not opened a session yet while looking at a page naming the
 // session it had open.
 func TestRegisterPageClosedStateComesFromTheHandler(t *testing.T) {
-	page, err := os.ReadFile(filepath.Join("..", "frontend", "templates", "public", "register.html"))
+	page, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "public", "register.html"))
 	if err != nil {
 		t.Fatalf("read public register page: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestRegisterPageClosedStateComesFromTheHandler(t *testing.T) {
 func renderRegisterPage(t *testing.T, data map[string]interface{}) string {
 	t.Helper()
 
-	path := filepath.Join("..", "frontend", "templates", "public", "register.html")
+	path := filepath.Join("..", "..", "frontend", "templates", "public", "register.html")
 	tmpl, err := template.ParseFiles(path)
 	if err != nil {
 		t.Fatalf("parse register.html: %v", err)

@@ -5,12 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/mail"
-	"os"
-	"path/filepath"
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
@@ -364,25 +361,17 @@ func (h *StudentRegistrationHandler) saveRegistrationAvatar(r *http.Request, stu
 		return ""
 	}
 
-	uploadDir := "./frontend/static/uploads/avatars"
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		log.Printf("failed to create avatar upload directory: %v", err)
-		return ""
-	}
-
 	filename := fmt.Sprintf("student_%d_%d_%s", studentID, time.Now().Unix(), sanitizeFilename(header.Filename))
-	dst, err := os.Create(filepath.Join(uploadDir, filename))
-	if err != nil {
-		log.Printf("failed to create avatar file for student %d: %v", studentID, err)
-		return ""
-	}
-	defer dst.Close()
 
-	if _, err := io.Copy(dst, file); err != nil {
-		log.Printf("failed to write avatar for student %d: %v", studentID, err)
+	// StoreUpload decides the backing store; see upload_storage.go. A failure
+	// here is non-fatal by design: the photograph is optional at registration,
+	// and losing it must not cost the applicant their place.
+	avatarPath, err := StoreUpload(r.Context(), "avatars", filename, file)
+	if err != nil {
+		log.Printf("failed to store avatar for student %d: %v", studentID, err)
 		return ""
 	}
-	return "/static/uploads/avatars/" + filename
+	return avatarPath
 }
 
 // pendingStudent is one row of the approval queue.

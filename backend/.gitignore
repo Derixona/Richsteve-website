@@ -5,8 +5,12 @@
 richsteve-server
 *.exe
 
-# User-uploaded files should not be committed to source control.
-frontend/static/uploads/
+# Uploaded files are ignored by the rule in the REPOSITORY ROOT .gitignore.
+# The rule that used to live here read `frontend/static/uploads/`, which looks
+# right and is not: a .gitignore resolves its patterns against its own
+# directory, so it referred to backend/frontend/static/uploads/ -- a path that
+# does not exist. Nine photographs were committed while that rule appeared to
+# cover them. Do not re-add a copy of it here.
 
 # Local, throwaway PostgreSQL instance used only for manual validation --
 # never part of the source tree.

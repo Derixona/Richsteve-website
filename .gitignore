@@ -1,0 +1,23 @@
+# Repository-root ignore rules.
+#
+# ---------------------------------------------------------------------------
+# User-uploaded files
+# ---------------------------------------------------------------------------
+# Profile photographs uploaded through the application (student, teacher,
+# parent, admin) land in frontend/static/uploads/ when the local filesystem is
+# the backing store.
+#
+# These are NOT source. They are photographs of children, they are the personal
+# data of real families, and they must never be committed to this repository --
+# a commit is permanent, and a file in git history cannot be un-published.
+#
+# The path is written here, at the repository root, rather than in
+# backend/.gitignore, because a .gitignore's patterns are resolved against ITS
+# OWN directory. The same-looking rule in backend/.gitignore resolved to
+# backend/frontend/static/uploads/, a path that does not exist, which is why
+# nine photographs were committed while an ignore rule appeared to cover them.
+#
+# Note that this does NOT remove anything already tracked: .gitignore has no
+# effect on files git is already following. Those have to be untracked
+# explicitly with `git rm --cached`, and they remain in history regardless.
+frontend/static/uploads/
