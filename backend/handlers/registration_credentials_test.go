@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -34,13 +35,22 @@ type capturedMail struct {
 	Body    string
 }
 
-// sealTestMail swaps the mail seam for the duration of a test and returns a
+// sealTestMail swaps the mail seams for the duration of a test and returns a
 // pointer to the messages that were "sent", so a test can read the message the
 // student would have received.
 //
 // The seam exists precisely because the one-time password is generated inside
 // this flow and appears ONLY in that message. A test that cannot read the
 // message cannot check the feature at all.
+//
+// Both seams are swapped. The second is the payment receipt path, which is one
+// call that fans out to the student and every linked parent, so what it records
+// is the RECEIPT EVENT -- one entry per approval -- rather than the individual
+// messages. Which recipient receives which of the two receipt messages, and
+// what each of them says, belongs to the email package and is asserted in
+// services/notification_service_test.go; what is asserted here is how many
+// receipts one payment produces, which is a property of this handler. Swapping
+// it also keeps a test of the approval path off SMTP.
 func sealTestMail(t *testing.T) *[]capturedMail {
 	t.Helper()
 
@@ -50,9 +60,28 @@ func sealTestMail(t *testing.T) *[]capturedMail {
 		*sent = append(*sent, capturedMail{To: student.Email, Subject: subject, Body: body})
 		return nil
 	}
-	t.Cleanup(func() { notifyStudentAndParent = previous })
+
+	previousReceipt := notifyPaymentReceipt
+	notifyPaymentReceipt = func(_ *sql.DB, student models.Student, payment models.Payment) error {
+		*sent = append(*sent, capturedMail{
+			To:      student.Email,
+			Subject: paymentReceiptSeamSubject,
+			Body:    fmt.Sprintf("payment receipt for student %d, payment %d", student.ID, payment.ID),
+		})
+		return nil
+	}
+
+	t.Cleanup(func() {
+		notifyStudentAndParent = previous
+		notifyPaymentReceipt = previousReceipt
+	})
 	return sent
 }
+
+// paymentReceiptSeamSubject labels the entry the payment receipt seam records.
+// It is deliberately not a real receipt subject: no message is composed at this
+// seam, so claiming one of the mailer's subjects here would be inventing one.
+const paymentReceiptSeamSubject = "(payment receipt)"
 
 // failTestMail makes every send fail, standing in for an unreachable or
 // unconfigured SMTP server.

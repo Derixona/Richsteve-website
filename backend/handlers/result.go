@@ -220,6 +220,11 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 		writeJSONError(w, http.StatusBadRequest, "Invalid subject")
 		return
 	}
+	sessionIDInt, convErr := strconv.Atoi(sessionID)
+	if convErr != nil || sessionIDInt <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Invalid session")
+		return
+	}
 
 	// A teacher may only open the mark sheet for a class and subject they are
 	// assigned to. This is checked BEFORE the roster is read, so a request for
@@ -238,9 +243,32 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 		return
 	}
 
-	// Get session and term names for the results table
+	// The academic-session policy applies to READING the mark sheet, not only to
+	// writing it.
+	//
+	// The grid and the save are two halves of one act: the teacher types marks
+	// into rows this handler produced, and the save writes them under a session
+	// name this handler resolved. If the two halves resolve different sessions,
+	// the marks are stored somewhere the page never showed -- the save reports
+	// success and a reload of the same selection does not find them, which from
+	// the teacher's side is indistinguishable from the save having failed.
+	//
+	// The write path pins a teacher to the school's active session
+	// (effectiveResultSession, below). This path used to resolve whatever
+	// session_id the client sent, so the two disagreed whenever the dropdown was
+	// not on the active session. Resolving through the same function is what keeps
+	// them in step; the policy itself is unchanged and still lives in one place.
+	effectiveSessionID, err := effectiveResultSession(h.DB, r, sessionIDInt)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid session")
+		return
+	}
+
+	// Get session and term names for the results table. The session name is the
+	// one the save will write under, and it is echoed back in the response so the
+	// page can show which session it is actually editing.
 	var sessionName, termName string
-	if err := h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
+	if err := h.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", effectiveSessionID).Scan(&sessionName); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid session")
 		return
 	}
@@ -338,6 +366,29 @@ func (h *ResultHandler) GetStudentsForClassAndSubject(w http.ResponseWriter, r *
 		"session":   sessionName,
 		"term":      termName,
 	})
+}
+
+// scoreAuthorLabel renders the authenticated teacher's id for the audit columns
+// on a result row.
+//
+// `results.entered_by` and `results.updated_by` are VARCHAR(100) -- migrations
+// 019 and 004 respectively -- and hold the NUMERIC teachers.id rather than a
+// name or an employee number. That pairing is deliberate and documented in the
+// audit-column inventory in helpers/regnumber.go, so the column stays text while
+// the value stays a number, and the conversion has to happen here.
+//
+// It is not cosmetic. Handing the driver a bare int for these two parameters
+// makes pgx describe the statement, learn that the parameter is varchar, and
+// then fail to find an encode plan for an int:
+//
+//	failed to encode args[11]: unable to encode 1 into text format for
+//	varchar (OID 1043): cannot find encode plan
+//
+// (pgx numbers args from zero, so args[11] is the twelfth argument -- $12, the
+// one both these columns share.) The whole INSERT fails, the transaction rolls
+// back, and the teacher is told the save failed. Every score save took that path.
+func scoreAuthorLabel(teacherID int) string {
+	return strconv.Itoa(teacherID)
 }
 
 // effectiveResultSession applies the school's academic-session policy to a
@@ -513,7 +564,7 @@ func (h *ResultHandler) SaveSubjectResults(w http.ResponseWriter, r *http.Reques
 			updated_by = EXCLUDED.updated_by,
 			updated_at = NOW()
 			WHERE results.is_published = FALSE
-		`, entry.StudentID, studentRegNumber, subjectName, entry.CAScore, entry.ExamScore, totalScore, grade, remark, termName, sessionName, className, teacherID)
+		`, entry.StudentID, studentRegNumber, subjectName, entry.CAScore, entry.ExamScore, totalScore, grade, remark, termName, sessionName, className, scoreAuthorLabel(teacherID))
 
 		if err != nil {
 			log.Printf("Error saving result for student %d: %v", entry.StudentID, err)

@@ -92,12 +92,16 @@ func TestRegisterParentRefusesAPasswordBcryptCannotHash(t *testing.T) {
 
 	handler := &ParentHandler{DB: db}
 
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM students WHERE reg_number = \$1`).
+	mock.ExpectQuery(`SELECT id FROM students WHERE reg_number = \$1`).
 		WithArgs("RCCU/2026/00001").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM parents WHERE email = \$1 OR user_name = \$1`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+	// No parent holds this email, so registration proceeds to the hash. The
+	// lookup returns the parent's id rather than a count now, because the id is
+	// what the "this parent already exists" branch needs in order to link another
+	// child to their account; no rows is still the "not registered yet" answer.
+	mock.ExpectQuery(`SELECT id FROM parents WHERE email = \$1 OR user_name = \$1`).
 		WithArgs("ada@example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 	body := fmt.Sprintf(`{"full_name":"Ada Okoro","phone_number":"08030000000",`+
 		`"email":"ada@example.com","password":%q,"child_reg_number":"RCCU/2026/00001"}`,

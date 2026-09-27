@@ -51,10 +51,48 @@ type stubPaystack struct {
 
 	verifyCalls   int
 	lastReference string
+
+	// What the INITIALIZE path asked for, and what it was told to hand back.
+	//
+	// Initialization is recorded rather than performed, for the same reason the
+	// verify path is stubbed: the "Pay Now" regression is about what this server
+	// asks Paystack for and what it returns to the browser, and neither needs a
+	// live account to observe.
+	authorizationURL string
+	initErr          error
+	initCalls        int
+	initEmail        string
+	initAmountKobo   int64
+	initReference    string
+	initCallbackURL  string
+
+	// accessCode is what Paystack issues for the transaction the server created.
+	// Settable so a test can prove the handler hands back the code Paystack
+	// actually issued rather than something it made up; defaults to a fixed
+	// value so the tests that do not care need not set it.
+	accessCode string
+
+	// Every reference this server has asked Paystack to initialize, in order.
+	//
+	// Recorded as a sequence rather than as "the last one" because the property
+	// that matters is about repetition: Paystack refuses a reference it has
+	// already been given, and whether that has happened is not visible in any
+	// single call. See TestEveryPayNowAttemptGetsItsOwnUniqueReference.
+	initReferences []string
 }
 
 func (s *stubPaystack) InitializeTransaction(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}) (string, string, error) {
-	return "", "", nil
+	s.initCalls++
+	s.initEmail = email
+	s.initAmountKobo = amountKobo
+	s.initReference = reference
+	s.initCallbackURL = callbackURL
+	s.initReferences = append(s.initReferences, reference)
+	code := s.accessCode
+	if code == "" {
+		code = "test-access-code"
+	}
+	return s.authorizationURL, code, s.initErr
 }
 
 func (s *stubPaystack) VerifyTransaction(reference string) (string, int64, string, string, error) {
@@ -115,6 +153,72 @@ func paymentRowColumns() *sqlmock.Rows {
 		"paid_by", "amount_paid", "date_paid", "payment_succeed", "payment_method",
 		"payment_reference", "payment_status", "fee_type",
 	})
+}
+
+// expectReconcileUpdate queues the one UPDATE reconcilePayment makes when it
+// records what Paystack said about a transaction.
+//
+// It is a helper rather than a literal repeated in each test because the
+// ARGUMENTS are the part that changed and the part worth asserting, and they
+// changed in a way that is easy to get wrong in nine places at once. The
+// statement used to be handed approved_by and approved_at alongside the status,
+// which is how Paystack's confirmation came to be recorded as the school's
+// approval of it. Those two arguments are gone: reconciliation establishes
+// whether the gateway was paid, and nothing else. A test that spelled the
+// statement out again would be quietly asserting the old shape back into place.
+//
+// The expected SQL deliberately names approval_status, so a rewrite that
+// dropped the approval half of the statement fails here rather than silently
+// passing. That the statement does NOT mention approved_by or approved_at is
+// asserted in payment_approval_test.go, against the source, because "an
+// argument is absent" is not something a call expectation can express.
+//
+// It also pins the ::varchar cast, and that is the fix for a production outage
+// rather than a style preference. "$1" is used twice in this statement and the
+// two uses deduce different types -- character varying from the SET target
+// (payments.payment_status is VARCHAR(20)) and text from "WHEN $1 = 'success'"
+// (unknown = unknown resolves through the text operator). PostgreSQL rejects a
+// parameter with two deduced types outright:
+//
+//	ERROR: inconsistent types deduced for parameter $1 (SQLSTATE 42P08)
+//
+// Every test below that reconciles a payment therefore fails if the cast is
+// removed, which is the only way to catch this without a live server: sqlmock
+// never talks to PostgreSQL, so it cannot produce a 42P08 itself, and a test
+// that only checked the arguments would keep passing while the statement could
+// not be prepared at all. See TestTheReconcileStatementTypesItsParameters for
+// the assertion on the cast itself.
+func expectReconcileUpdate(mock sqlmock.Sqlmock, status string, succeeded bool, raw string) {
+	mock.ExpectExec(`UPDATE payments\s+SET payment_status = \$1,.*`+
+		`approval_status = CASE\s+WHEN approval_status = 'approved' THEN 'approved'\s+`+
+		`WHEN \$1::varchar = 'success' THEN 'pending'`).
+		WithArgs(status, succeeded, raw, testPaymentID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+}
+
+// expectNoReceipt guards the rule that moved the receipt to the approval step.
+//
+// Nothing on the Paystack path is allowed to notify anyone. The student and
+// their parent are told the payment was approved when the school approves it,
+// and this is what makes "the webhook sent an email" a test failure rather than
+// something noticed by a family being told twice about one payment.
+func expectNoReceipt(t *testing.T, sent *[]capturedMail, when string) {
+	t.Helper()
+	if len(*sent) != 0 {
+		t.Errorf("%s produced %d notification(s), want none.\n"+
+			"Paystack confirming that a card was charged is not the school accepting "+
+			"the payment. The receipt is sent when the Main Admin approves it, and "+
+			"sending one here tells a family their fee is settled before anyone at "+
+			"the school has looked at it.\nfirst message: %q",
+			when, len(*sent), firstMailSummary(*sent))
+	}
+}
+
+func firstMailSummary(sent []capturedMail) string {
+	if len(sent) == 0 {
+		return ""
+	}
+	return sent[0].Subject + ": " + sent[0].Body
 }
 
 const (
@@ -202,6 +306,12 @@ func TestPaystackWebhookRecordsASuccessfulPayment(t *testing.T) {
 	// The core case, and the one the whole change exists for: the student paid
 	// and closed the browser. Nothing called /payment/verify. This request is
 	// the only thing that will ever tell the school the money arrived.
+	//
+	// WHAT IT RECORDS IS VERIFICATION, NOT APPROVAL. The row moves to
+	// payment_status = 'success' -- Paystack's answer, independently re-read
+	// from the API -- and stops there. approval_status stays 'pending' and the
+	// approval columns are not written, because the school has not decided
+	// anything about this payment yet. No receipt goes out.
 	sent := sealTestMail(t)
 	paystack := &stubPaystack{status: "success", amount: 1500000, currency: "NGN", raw: `{"status":"success"}`}
 	handler, mock := newWebhookTestHandler(t, paystack)
@@ -213,13 +323,7 @@ func TestPaystackWebhookRecordsASuccessfulPayment(t *testing.T) {
 			"Ada Okoro", testAmountNaira, time.Now(), false, "paystack",
 			testReference, "pending", "Tuition",
 		))
-	mock.ExpectExec(`UPDATE payments SET payment_status = \$1`).
-		WithArgs("success", true, `{"status":"success"}`, "paystack", sqlmock.AnyArg(), testPaymentID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`SELECT id, full_name, email, reg_number FROM students WHERE id = \$1`).
-		WithArgs(testStudentID).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "email", "reg_number"}).
-			AddRow(testStudentID, "Ada Okoro", "ada@example.com", "RCCU/2026/001"))
+	expectReconcileUpdate(mock, "success", true, `{"status":"success"}`)
 
 	rec := httptest.NewRecorder()
 	handler.PaystackWebhook(rec, signedWebhook(t, webhookPayload("charge.success", testReference)))
@@ -234,13 +338,7 @@ func TestPaystackWebhookRecordsASuccessfulPayment(t *testing.T) {
 	if paystack.lastReference != testReference {
 		t.Errorf("Paystack was asked about reference %q, want %q", paystack.lastReference, testReference)
 	}
-	if len(*sent) != 1 {
-		t.Fatalf("the payment produced %d receipt(s), want exactly 1", len(*sent))
-	}
-	if !strings.Contains((*sent)[0].Body, testReference) {
-		t.Errorf("the receipt does not name the reference it is for, so a student with two "+
-			"payments could not tell which one it confirms.\nbody: %s", (*sent)[0].Body)
-	}
+	expectNoReceipt(t, sent, "a webhook confirming a charge")
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("the payment was not recorded as expected: %v", err)
 	}
@@ -261,9 +359,7 @@ func TestPaystackWebhookDoesNotTrustThePayloadAmount(t *testing.T) {
 			"Ada Okoro", testAmountNaira, time.Now(), false, "paystack",
 			testReference, "pending", "Tuition",
 		))
-	mock.ExpectExec(`UPDATE payments SET payment_status = \$1`).
-		WithArgs("failed", false, sqlmock.AnyArg(), "", nil, testPaymentID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectReconcileUpdate(mock, "failed", false, `{"status":"success"}`)
 	// No student lookup and no receipt: a short payment is not a payment.
 
 	rec := httptest.NewRecorder()
@@ -291,9 +387,7 @@ func TestPaystackWebhookRejectsAMismatchedCurrency(t *testing.T) {
 			"Ada Okoro", testAmountNaira, time.Now(), false, "paystack",
 			testReference, "pending", "Tuition",
 		))
-	mock.ExpectExec(`UPDATE payments SET payment_status = \$1`).
-		WithArgs("failed", false, sqlmock.AnyArg(), "", nil, testPaymentID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectReconcileUpdate(mock, "failed", false, `{"status":"success"}`)
 
 	rec := httptest.NewRecorder()
 	handler.PaystackWebhook(rec, signedWebhook(t, webhookPayload("charge.success", testReference)))
@@ -360,9 +454,14 @@ func TestPaystackWebhookSendsNoSecondReceiptWhenItLosesTheRace(t *testing.T) {
 			"Ada Okoro", testAmountNaira, time.Now(), false, "paystack",
 			testReference, "pending", "Tuition",
 		))
-	// Zero rows affected: the other caller got there first.
-	mock.ExpectExec(`UPDATE payments SET payment_status = \$1`).
-		WithArgs("success", true, sqlmock.AnyArg(), "paystack", sqlmock.AnyArg(), testPaymentID).
+	// Zero rows affected: the other caller got there first. The statement is
+	// matched with the same pattern expectReconcileUpdate uses, cast and all --
+	// this test writes its expectation inline only because of the 0-row result,
+	// and it must not be the one place where a broken statement can hide.
+	mock.ExpectExec(`UPDATE payments\s+SET payment_status = \$1,.*`+
+		`approval_status = CASE\s+WHEN approval_status = 'approved' THEN 'approved'\s+`+
+		`WHEN \$1::varchar = 'success' THEN 'pending'`).
+		WithArgs("success", true, `{"status":"success"}`, testPaymentID).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`SELECT payment_status FROM payments WHERE id = \$1`).
 		WithArgs(testPaymentID).
@@ -451,9 +550,7 @@ func TestPaystackWebhookRecordsAFailedCharge(t *testing.T) {
 			"Ada Okoro", testAmountNaira, time.Now(), false, "paystack",
 			testReference, "pending", "Tuition",
 		))
-	mock.ExpectExec(`UPDATE payments SET payment_status = \$1`).
-		WithArgs("failed", false, sqlmock.AnyArg(), "", nil, testPaymentID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectReconcileUpdate(mock, "failed", false, `{"status":"failed"}`)
 
 	rec := httptest.NewRecorder()
 	handler.PaystackWebhook(rec, signedWebhook(t, webhookPayload("charge.failed", testReference)))
