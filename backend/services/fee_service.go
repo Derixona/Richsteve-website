@@ -30,11 +30,13 @@ import (
 //
 // THE ARITHMETIC IS NOT REIMPLEMENTED HERE. What is owed is read from
 // fee_structures -- the school-defined table that students cannot influence --
-// and what has been paid is summed from payments with payment_status =
-// 'success', which is the authoritative server-set state written by Paystack
-// verification and the webhook. Both are the same sources
-// PaymentHandler.GetOutstandingFees already uses, so the dashboard figure and
-// the payment page figure cannot disagree.
+// and what has been paid is summed from payments that are BOTH
+// payment_status = 'success' (Paystack confirmed the money moved) and
+// approval_status = 'approved' (the Main Admin accepted the payment). A payment
+// that satisfies only the first is money sitting with the school that the school
+// has not yet acknowledged, and it does not settle a fee. Both are the same
+// sources PaymentHandler.GetOutstandingFees already uses, so the dashboard figure
+// and the payment page figure cannot disagree.
 
 // FeeStatus is the display status derived from a balance.
 type FeeStatus string
@@ -131,9 +133,25 @@ func OutstandingForStudent(db *sql.DB, studentID int) (FeeBalance, error) {
 		balance.TotalDue = RoundToTwoDecimals(due.Float64)
 	}
 
-	// What has been paid. payment_status = 'success' is the authoritative
-	// server-set state (migration 010); it is written only by Paystack
-	// verification and the webhook, never by the client.
+	// What has been paid. BOTH conditions are required, and they answer two
+	// different questions.
+	//
+	// payment_status = 'success' is the authoritative server-set state of the
+	// PAYSTACK TRANSACTION (migration 010): it is written only by Paystack
+	// verification and the webhook, never by the client. It means the gateway
+	// confirmed that money moved.
+	//
+	// approval_status = 'approved' is the SCHOOL'S decision about that
+	// transaction (migration 022): it is written only by the Main Admin. It
+	// means the office accepted the payment.
+	//
+	// Only both together settle a fee. A payment Paystack verified that nobody
+	// at the school has reviewed is 'success' + 'pending', and counting it here
+	// would move a student's balance onto the gateway's word alone -- the
+	// dashboard would show PAID the instant the checkout closed, which is
+	// exactly the defect this distinction exists to fix. A rejected payment is
+	// 'success' + 'rejected' and likewise does not count, so the fee stays
+	// outstanding and can be paid again.
 	if err := db.QueryRow(`
 		SELECT COALESCE(SUM(amount_paid), 0)
 		FROM payments
@@ -141,6 +159,7 @@ func OutstandingForStudent(db *sql.DB, studentID int) (FeeBalance, error) {
 		  AND academic_session_id = $2
 		  AND term_id = $3
 		  AND payment_status = 'success'
+		  AND approval_status = 'approved'
 	`, studentID, sessionID, termID).Scan(&balance.TotalPaid); err != nil {
 		return balance, fmt.Errorf("sum payments: %w", err)
 	}

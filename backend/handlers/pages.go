@@ -477,9 +477,20 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 		ID                int
 		FullName, Subject string
 		IsPresent         bool
+		// AvatarPath is the value stored on the teachers row by the avatar
+		// upload handler ("/static/uploads/teachers/..."), rendered straight
+		// into the <img src>.
+		//
+		// It was missing from this query, and the template compensated by
+		// drawing an empty <div class="attendance-avatar"></div> -- so this
+		// dashboard showed every teacher as a blank circle, whatever they had
+		// uploaded. The avatar itself was never broken: /admin/teachers reads
+		// the same column and has always shown the photograph. Only this page
+		// never asked for it.
+		AvatarPath string
 	}
 	teachers := make([]TeacherAttendance, 0)
-	tRows, err := h.DB.Query("SELECT id, full_name, subject, is_present FROM teachers")
+	tRows, err := h.DB.Query("SELECT id, full_name, subject, COALESCE(avatar_path, ''), is_present FROM teachers")
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to query teachers", err)
 		return
@@ -487,7 +498,7 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 	defer tRows.Close()
 	for tRows.Next() {
 		var teacher TeacherAttendance
-		if err := tRows.Scan(&teacher.ID, &teacher.FullName, &teacher.Subject, &teacher.IsPresent); err != nil {
+		if err := tRows.Scan(&teacher.ID, &teacher.FullName, &teacher.Subject, &teacher.AvatarPath, &teacher.IsPresent); err != nil {
 			writePageError(w, http.StatusInternalServerError, "Database error: failed to scan teacher row", err)
 			return
 		}
@@ -738,27 +749,76 @@ func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"}, "dashboard-layout", map[string]interface{}{"Title": "Parents", "Role": "admin", "UserName": "Admin", "Parents": parents})
 }
+
+// adminPaymentRow is one line of the office's payment list.
+//
+// It carries BOTH states, not just payment_succeed, because they mean different
+// things and the page has to show both. payment_succeed says Paystack settled
+// the transaction; ApprovalStatus says what the school decided about it. The
+// page previously keyed everything off payment_succeed alone, which is why a
+// payment that Paystack had confirmed arrived already looking approved and the
+// Approve/Reject buttons -- rendered only for rows that were not yet
+// successful -- vanished before anyone could use them.
+//
+// The four predicates below are what the template branches on. They live here
+// rather than as conditions in the template so that "which badge does this row
+// get" is one readable rule in Go instead of four nested {{ if }}s, and so it
+// can be tested without rendering a page.
+type adminPaymentRow struct {
+	ID                                                  int
+	StudentID                                           int
+	StudentName, StudentRegNumber, StudentClass, PaidBy string
+	AmountPaid                                          float64
+	DatePaid                                            string
+	PaymentSucceed                                      bool
+	PaymentMethod, ApprovedBy                           string
+	PaymentStatus                                       string
+	ApprovalStatus                                      string
+}
+
+// Verified reports whether Paystack confirmed the transaction. Nothing about
+// the school's decision is implied: a verified payment may still be pending,
+// approved or rejected.
+func (p adminPaymentRow) Verified() bool {
+	return p.PaymentStatus == models.PaymentStatusSuccess
+}
+
+// AwaitingApproval is the row the office has work to do on: Paystack has
+// confirmed the money moved and no one has decided about it yet. This is the
+// only state that shows Approve and Reject.
+func (p adminPaymentRow) AwaitingApproval() bool {
+	return p.Verified() && p.ApprovalStatus == models.PaymentApprovalPending
+}
+
+// Approved is the completed state: the school has accepted a payment Paystack
+// confirmed, so the amount counts toward the student's balance.
+func (p adminPaymentRow) Approved() bool {
+	return p.Verified() && p.ApprovalStatus == models.PaymentApprovalApproved
+}
+
+// Rejected is the state this page could not previously show at all. The
+// Paystack transaction stands -- the money did move -- but the school did not
+// accept the payment, so it does not count toward the student's balance and the
+// fee remains due.
+func (p adminPaymentRow) Rejected() bool {
+	return p.Verified() && p.ApprovalStatus == models.PaymentApprovalRejected
+}
+
 func (h *PageHandler) Payments(w http.ResponseWriter, r *http.Request) {
-	type PaymentRow struct {
-		ID                                                  int
-		StudentID                                           int
-		StudentName, StudentRegNumber, StudentClass, PaidBy string
-		AmountPaid                                          float64
-		DatePaid                                            string
-		PaymentSucceed                                      bool
-		PaymentMethod, ApprovedBy                           string
-	}
-	payments := make([]PaymentRow, 0)
-	rows, err := h.DB.Query("SELECT id, student_id, student_name, student_reg_number, student_class, paid_by, amount_paid, date_paid, payment_succeed, payment_method, COALESCE(approved_by, '') FROM payments ORDER BY payment_succeed ASC, date_paid DESC")
+	payments := make([]adminPaymentRow, 0)
+	// Ordering puts the work first: anything Paystack has verified that is still
+	// awaiting a decision, then the rest by date. The office opens this page to
+	// deal with a queue, so the queue is at the top.
+	rows, err := h.DB.Query("SELECT id, student_id, student_name, student_reg_number, student_class, paid_by, amount_paid, date_paid, payment_succeed, payment_method, COALESCE(approved_by, ''), payment_status, approval_status FROM payments ORDER BY (payment_status = 'success' AND approval_status = 'pending') DESC, date_paid DESC")
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to query payments", err)
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var payment PaymentRow
+		var payment adminPaymentRow
 		var datePaid time.Time
-		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentName, &payment.StudentRegNumber, &payment.StudentClass, &payment.PaidBy, &payment.AmountPaid, &datePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy); err != nil {
+		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentName, &payment.StudentRegNumber, &payment.StudentClass, &payment.PaidBy, &payment.AmountPaid, &datePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy, &payment.PaymentStatus, &payment.ApprovalStatus); err != nil {
 			writePageError(w, http.StatusInternalServerError, "Database error: failed to scan payment row", err)
 			return
 		}
@@ -769,8 +829,13 @@ func (h *PageHandler) Payments(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating payments", err)
 		return
 	}
+	// The count shown in the header is the office's actual workload: payments
+	// Paystack has confirmed that are waiting for a decision. It used to count
+	// rows with payment_succeed = false, which is a different set entirely --
+	// it included attempts a student had abandoned, and excluded every payment
+	// that was genuinely waiting to be approved.
 	var pendingCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM payments WHERE payment_succeed = false").Scan(&pendingCount); err != nil {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM payments WHERE payment_status = 'success' AND approval_status = 'pending'").Scan(&pendingCount); err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to count pending payments", err)
 		return
 	}
@@ -982,6 +1047,25 @@ func (h *PageHandler) TeacherDashboard(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to count teacher attendance", err)
 		return
 	}
+
+	// How many subjects this teacher actually teaches.
+	//
+	// DISTINCT subject_id, not COUNT(*): a teacher who takes Mathematics in
+	// three classes holds three assignment rows but teaches one subject, and
+	// the card says "Subjects Teaching", so the number has to be subjects. The
+	// figure comes from teacher_assignments -- the same table the score-entry
+	// page reads and the same one authorizeScoreWrite checks -- so the dashboard
+	// and the mark sheet can never disagree about what this teacher teaches.
+	//
+	// It is NOT read from teachers.subject. That column is a single free-text
+	// label, it is optional at registration, and it cannot express more than
+	// one subject.
+	var subjectsTeaching int
+	if err := h.DB.QueryRow("SELECT COUNT(DISTINCT subject_id) FROM teacher_assignments WHERE teacher_id = $1", teacherID).Scan(&subjectsTeaching); err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to count the teacher's subjects", err)
+		return
+	}
+
 	rows, err := h.DB.Query("SELECT attendance_date FROM teacher_attendance WHERE teacher_id = $1 ORDER BY attendance_date DESC LIMIT 10", teacherID)
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to query teacher attendance history", err)
@@ -1001,7 +1085,7 @@ func (h *PageHandler) TeacherDashboard(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating attendance history", err)
 		return
 	}
-	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teacher Dashboard", "Role": "teacher", "Teacher": teacher, "DaysPresent": daysPresent, "AttendanceDates": attendanceDates})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/teacher/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teacher Dashboard", "Role": "teacher", "Teacher": teacher, "DaysPresent": daysPresent, "SubjectsTeaching": subjectsTeaching, "AttendanceDates": attendanceDates})
 }
 
 func (h *PageHandler) TeacherSettings(w http.ResponseWriter, r *http.Request) {

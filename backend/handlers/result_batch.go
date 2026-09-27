@@ -249,7 +249,7 @@ func (h *ResultHandler) SaveResultsBatch(w http.ResponseWriter, r *http.Request)
 		`,
 			entry.StudentID, roster[entry.StudentID], classSubjects[entry.SubjectID],
 			entry.CAScore, entry.ExamScore, total, grade, remark,
-			termName, sessionName, className, teacherID,
+			termName, sessionName, className, scoreAuthorLabel(teacherID),
 		)
 		if err != nil {
 			// The driver's message is logged, not returned: it can name columns,

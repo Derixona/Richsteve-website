@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"school-backend/email"
+	"school-backend/models"
 	"strings"
 )
 
@@ -167,22 +168,77 @@ func (ns *NotificationService) NotifyResultPublication(classID int, sessionID in
 	return rows.Err()
 }
 
-// NotifyPayment sends payment notifications to student and parent
-func (ns *NotificationService) NotifyPayment(studentID int, paymentAmount float64, paymentStatus string) error {
-	var studentName string
-	if err := ns.DB.QueryRow("SELECT full_name FROM students WHERE id = $1", studentID).Scan(&studentName); err != nil {
-		return fmt.Errorf("get student: %w", err)
+// The two mailers NotifyPayment routes to.
+//
+// They are variables rather than direct calls so the ROUTING can be exercised
+// without a mail server. What the tests around this are about is which
+// recipient receives which message, and that is not observable at all if the
+// mailer underneath is dialling SMTP. Production never assigns them; see
+// notification_service_test.go.
+var (
+	sendStudentPaymentReceipt = email.SendPaymentReceipt
+	sendParentPaymentReceipt  = email.SendPaymentReceiptToParent
+)
+
+// NotifyPayment tells a student and their linked parents that a payment has
+// been approved by the school.
+//
+// IT DECIDES WHO IS TOLD, NOT WHAT THEY ARE TOLD. Every word of both messages
+// lives in the email package -- email.SendPaymentReceipt for the student,
+// email.SendPaymentReceiptToParent for each guardian -- and this method
+// composes none of it. That split is the whole point of the method: it is the
+// event half of the notification, and the mailer is the single place message
+// content is written, so changing a receipt's wording is an edit in one file
+// and cannot leave a second, stale copy of that receipt in the codebase.
+//
+// THE TWO MESSAGES ARE DIFFERENT ON PURPOSE. A student's receipt addresses them
+// about their own payment; a parent's receipt names the child the payment was
+// made for. This replaced a version that built one generic body and handed it
+// to SendStudentAndParentNotification, which is the right tool for an
+// announcement that is deliberately identical for everybody and the wrong one
+// for a receipt that is not. Both messages are receipts the email package
+// already defined; nothing here restates them.
+//
+// WHICH EVENT THIS IS. The school approving a payment -- not Paystack
+// confirming that a card was charged. The only caller reaches this from the
+// transition INTO 'approved', so a payment the gateway verified but the office
+// has not reviewed notifies nobody; see PaymentHandler.notifyPaymentApproved.
+//
+// A student is expected to have more than one guardian on their account and
+// every linked parent is sent the receipt. One parent's delivery failing does
+// not stop the others: the loop below logs and continues. It does not undo
+// anything either -- the approval is already recorded in PostgreSQL before this
+// runs, and a mail outage must never be reported to the office as an approval
+// that did not happen. Only the student's own failure is returned, matching
+// SendStudentAndParentNotification, and the caller logs it.
+func (ns *NotificationService) NotifyPayment(student models.Student, payment models.Payment) error {
+	var studentErr error
+
+	if err := sendStudentPaymentReceipt(student, payment); err != nil {
+		log.Printf("Failed to send the payment receipt to student %d: %v", student.ID, err)
+		studentErr = fmt.Errorf("send student payment receipt: %w", err)
 	}
 
-	subject := fmt.Sprintf("Payment Notification - %s", paymentStatus)
-	message := fmt.Sprintf(
-		"Dear Parent,\n\n"+
-			"A payment of ₦%.2f has been recorded for %s.\n"+
-			"Payment Status: %s\n\n"+
-			"Please log in to your dashboard for more details.\n\n"+
-			"Best regards,\n"+
-			"Richsteve Academy",
-		paymentAmount, studentName, paymentStatus)
+	// The linked parents, read from parent_children -- the relationship the
+	// rest of this application authorises against, rather than the legacy
+	// child_reg_number column. Reusing ParentService's own lookup keeps "who are
+	// this student's guardians?" answered in one place, and it leaves a
+	// deactivated parent account out, which is what the is_active filter there
+	// is for.
+	parents, err := NewParentService(ns.DB).GetAllStudentParents(student.ID)
+	if err != nil {
+		log.Printf("Warning: could not retrieve parents for student %d: %v", student.ID, err)
+		return studentErr
+	}
 
-	return ns.SendStudentAndParentNotification(studentID, subject, message)
+	for _, parent := range parents {
+		if err := sendParentPaymentReceipt(parent, student, payment); err != nil {
+			// Logged and skipped rather than returned early: every remaining
+			// parent is as entitled to this receipt as the one that failed.
+			log.Printf("Warning: failed to send the payment receipt for student %d to parent %d: %v",
+				student.ID, parent.ID, err)
+		}
+	}
+
+	return studentErr
 }

@@ -53,11 +53,21 @@ const (
 	// batchTeacherID is the teachers.id the authenticated caller resolves to, and
 	// batchUserID is the same number as the context user ID string that
 	// middleware.AuthMiddleWare stores. Writing a score is a teacher-only
-	// operation, so the caller in these tests is a teacher: the numeric ID is
-	// what lands in the results.entered_by audit column, and the string is what
-	// the handler resolves it from.
+	// operation, so the caller in these tests is a teacher.
 	batchTeacherID = 9
 	batchUserID    = "9"
+	// batchAuthorLabel is what actually lands in results.entered_by /
+	// results.updated_by: the same teacher, as TEXT.
+	//
+	// Those columns are VARCHAR(100) (migrations 019 and 004) holding the numeric
+	// teachers.id, so the id must be rendered as a string before it reaches the
+	// driver. It is a separate constant from batchTeacherID on purpose -- the
+	// distinction is the whole point. Passing the int made pgx, which describes
+	// the statement and learns the parameter is varchar, fail with "cannot find
+	// encode plan" and roll back every save. Keeping the expected value typed as a
+	// string is what makes these expectations catch a regression to the int,
+	// whereas a permissive mock would have accepted either.
+	batchAuthorLabel = "9"
 )
 
 // newBatchTestHandler wires a ResultHandler to a mocked database.
@@ -220,7 +230,7 @@ func batchBodyForSession(t *testing.T, sessionID int, entries ...scoreEntry) str
 func expectSavedRow(mock sqlmock.Sqlmock, studentID int, regNumber, subjectName string, ca, exam, total float64, grade, remark string) {
 	mock.ExpectExec("INSERT INTO results").
 		WithArgs(studentID, regNumber, subjectName, ca, exam, total, grade, remark,
-			batchTermName, batchSessionName, batchClassName, batchTeacherID).
+			batchTermName, batchSessionName, batchClassName, batchAuthorLabel).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 }
 
@@ -581,7 +591,7 @@ func TestSaveResultsBatchRollsBackWhenAWriteFails(t *testing.T) {
 	// connection dropped mid-transaction.
 	mock.ExpectExec("INSERT INTO results").
 		WithArgs(102, "RCC/0002", "Mathematics", float64(20), float64(40), float64(60), "C", "Good",
-			batchTermName, batchSessionName, batchClassName, batchTeacherID).
+			batchTermName, batchSessionName, batchClassName, batchAuthorLabel).
 		WillReturnError(errors.New("deadlock detected"))
 	mock.ExpectRollback()
 

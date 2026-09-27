@@ -60,23 +60,32 @@ func SecurityHeaders(next http.Handler) http.Handler {
 
 // contentSecurityPolicy is the policy sent with every response.
 //
-// IT DELIBERATELY DOES NOT SET default-src, connect-src OR frame-src.
+// WHAT IS UNSET, AND WHY IT IS NO LONGER SIMPLY "NOTHING NEEDS IT".
 //
-// The fetch directives that are set close the specific vectors this
-// application is exposed to. The ones left unset are left unset because the
-// Paystack inline checkout script -- loaded from js.paystack.co and driven from
-// templates/student/payment.html -- opens its own frame and makes its own
-// network calls from origins it does not document. A directive naming the wrong
-// origin there does not degrade gracefully: it fails the checkout, which is how
-// a student pays the school. Leaving those unrestricted costs nothing here,
-// because the origin is already restricted to what this server serves.
+// This policy sets no default-src. It now DOES set connect-src and frame-src,
+// which it previously did not, and the direction of that change is worth being
+// precise about because it reads like the opposite of what it is.
+//
+// An unset fetch directive is not a restriction. It falls back to default-src,
+// which is also unset, so before Popup V2 this policy permitted XHR, fetch,
+// frames and websockets to ANY origin whatsoever. Naming 'self' and Paystack's
+// two hosts in connect-src and frame-src is strictly narrower than that. The
+// historical note that used to stand here -- that the payment page ran Paystack's
+// inline checkout, so a default-src would have broken the one page a student pays
+// through -- was true of the V1 script, and the V2 script's own configuration is
+// now known rather than assumed. See the Paystack section below.
+//
+// default-src stays unset all the same. Setting it would silently apply to every
+// directive not listed here, and this fix is not the place to widen that blast
+// radius: the directives that matter are named individually instead.
 //
 // script-src is the directive that matters most and it IS set. Injected script
 // is how an XSS in this application would actually be exploited, so it is
-// narrowed to this origin plus Paystack's script host. Inline scripts still run
-// ('unsafe-inline') because every template in this project carries its page
-// logic inline -- which is precisely why the allow-list, not the inline rule,
-// is what stops a third-party script from being pulled in.
+// narrowed to this origin plus the one third-party script the payment page loads
+// by name. Inline scripts still run ('unsafe-inline') because every template in
+// this project carries its page logic inline -- which is precisely why the
+// allow-list, not the inline rule, is what stops a third-party script from being
+// pulled in.
 //
 // style-src, font-src and img-src name exactly what the templates and CSS
 // actually load: local assets, Google Fonts (included via @import in
@@ -89,10 +98,54 @@ func SecurityHeaders(next http.Handler) http.Handler {
 // scraped to another host. frame-ancestors 'none' is clickjacking protection,
 // so this site cannot be framed and used to trick a signed-in admin into
 // clicking something.
+//
+// THE PAYSTACK ENTRIES are what Paystack Popup V2 needs and no more.
+//
+// They were not guessed at. The script the payment page loads
+// (https://js.paystack.co/v2/inline.js) was fetched and read, and its production
+// configuration block names three hosts it uses: checkoutUrl is
+// https://checkout.paystack.com/, paymentBaseUrl is https://standard.paystack.co/,
+// and paystackApiUrl is https://api.paystack.co/. Those three, plus the script's
+// own origin, are the whole of what the integration can reach.
+//
+//   - script-src https://js.paystack.co -- the popup script itself
+//     (/v2/inline.js). Without it the script is blocked, PaystackPop is
+//     undefined, and Pay Now falls back to the hosted checkout.
+//   - frame-src https://checkout.paystack.com -- the popup renders the checkout
+//     in an iframe on that host, which is checkoutUrl above. frame-src is listed
+//     explicitly rather than left to fall back, so the iframe is confined to
+//     Paystack's checkout origin rather than to anywhere a missing directive
+//     would allow.
+//   - connect-src 'self' https://api.paystack.co -- paystackApiUrl above, which
+//     the script reaches from this page. 'self' is included because every other
+//     fetch on this site is same-origin and must keep working.
+//
+// WHAT IS DELIBERATELY NOT ALLOWED. The same config block is the source of the
+// entries left out, so these are omissions rather than oversights:
+//
+//   - pay.google.com and applepay.cdn-apple.com are scripts the popup loads
+//     only when a student chooses Google Pay or Apple Pay, and
+//     standard.paystack.co is where those two flows POST (googlepay/charge,
+//     applepay/charge). Card payment -- what this school actually takes -- needs
+//     none of them. A student who picked a wallet the school has not enabled
+//     would see that option fail inside the popup and can still pay by card.
+//     Enabling either wallet is the point at which these three hosts are added
+//     here, together, as a deliberate decision.
+//   - pusherUrl and pusherKey sit in that config block too, and are the entries
+//     most likely to be copied in by mistake. They are dead: nothing in the
+//     script ever reads either one (only checkoutUrl, paymentBaseUrl and
+//     paystackApiUrl are dereferenced). No Pusher host is needed, and adding one
+//     would be a standing permission for a channel nothing uses.
+//
+// None of this widens what the SECRET key can reach: the secret is never sent
+// to the browser, and adding a host to script-src does not hand it over. There
+// is still no 'unsafe-eval' and no wildcard.
 const contentSecurityPolicy = "script-src 'self' 'unsafe-inline' https://js.paystack.co; " +
 	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
 	"font-src 'self' https://fonts.gstatic.com data:; " +
 	"img-src 'self' data: blob:; " +
+	"connect-src 'self' https://api.paystack.co; " +
+	"frame-src https://checkout.paystack.com https://js.paystack.co; " +
 	"object-src 'none'; " +
 	"base-uri 'self'; " +
 	"form-action 'self'; " +

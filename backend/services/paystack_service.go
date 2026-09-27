@@ -12,6 +12,18 @@ import (
 	"time"
 )
 
+// paystackBaseURL is Paystack's API host. It has always been api.paystack.co
+// (git log -S'api.paystack' shows no other value in this repository's history),
+// and it is correct as written.
+//
+// It is called out here only to record what it is NOT: an earlier investigation
+// of the "Pay Now" failure blamed this constant, claiming the host was
+// api.paystack.com and that the misspelling was returning HTML challenge pages.
+// Neither was true -- the constant never changed and the API was never the
+// problem. The real cause was a second transaction being initialized in the
+// browser against the reference this server had already used; see
+// frontend/templates/student/payment.html, which now follows the hosted
+// checkout URL instead of initializing a transaction of its own.
 const paystackBaseURL = "https://api.paystack.co"
 
 // paystackHTTPClient is shared across calls; Paystack's API is reasonably

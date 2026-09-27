@@ -233,22 +233,53 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			data:  map[string]interface{}{"Title": "Teachers", "Role": "admin", "UserName": "Admin", "Teachers": []models.Teacher{}},
 		},
 		{
+			// One row per state the page has to be able to draw. The old
+			// fixture was a single row behind an anonymous struct, which meant
+			// the template could only ever be exercised down one branch -- and
+			// the branch it took was the one that had already stopped being
+			// reachable. Rendering the real adminPaymentRow, one per state,
+			// fails loudly if a predicate or a badge is renamed out from under
+			// the template.
 			name:  "admin payments page (approve / reject)",
 			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/payments.html"},
 			tmpl:  "dashboard-layout",
 			data: map[string]interface{}{
 				"Title": "Payments", "Role": "admin", "UserName": "Admin", "PendingCount": 1,
-				"Payments": []struct {
-					ID               int
-					StudentName      string
-					StudentRegNumber string
-					StudentClass     string
-					AmountPaid       float64
-					PaymentMethod    string
-					DatePaid         string
-					PaymentSucceed   bool
-				}{
-					{ID: 2, StudentName: "Test Student", StudentRegNumber: "RC-009", StudentClass: "JSS 1", AmountPaid: 25000, PaymentMethod: "Transfer", DatePaid: "2026-09-01"},
+				"Payments": []adminPaymentRow{
+					// Paystack confirmed it; the school has not looked at it yet.
+					{
+						ID: 2, StudentName: "Test Student", StudentRegNumber: "RC-009",
+						StudentClass: "JSS 1", AmountPaid: 25000, PaymentMethod: "Paystack",
+						DatePaid: "2026-09-01", PaymentSucceed: true,
+						PaymentStatus:  models.PaymentStatusSuccess,
+						ApprovalStatus: models.PaymentApprovalPending,
+					},
+					// Confirmed and accepted: this one counts toward the balance.
+					{
+						ID: 3, StudentName: "Ada Okoro", StudentRegNumber: "RC-010",
+						StudentClass: "JSS 1", AmountPaid: 18000, PaymentMethod: "Paystack",
+						DatePaid: "2026-09-02", PaymentSucceed: true,
+						PaymentStatus:  models.PaymentStatusSuccess,
+						ApprovalStatus: models.PaymentApprovalApproved,
+						ApprovedBy:     "admin",
+					},
+					// Confirmed by Paystack, refused by the school. The gateway
+					// column still reads Verified; the fee stays outstanding.
+					{
+						ID: 4, StudentName: "Bola Ade", StudentRegNumber: "RC-011",
+						StudentClass: "JSS 2", AmountPaid: 9000, PaymentMethod: "Paystack",
+						DatePaid: "2026-09-03", PaymentSucceed: true,
+						PaymentStatus:  models.PaymentStatusSuccess,
+						ApprovalStatus: models.PaymentApprovalRejected,
+					},
+					// A row that never reached Paystack at all.
+					{
+						ID: 5, StudentName: "Chidi Eze", StudentRegNumber: "RC-012",
+						StudentClass: "JSS 2", AmountPaid: 0, PaymentMethod: "Transfer",
+						DatePaid:       "2026-09-04",
+						PaymentStatus:  models.PaymentStatusPending,
+						ApprovalStatus: models.PaymentApprovalPending,
+					},
 				},
 			},
 		},

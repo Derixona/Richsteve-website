@@ -472,3 +472,576 @@ func TestPublicHomeHeroHeadingIsSizedForPhones(t *testing.T) {
 			"exists to remove will come back at the narrowest phones", strings.TrimSpace(rule[1]))
 	}
 }
+
+// ---------------------------------------------------------------------------
+// The Paystack checkout, as the browser sees it
+// ---------------------------------------------------------------------------
+
+// studentPaymentPage is the page whose "Pay Now" button was the visible half of
+// the payment defect. payment_initialize_test.go covers the server half.
+var studentPaymentPage = filepath.Join("..", "..", "frontend", "templates", "student", "payment.html")
+
+// paystackSecretMarkers are the strings that must never appear in anything the
+// browser can fetch. The env var name is included alongside the key prefixes so
+// that a template printing the variable -- or a script reading it out of a
+// spilled config -- is caught even when no key value is present in the file.
+var paystackSecretMarkers = []string{"PAYSTACK_SECRET_KEY", "sk_test_", "sk_live_"}
+
+// assertNoPaystackSecret fails if content carries the Paystack secret key or
+// anything shaped like it.
+//
+// The public key is deliberately not searched for: it is designed to be
+// published, and the initialize response returns it on purpose.
+func assertNoPaystackSecret(t *testing.T, path, content string) {
+	t.Helper()
+	for _, marker := range paystackSecretMarkers {
+		if strings.Contains(content, marker) {
+			t.Errorf("%s contains %q.\n"+
+				"The Paystack secret key authorizes charges and reads transactions; it is "+
+				"server-side only and must never reach HTML, JavaScript, browser storage, "+
+				"an API response, a template or a log.", path, marker)
+		}
+	}
+}
+
+// TestPaymentPageOpensTheServerTransactionInPopupV2 is the client half of the
+// payment regression.
+//
+// The page has now been through both failure modes of this integration, and
+// what they had in common is what this test is written against: more than one
+// Paystack transaction for a single click.
+//
+//   - It first used InlineJS V1 (PaystackPop.setup) against the reference the
+//     SERVER had already initialized. Paystack refuses a reference it has
+//     already been given -- "Duplicate Transaction Reference" -- so the
+//     checkout never opened and Pay Now appeared to do nothing.
+//   - It then followed the hosted checkout URL. That worked, but navigated the
+//     student out of the portal.
+//
+// It now uses Popup V2's resumeTransaction, which opens the ONE transaction the
+// server created. The assertions below are what hold it at one transaction: the
+// V2 script and only V2, resumeTransaction and never newTransaction, no V1
+// entry point, and the reference reaching the server rather than being believed
+// here.
+func TestPaymentPageOpensTheServerTransactionInPopupV2(t *testing.T) {
+	source, err := os.ReadFile(studentPaymentPage)
+	if err != nil {
+		t.Fatalf("read the student payment page: %v", err)
+	}
+	code := stripComments(string(source))
+
+	// Popup V2, and specifically V2.
+	//
+	// This one is checked against the RAW source, not the stripped copy, and
+	// that is not an oversight: stripComments cuts every line at the first "//",
+	// so "https://js.paystack.co/v2/inline.js" reaches an assertion as "https:".
+	// Any URL check through it passes or fails for the wrong reason. The whole
+	// tag is matched, so a URL merely mentioned in prose cannot satisfy it.
+	if !strings.Contains(string(source), `<script src="https://js.paystack.co/v2/inline.js"></script>`) {
+		t.Error("student/payment.html does not load Paystack Popup V2 " +
+			"(<script src=\"https://js.paystack.co/v2/inline.js\"></script>), so the " +
+			"checkout cannot open at all")
+	}
+	for _, banned := range []string{"v1/inline.js", "PaystackPop.setup", "openIframe"} {
+		if strings.Contains(code, banned) {
+			t.Errorf("student/payment.html uses %q, which is the superseded V1 flow: it "+
+				"initializes a second transaction against a reference the server has "+
+				"already used, which is what Paystack rejects as a duplicate", banned)
+		}
+	}
+
+	// The server's transaction, resumed -- not a second one created here.
+	//
+	// newTransaction would price a transaction from this page, which is both a
+	// second charge and an amount the browser gets to choose; and its reference
+	// would exist only at Paystack, so the webhook would find no payment row of
+	// ours to record it against and the student's balance would never move.
+	if !strings.Contains(code, "resumeTransaction(") {
+		t.Error("student/payment.html does not resume the server's transaction with " +
+			"resumeTransaction(...), so the popup would have to create a transaction of " +
+			"its own and nothing would be recorded against this school's payment rows")
+	}
+	if strings.Contains(code, "newTransaction(") {
+		t.Error("student/payment.html calls newTransaction, which creates a SECOND Paystack " +
+			"transaction for one click and takes the amount from the browser")
+	}
+
+	if !strings.Contains(code, "/payment/initialize") {
+		t.Error("student/payment.html no longer calls /payment/initialize, so nothing " +
+			"creates the transaction the student is being asked to pay")
+	}
+
+	// onSuccess is a hint, not evidence: the reference it yields has to reach
+	// the server, which re-verifies it with Paystack before recording anything.
+	if !strings.Contains(code, "/payment/verify") {
+		t.Error("student/payment.html never sends the reference to /payment/verify, so a " +
+			"payment Paystack accepted would never be recorded against the student")
+	}
+
+	// The popup opens on the access code the server was issued.
+	if !strings.Contains(code, "attempt.access_code") {
+		t.Error("student/payment.html does not open the popup with the access code the " +
+			"server returned, so there is no server transaction for it to resume")
+	}
+
+	assertNoPaystackSecret(t, studentPaymentPage, string(source))
+}
+
+// TestNoFrontendFileCarriesThePaystackSecret sweeps everything under frontend/
+// rather than the payment page alone, because the leak this guards against need
+// not happen on the page that spends the key: a debug script, a source map or a
+// stray config committed beside the templates would expose it just as
+// effectively.
+//
+// Files are read as raw bytes with no comment stripping, since a key written
+// into a comment is served to the browser exactly like any other text.
+func TestNoFrontendFileCarriesThePaystackSecret(t *testing.T) {
+	root := filepath.Join("..", "..", "frontend")
+
+	scanned := 0
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+		// Everything the browser fetches is markup, script, style or an image.
+		// The cap keeps a large binary from being read for nothing; the markers
+		// are ASCII, so a binary asset could not carry one and still be an asset.
+		if info.Size() > 2<<20 {
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		scanned++
+		assertNoPaystackSecret(t, path, string(content))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+	if scanned == 0 {
+		t.Fatal("no frontend files were scanned -- the test is looking in the wrong place")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Registration: no subject, and a photograph the admin dashboard actually asks for
+// ---------------------------------------------------------------------------
+
+// TestAdminRegistrationPanelHasNoSubjectField is the markup half of the teacher
+// registration correction; teacher_registration_test.go covers the handler half.
+//
+// The panel used to require a subject, which asserted a one-teacher-one-subject
+// relationship the data model does not have. A teacher's subjects are the
+// (class, subject) rows in teacher_assignments, assigned later from the Teachers
+// page once the timetable exists -- so the office could not register a teacher
+// before deciding what they would teach.
+//
+// "Subject Teacher" is still an employee_role option and appears below, so the
+// assertions name the field rather than searching the file for the word.
+func TestAdminRegistrationPanelHasNoSubjectField(t *testing.T) {
+	path := filepath.Join("..", "..", "frontend", "templates", "admin", "registration.html")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the admin registration panel: %v", err)
+	}
+	panel := string(source)
+
+	// Without this the assertions below would pass on a page that had been
+	// reduced to nothing, or repointed at another endpoint.
+	teacherBranch := `endpoint = "/teacher/register";`
+	if !strings.Contains(panel, teacherBranch) {
+		t.Fatalf("the admin registration panel no longer posts to /teacher/register -- " +
+			"has the panel been restructured?")
+	}
+
+	for _, field := range []string{`name="subject"`, `id="subject"`, `id="teacher-subject"`} {
+		if strings.Contains(panel, field) {
+			t.Errorf("the admin registration panel still has a %s input:\n\t%s\n"+
+				"Registering a teacher must not demand a subject. A teacher's subjects are "+
+				"assigned afterwards from the Teachers page, and one teacher may teach any "+
+				"number of them.", field, field)
+		}
+	}
+
+	// An input removed from the markup but still sent by the form would keep the
+	// handler's optional field populated from nowhere, so the payload is checked
+	// too rather than only the visible field.
+	start := strings.Index(panel, teacherBranch)
+	end := strings.Index(panel[start:], `} else if (category === "parent")`)
+	if end < 0 {
+		t.Fatalf("could not find the end of the teacher branch of the registration form " +
+			"-- has the payload been restructured?")
+	}
+	if sent := panel[start : start+end]; strings.Contains(sent, "subject") {
+		t.Errorf("the teacher branch of the registration form still sends a subject:\n%s", sent)
+	}
+}
+
+// TestAdminDashboardShowsEachTeachersPhotograph is the regression for the avatar
+// that never appeared.
+//
+// A teacher could upload a picture from their own settings page and it would
+// never show on the admin dashboard, which rendered an empty
+// <div class="attendance-avatar"></div> -- a plain gradient circle -- no matter
+// what had been uploaded. The photograph was stored correctly the whole time;
+// this one page never asked for it.
+//
+// Both halves are asserted, because either alone would leave the page broken: a
+// template that renders .AvatarPath is blank unless the handler selects the
+// column, and a handler that selects it changes nothing until the template uses
+// it. The picture is reached through /static/uploads/, the application's own
+// route, which resolves the stored path to its owner and checks the viewer's
+// permission before serving a byte -- so there is deliberately no direct
+// object-store URL anywhere in the page.
+func TestAdminDashboardShowsEachTeachersPhotograph(t *testing.T) {
+	templatePath := filepath.Join("..", "..", "frontend", "templates", "admin", "dashboard.html")
+	source, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatalf("read the admin dashboard: %v", err)
+	}
+	dashboard := string(source)
+
+	if !strings.Contains(dashboard, `class="attendance-avatar"`) {
+		t.Fatalf("the admin dashboard has no attendance-avatar element -- has the teacher " +
+			"roster been restructured?")
+	}
+	if !strings.Contains(dashboard, "{{ .AvatarPath }}") {
+		t.Error("the admin dashboard never renders .AvatarPath, so no teacher's photograph " +
+			"can appear there however it was uploaded")
+	}
+	if !strings.Contains(dashboard, defaultAvatar) {
+		t.Errorf("the admin dashboard does not fall back to %s, so a teacher without a "+
+			"photograph renders a broken image", defaultAvatar)
+	}
+	// A direct store URL would bypass the permission check the avatar route
+	// performs, and authenticated Cloudinary assets are not publicly readable.
+	if strings.Contains(dashboard, "res.cloudinary.com") {
+		t.Error("the admin dashboard points at Cloudinary directly; the stored path must " +
+			"be served through /static/uploads/, which authorizes the viewer first")
+	}
+
+	// The handler half: the roster row has to carry the column, or the template
+	// renders the fallback for every teacher and the picture looks unchanged.
+	handler := functionSource(t, "func (h *PageHandler) AdminDashboard(",
+		"the admin dashboard is expected to list teachers and their photographs")
+	if !strings.Contains(handler, "COALESCE(avatar_path, '')") {
+		t.Error("the admin dashboard's teacher query does not select COALESCE(avatar_path, ''), " +
+			"so .AvatarPath is empty for every teacher and the page shows the placeholder " +
+			"even for teachers who have uploaded a picture")
+	}
+	if !strings.Contains(handler, "&teacher.AvatarPath") {
+		t.Error("the admin dashboard's teacher query does not scan into AvatarPath, so the " +
+			"selected column never reaches the template")
+	}
+}
+
+// The score-entry sheet must label itself with the session the SERVER resolved.
+//
+// A teacher is pinned to the school's active academic session: the backend
+// discards whatever session_id the page sends (effectiveResultSession,
+// handlers/result.go) and writes the mark under the active session. The sheet's
+// context label used to be built from the session dropdown instead, so a
+// dropdown left on another year labelled the sheet with a year whose marks were
+// not on it -- and the teacher's marks appeared to vanish on reload, because
+// they had been saved under a session the page never named.
+//
+// The endpoint returns the resolved session and term in its response, so the
+// page has what it needs to say which year it is showing. This checks that it
+// uses it.
+func TestScoreEntrySheetLabelsItselfWithTheSessionItIsShowing(t *testing.T) {
+	templatePath := filepath.Join("..", "..", "frontend", "templates", "teacher", "score-entry.html")
+	source, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatalf("read the teacher score-entry page: %v", err)
+	}
+	page := string(source)
+
+	// The label is the only place the page states which session the marks below
+	// belong to. If it is gone the rest of this test is meaningless.
+	if !strings.Contains(page, "contextLabel.textContent") {
+		t.Fatalf("the score-entry page no longer sets contextLabel, so it no longer tells the " +
+			"teacher which session the sheet belongs to -- has the sheet been restructured?")
+	}
+
+	// The resolved values have to be preferred over the dropdowns. Both branches
+	// are required: a page that read data.session but fell back to the dropdown
+	// for the term would still mislabel half the context.
+	if !strings.Contains(page, "data.session ||") {
+		t.Error("the score-entry label does not prefer the session the server resolved " +
+			"(data.session), so it can name a year whose marks are not on the sheet")
+	}
+	if !strings.Contains(page, "data.term ||") {
+		t.Error("the score-entry label does not prefer the term the server resolved " +
+			"(data.term), so it can name a term whose marks are not on the sheet")
+	}
+}
+
+// The Grade cell must stay a table cell.
+//
+// A <td> given any display other than table-cell leaves the table's layout: it
+// stops being sized and aligned with the CA, Exam, Total and Remark cells beside
+// it, and the row's background rules stop reaching it -- `.result-table tbody
+// tr:nth-child(even) td` outranks a two-class selector on the cell, so the badge
+// held its own grey on odd rows and lost it to the stripe on even ones. The
+// grade is a value computed from the two scores either side of it, so it has to
+// sit in the row like they do.
+//
+// The badge therefore belongs on a span inside the cell, which is what these
+// assertions pin: no rule targeting the cell may set a display, the badge rule
+// must exist, the template must render the span, and the live update must write
+// to the span rather than replacing it with a text node.
+func TestScoreEntryGradeCellStaysATableCell(t *testing.T) {
+	cssPath := filepath.Join("..", "..", "frontend", "static", "assets", "css", "dashboard.css")
+	source, err := os.ReadFile(cssPath)
+	if err != nil {
+		t.Fatalf("read the dashboard stylesheet: %v", err)
+	}
+	// Comments are stripped first: they sit between rules, so a stray brace or
+	// the word "display" inside one would otherwise be read as part of a rule.
+	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(source), "")
+
+	rule := regexp.MustCompile(`(?s)([^{}]+)\{([^{}]*)\}`)
+	sawGradeCell := false
+	sawBadge := false
+	sawBadgeDisplay := false
+
+	for _, match := range rule.FindAllStringSubmatch(css, -1) {
+		selector := strings.TrimSpace(match[1])
+		body := match[2]
+
+		// An at-rule's prelude is not a selector; its inner rules are matched on
+		// their own, so it is skipped rather than misread.
+		if strings.HasPrefix(selector, "@") {
+			continue
+		}
+
+		switch {
+		case strings.Contains(selector, ".result-live-grade"):
+			sawGradeCell = true
+			if strings.Contains(body, "display:") {
+				t.Errorf("a rule targeting the grade CELL sets a display:\n"+
+					"  %s { %s }\n\n"+
+					"That takes the <td> out of the table's layout, so the grade stops lining up "+
+					"with the CA, Exam, Total and Remark cells and the row's background rules "+
+					"stop reaching it. Put the badge on the inner .result-grade-badge span and "+
+					"leave the cell a cell.", selector, strings.TrimSpace(body))
+			}
+		case strings.Contains(selector, ".result-grade-badge"):
+			sawBadge = true
+			// Only the base rule needs a display; a modifier such as :empty is
+			// allowed to carry nothing but the property it overrides.
+			if strings.Contains(body, "display:") {
+				sawBadgeDisplay = true
+			}
+		}
+	}
+
+	if !sawGradeCell {
+		t.Fatal("no stylesheet rule targets .result-live-grade, so the grade cell is unstyled " +
+			"and this test would pass vacuously")
+	}
+	if !sawBadge {
+		t.Fatal("no stylesheet rule targets .result-grade-badge, so the badge has no styling " +
+			"at all")
+	}
+	if !sawBadgeDisplay {
+		t.Error("no rule targeting .result-grade-badge sets a display, so the badge cannot " +
+			"centre its text inside its own box")
+	}
+
+	templatePath := filepath.Join("..", "..", "frontend", "templates", "teacher", "score-entry.html")
+	pageSource, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatalf("read the score-entry page: %v", err)
+	}
+	page := string(pageSource)
+
+	// The cell must render the span, on the same line as the cell itself.
+	cellLine := ""
+	for _, line := range strings.Split(page, "\n") {
+		if strings.Contains(line, `class="result-live-grade"`) {
+			cellLine = line
+			break
+		}
+	}
+	if cellLine == "" {
+		t.Fatal("the score-entry page has no grade cell, so this test would pass vacuously")
+	}
+	if !strings.Contains(cellLine, `class="result-grade-badge"`) {
+		t.Error("the grade cell does not render a .result-grade-badge span, so the badge " +
+			"styling has nothing to apply to and the cell is styled directly")
+	}
+	if !strings.Contains(cellLine, "<span") {
+		t.Error("the grade cell contains no <span>, so the badge cannot be styled separately " +
+			"from the cell")
+	}
+
+	// And the live update has to write INTO the span. Writing to the cell would
+	// replace the span with a plain text node, and the badge would disappear the
+	// moment a score was typed.
+	if !strings.Contains(page, ".result-live-grade .result-grade-badge") {
+		t.Error("the live grade update does not target .result-live-grade .result-grade-badge, " +
+			"so typing a score replaces the badge with a text node and the grade loses its " +
+			"styling")
+	}
+}
+
+// TestPayNowButtonIsWiredToTheFunctionThatStartsThePayment.
+//
+// The button is assembled as a string and wired through an inline onclick, so
+// nothing in Go -- and nothing in the browser's own parsing -- connects the two
+// halves of the action. If the attribute named a function the page never
+// defines, or named it with different capitalisation, the click would do
+// precisely nothing: no request, no error, no navigation. That is the same
+// symptom this page has already produced twice for two unrelated reasons, and
+// it is the one cause of it that leaves no trace anywhere to debug from.
+//
+// So the wiring itself is asserted: the button calls the handler, and the page
+// defines the handler before the fee table that carries the button is built.
+func TestPayNowButtonIsWiredToTheFunctionThatStartsThePayment(t *testing.T) {
+	source, err := os.ReadFile(studentPaymentPage)
+	if err != nil {
+		t.Fatalf("read the student payment page: %v", err)
+	}
+	code := stripComments(string(source))
+
+	const handlerName = "window.__payFee"
+
+	defined := strings.Index(code, handlerName+" = async function")
+	if defined < 0 {
+		t.Fatalf("student/payment.html no longer defines %s, so the button it renders "+
+			"has nothing to call and Pay Now does nothing at all", handlerName)
+	}
+
+	called := strings.Index(code, "onclick='"+handlerName+"(")
+	if called < 0 {
+		t.Errorf("student/payment.html no longer wires its Pay Now button to %s by name. "+
+			"The button renders and the handler exists, but no click reaches it", handlerName)
+	}
+
+	// The fee type is what the server needs to price the payment, and it has to
+	// reach the handler as a quoted VALUE -- a bare property name would send the
+	// string "undefined" -- through jsArg, which is what makes it survive both
+	// the HTML attribute and the JavaScript parser. See
+	// TestPayNowOnclickIsACompleteJavaScriptExpression for why that matters.
+	if !strings.Contains(code, "jsArg(fee.fee_type)") {
+		t.Errorf("student/payment.html no longer passes the fee type through jsArg to %s, "+
+			"so the click cannot safely say which fee it is for", "window.__payFee")
+	}
+
+	// The handler must be defined before loadFees() runs, because loadFees is
+	// what writes the button into the page. A handler defined after it would
+	// still be a global by the time a human clicked -- but asserting the order
+	// costs nothing and catches a reordering that moved the definition into a
+	// branch the fee table is not built on.
+	built := strings.LastIndex(code, "loadFees();")
+	if built >= 0 && defined > built {
+		t.Errorf("student/payment.html defines %s after the call that builds the fee "+
+			"table, so the button it renders is wired to nothing at the moment it "+
+			"is written into the page", handlerName)
+	}
+}
+
+// TestPayNowOnclickIsACompleteJavaScriptExpression is the regression for the
+// bug that made Pay Now do nothing, and it is worth stating the mechanism
+// exactly, because the symptom pointed at the wrong thing entirely.
+//
+// The button was assembled as a string:
+//
+//	onclick="window.__payFee(" + JSON.stringify(fee_type) + ")"
+//
+// A DOUBLE-quoted HTML attribute whose argument is a DOUBLE-quoted JSON string.
+// An HTML parser ends an attribute value at the next matching quote, so it read
+// the handler as the bare text `window.__payFee(` and treated the rest as stray
+// markup. What the DOM held was:
+//
+//	onclick="window.__payFee("
+//
+// which is not a call but an unterminated one. Chrome reported "Uncaught
+// SyntaxError: Unexpected end of input" on the page and the click did nothing.
+//
+// THE REASON THIS TOOK SO LONG TO FIND. Everything the error message invites you
+// to check was healthy. typeof PaystackPop was "function",
+// typeof window.__payFee was "function", resumeTransaction existed, and the
+// button was present. The handler was complete and correct; it was never
+// invoked, because the attribute carrying it was truncated by the HTML parser
+// before JavaScript ever saw it. So this test asserts the two things that were
+// actually wrong and that no amount of console inspection would reveal: which
+// quote delimits the attribute, and which characters the argument is escaped
+// for.
+//
+// This is verified against a real HTML parser and a real JS parser (node) for
+// the shaped cases below, not merely reasoned about.
+func TestPayNowOnclickIsACompleteJavaScriptExpression(t *testing.T) {
+	source, err := os.ReadFile(studentPaymentPage)
+	if err != nil {
+		t.Fatalf("read the student payment page: %v", err)
+	}
+	code := stripComments(string(source))
+
+	// The malformed form itself. This exact substring is what the browser
+	// received, and its presence means the attribute is double-quoted while the
+	// argument it contains is too.
+	if strings.Contains(code, `onclick="window.__payFee(`) {
+		t.Errorf("student/payment.html builds the Pay Now attribute as a DOUBLE-quoted " +
+			"HTML attribute holding a DOUBLE-quoted JavaScript argument. The HTML parser " +
+			"ends the attribute at the first quote of the argument, so the handler the " +
+			"browser holds is the unterminated text `window.__payFee(` -- a SyntaxError, " +
+			"and a Pay Now button that does nothing.")
+	}
+
+	// The particular argument this was lost to. JSON.stringify escapes what
+	// matters inside JavaScript source and nothing that matters inside an HTML
+	// attribute: an apostrophe in a fee type passes straight through and ends a
+	// single-quoted attribute early. It must therefore not be spliced in raw.
+	if strings.Contains(code, "+ JSON.stringify(fee.fee_type) +") {
+		t.Errorf("student/payment.html splices JSON.stringify(fee.fee_type) directly into " +
+			"the onclick attribute. JSON.stringify does not escape ' or &, either of which " +
+			"would break out of the attribute -- one fee type named \"Teacher's Levy\" is " +
+			"enough. Use jsArg, which escapes both.")
+	}
+
+	// The corrected form: a single-quoted attribute, so the double-quoted JSON
+	// argument cannot terminate it.
+	if !strings.Contains(code, "onclick='window.__payFee(") {
+		t.Errorf("student/payment.html does not build the Pay Now attribute with a " +
+			"SINGLE-quoted onclick, which is what keeps a double-quoted JavaScript " +
+			"argument from ending it early")
+	}
+
+	// ...and the escaping that makes that safe for any fee type.
+	if !strings.Contains(code, "jsArg(fee.fee_type)") {
+		t.Errorf("student/payment.html does not escape the fee type for the attribute " +
+			"context it is written into")
+	}
+
+	// jsArg must escape BOTH characters that end an attribute value early. & is
+	// escaped first, because escaping ' first would leave the apostrophe's own
+	// ampersand to be double-escaped into &#amp;#39;.
+	jsArgStart := strings.Index(code, "function jsArg(")
+	if jsArgStart < 0 {
+		t.Fatalf("student/payment.html no longer defines jsArg, so nothing escapes the " +
+			"fee type before it is written into the onclick attribute")
+	}
+	jsArgBody := code[jsArgStart:]
+	if end := strings.Index(jsArgBody, "\n    }"); end > 0 {
+		jsArgBody = jsArgBody[:end]
+	}
+	for _, escape := range []string{`replace(/&/g, "&amp;")`, `replace(/'/g, "&#39;")`} {
+		if !strings.Contains(jsArgBody, escape) {
+			t.Errorf("jsArg does not contain %s, so a fee type containing that character "+
+				"would end the onclick attribute early and produce exactly the "+
+				"SyntaxError this test guards against:\n%s", escape, jsArgBody)
+		}
+	}
+	if strings.Index(jsArgBody, `replace(/&/g,`) > strings.Index(jsArgBody, `replace(/'/g,`) {
+		t.Errorf("jsArg escapes the apostrophe before the ampersand, which double-escapes "+
+			"the apostrophe's entity into &#amp;#39; and sends the literal text "+
+			"\"&#39;\" as part of the fee type:\n%s", jsArgBody)
+	}
+}

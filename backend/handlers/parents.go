@@ -11,6 +11,7 @@ import (
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
+	"school-backend/services"
 	"strconv"
 	"strings"
 	"time"
@@ -230,22 +231,80 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userName := req.Email
-	var count int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE reg_number = $1", req.ChildRegNumber).Scan(&count); err != nil {
+
+	// The child must exist before anything is written: both branches below need
+	// their students.id, and a registration naming a number no student holds is
+	// a typo rather than an account to create.
+	var childID int
+	if err := h.DB.QueryRow("SELECT id FROM students WHERE reg_number = $1", req.ChildRegNumber).Scan(&childID); err != nil {
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusBadRequest, "Child reg number not found")
+			return
+		}
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check child registration number")
 		return
 	}
-	if count == 0 {
-		writeJSONError(w, http.StatusBadRequest, "Child reg number not found")
-		return
-	}
-	var existingParentCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE email = $1 OR user_name = $1", req.Email).Scan(&existingParentCount); err != nil {
+
+	parentService := services.NewParentService(h.DB)
+
+	// AN EXISTING PARENT IS REUSED, NOT DUPLICATED.
+	//
+	// parents.email and parents.user_name are both UNIQUE, so one parent cannot
+	// hold two accounts -- and this lookup used to answer "Parent email already
+	// registered" with 409 and stop there, which left the office unable to
+	// register a SECOND child for a parent already on file. One parent may have
+	// any number of children; the relationship lives in parent_children, which is
+	// a many-to-many table, so the correct answer for a parent who already exists
+	// is to link the new child to that account.
+	//
+	// Reusing the account is also what keeps that parent's login working. The
+	// submitted password is deliberately NOT applied here: it was typed to create
+	// an account, and silently resetting the password of an account someone
+	// already uses would lock them out of it. Nothing on the existing row changes
+	// except the new parent_children link, so the children already linked to it
+	// are untouched.
+	var existingParentID int
+	err := h.DB.QueryRow("SELECT id FROM parents WHERE email = $1 OR user_name = $1", req.Email).Scan(&existingParentID)
+	if err != nil && err != sql.ErrNoRows {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check parent details")
 		return
 	}
-	if existingParentCount > 0 {
-		writeJSONError(w, http.StatusConflict, "Parent email already registered")
+
+	if existingParentID != 0 {
+		alreadyLinked, err := parentService.VerifyParentChildRelationship(existingParentID, childID)
+		if err != nil {
+			log.Printf("failed to check whether parent %d is already linked to child %d: %v", existingParentID, childID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to check the existing parent's children")
+			return
+		}
+		if !alreadyLinked {
+			// Idempotent by construction (ON CONFLICT DO NOTHING), so a duplicate
+			// registration of the same pair is a no-op rather than an error.
+			if err := parentService.LinkParentToStudent(existingParentID, childID); err != nil {
+				log.Printf("failed to link child %d to existing parent %d: %v", childID, existingParentID, err)
+				writeJSONError(w, http.StatusInternalServerError, "Failed to link the child to the existing parent")
+				return
+			}
+		}
+		log.Printf("parent registration for %q reused existing parent %d and linked child %q (new link: %t)",
+			req.Email, existingParentID, req.ChildRegNumber, !alreadyLinked)
+
+		// 200, not 201: no account was created, and saying otherwise would tell
+		// the office there is a new parent to chase when there is not. The
+		// message names the account that was reused for the same reason.
+		message := fmt.Sprintf("Child %s is already linked to the parent account for %s.", req.ChildRegNumber, req.Email)
+		if !alreadyLinked {
+			message = fmt.Sprintf("Child %s linked to the existing parent account for %s. That account's login and password were left unchanged.",
+				req.ChildRegNumber, req.Email)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(struct {
+			Message  string `json:"message"`
+			ParentID int    `json:"parent_id"`
+			Created  bool   `json:"created"`
+			Linked   bool   `json:"linked"`
+		}{Message: message, ParentID: existingParentID, Created: false, Linked: !alreadyLinked})
 		return
 	}
 
@@ -288,11 +347,20 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	// Automatically link the parent to the child they registered with, so
 	// the parent dashboard immediately shows real linked-child data instead
 	// of requiring a separate manual linking step.
-	if _, err := h.DB.Exec(
-		"INSERT INTO parent_children (parent_id, student_id) SELECT $1, id FROM students WHERE reg_number = $2 ON CONFLICT (parent_id, student_id) DO NOTHING",
-		parentID, parent.ChildRegNumber,
-	); err != nil {
-		log.Printf("Warning: failed to auto-link parent %d to child %q: %v", parentID, parent.ChildRegNumber, err)
+	//
+	// A failure here FAILS the request rather than being logged and stepped over.
+	// The old code logged a warning and returned 201 "Parent registered
+	// successfully", which put a green success box in front of the office for a
+	// parent whose dashboard would then say no child was linked -- a failed link
+	// presented as success, and the parent-facing symptom it produces is
+	// indistinguishable from the school never having linked them at all. Retrying
+	// the same registration now heals it: the email is on file by then, so the
+	// branch above links the child to the account that exists.
+	if err := parentService.LinkParentToStudent(parentID, childID); err != nil {
+		log.Printf("parent %d was created but linking child %d (%s) failed: %v", parentID, childID, parent.ChildRegNumber, err)
+		writeJSONError(w, http.StatusInternalServerError,
+			"The parent account was created, but linking the child to it failed. Please submit the same registration again.")
+		return
 	}
 
 	if err := email.SendWelcomeEmailToParent(parent); err != nil {
@@ -470,8 +538,27 @@ func (h *ParentHandler) GetParentChildren(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(children)
 }
 
-// LinkParentToChild links a parent to a student
+// LinkParentToChild links an existing student to an existing parent.
+//
+// ADMIN AND ADMIN STAFF ONLY. The route is already guarded, and this re-checks
+// anyway: attaching a student to a parent account is a change to who can see
+// that child's results and payments, and it must not rest on one line of route
+// registration staying correct. A parent reaching this would be attaching a
+// child to somebody.
+//
+// IT ADDS ONE ROW TO parent_children AND NOTHING ELSE. No parent account is
+// created, no existing parent is duplicated, no password is touched, and the
+// student's own record is not modified. It goes through the same ParentService
+// that RegisterParent uses, against the same table every other part of this
+// application reads a parent-child relationship from, so there is exactly one
+// mechanism for this and this endpoint is not a second one.
 func (h *ParentHandler) LinkParentToChild(w http.ResponseWriter, r *http.Request) {
+	role, ok := middleware.RoleFromContext(r)
+	if !ok || (role != "admin" && role != "staff") {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+
 	var req struct {
 		ParentID  int `json:"parent_id"`
 		StudentID int `json:"student_id"`
@@ -489,24 +576,57 @@ func (h *ParentHandler) LinkParentToChild(w http.ResponseWriter, r *http.Request
 
 	// Verify parent exists
 	var parentCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE id = $1", req.ParentID).Scan(&parentCount); err != nil || parentCount == 0 {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM parents WHERE id = $1", req.ParentID).Scan(&parentCount); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to check the parent")
+		return
+	}
+	if parentCount == 0 {
 		writeJSONError(w, http.StatusNotFound, "Parent not found")
 		return
 	}
 
-	// Verify student exists
+	// Verify student exists, and is one the children list will actually show.
+	//
+	// is_active mirrors the filter GetParentChildren reads with. Without it,
+	// linking a graduated or transferred student answers "linked successfully"
+	// and then displays nothing, which is indistinguishable from the add having
+	// failed -- the same silent-success problem the duplicate below had.
 	var studentCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE id = $1", req.StudentID).Scan(&studentCount); err != nil || studentCount == 0 {
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE id = $1 AND is_active = TRUE", req.StudentID).Scan(&studentCount); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to check the student")
+		return
+	}
+	if studentCount == 0 {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
 	}
 
-	// Create relationship
-	_, err := h.DB.Exec(
-		"INSERT INTO parent_children (parent_id, student_id) VALUES ($1, $2) ON CONFLICT (parent_id, student_id) DO NOTHING",
-		req.ParentID, req.StudentID,
-	)
+	parentService := services.NewParentService(h.DB)
+
+	// ALREADY LINKED IS AN ANSWER, NOT A SUCCESS.
+	//
+	// The insert below is idempotent (ON CONFLICT DO NOTHING), so a duplicate
+	// used to fall through to "Child linked successfully" having written
+	// nothing. The admin was told it worked, the child count did not move, and
+	// the only clue was the absence of the thing they had just been told they
+	// had done. Reporting the conflict is what makes the second click
+	// distinguishable from the first.
+	//
+	// 409 rather than 400: the request is well formed and both IDs are real.
+	// What conflicts is the state of the database, not the request.
+	alreadyLinked, err := parentService.VerifyParentChildRelationship(req.ParentID, req.StudentID)
 	if err != nil {
+		log.Printf("failed to check whether parent %d is already linked to student %d: %v", req.ParentID, req.StudentID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to check the existing link")
+		return
+	}
+	if alreadyLinked {
+		writeJSONError(w, http.StatusConflict, "This child is already linked to this parent.")
+		return
+	}
+
+	if err := parentService.LinkParentToStudent(req.ParentID, req.StudentID); err != nil {
+		log.Printf("failed to link student %d to parent %d: %v", req.StudentID, req.ParentID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to link parent to student")
 		return
 	}
@@ -514,7 +634,9 @@ func (h *ParentHandler) LinkParentToChild(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message": "Child linked successfully",
+		"message":    "Child linked successfully",
+		"parent_id":  req.ParentID,
+		"student_id": req.StudentID,
 	})
 }
 

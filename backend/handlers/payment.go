@@ -39,6 +39,59 @@ type PaymentHandler struct {
 	PaystackService paystackClient
 }
 
+// ---------------------------------------------------------------------------
+// SCHOOL PAYMENT CHARGE
+// ---------------------------------------------------------------------------
+
+// SCHOOL PAYMENT CHARGE
+// Increase this value here when the school wants to increase
+// the customer-facing payment charge.
+// This is separate from Paystack's own processing fee.
+//
+// WHAT THIS IS. The percentage the school adds on top of an outstanding fee
+// when a family pays online. It is the school's own charge, and the school
+// keeps it. It is NOT Paystack's processing fee: Paystack deducts its own fee
+// from what it settles to the school under the school's agreement with
+// Paystack, and nothing in this file models, adds or predicts that.
+//
+// CURRENT VALUE: 0 -- the school does not charge one today. Zero is therefore
+// the behaviour this application already had before this constant existed: a
+// family is asked for exactly the outstanding fee. It is written as a named,
+// documented constant rather than left implicit so that introducing a charge,
+// or changing one, is an edit to this one line and nothing else.
+//
+// HOW IT IS APPLIED. Once this is non-zero the charge is computed on the
+// SERVER, added exactly once, stored on the payment row as the amount the
+// family is paying, and included in the single amount sent to Paystack. The
+// browser is never asked for it, never computes it, and never sends it -- see
+// InitializePayment, which ignores any amount in the request body.
+//
+// RAISING IT. Set it to the percentage the school wants, e.g. 2.5 for two and
+// a half percent. It applies to payments initialized after the change; rows
+// already written keep the amount they were created with.
+const PaymentChargePercent = 0.0
+
+// chargeOn returns the school's charge on a base amount, for a given percentage.
+//
+// The percentage is a parameter rather than read straight from the constant so
+// that the arithmetic can be tested against values other than the one currently
+// configured -- otherwise "raising the charge changes the amount correctly"
+// could only ever be checked by editing the constant and rebuilding.
+func chargeOn(base, percent float64) float64 {
+	if percent <= 0 || base <= 0 {
+		return 0
+	}
+	return services.RoundToTwoDecimals(base * percent / 100)
+}
+
+// payableTotal is what the family is actually asked to pay: the outstanding fee
+// plus the school's charge. This is the ONE place the two are combined, and it
+// is computed from the database's own figure for what is owed -- never from
+// anything the browser supplied.
+func payableTotal(base, percent float64) float64 {
+	return services.RoundToTwoDecimals(base + chargeOn(base, percent))
+}
+
 func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.UserIDFromContext(r)
 	if !ok || strings.TrimSpace(userID) == "" {
@@ -123,6 +176,12 @@ type outstandingFee struct {
 	Outstanding float64 `json:"outstanding"`
 	SessionID   int     `json:"academic_session_id"`
 	TermID      int     `json:"term_id"`
+	// PendingApproval is how much of this fee is covered by payments Paystack
+	// has confirmed but the school has not yet approved. It is reported so the
+	// page can say so, and it is deliberately NOT added to AmountPaid: money
+	// the office has not accepted has not settled the fee, and folding it in
+	// here would move the balance on the gateway's word alone.
+	PendingApproval float64 `json:"pending_approval"`
 }
 
 // GetOutstandingFees returns the fee(s) due for the logged-in student's
@@ -179,8 +238,17 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		fee.TermID = termID
 
 		var paid float64
+		// BOTH conditions, and the second one is the whole point of
+		// approval_status. payment_status = 'success' means Paystack confirmed
+		// the money moved; approval_status = 'approved' means the school
+		// accepted the payment. A transaction that Paystack verified and no one
+		// at the school has reviewed yet is 'success' + 'pending', and it must
+		// NOT reduce what this student owes -- otherwise the balance moves on
+		// the gateway's word alone, which is exactly the bug this fixes. A
+		// rejected payment is 'success' + 'rejected' and likewise does not
+		// count, so the fee stays payable.
 		if err := h.DB.QueryRow(
-			"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success'",
+			"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
 			studentDBID, sessionID, termID, fee.FeeType,
 		).Scan(&paid); err != nil {
 			log.Printf("Error summing payments for fee %q: %v", fee.FeeType, err)
@@ -190,6 +258,21 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		if fee.Outstanding < 0 {
 			fee.Outstanding = 0
 		}
+
+		// What is sitting with the office. Reported separately, never added to
+		// AmountPaid -- see the field's own note. A failure here is logged and
+		// swallowed: this figure drives a line of explanatory text on the
+		// payment page, and losing it must not cost the student the fee table
+		// they came for.
+		var pending float64
+		if err := h.DB.QueryRow(
+			"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
+			studentDBID, sessionID, termID, fee.FeeType,
+		).Scan(&pending); err != nil {
+			log.Printf("Error summing payments awaiting approval for fee %q: %v", fee.FeeType, err)
+		}
+		fee.PendingApproval = services.RoundToTwoDecimals(pending)
+
 		fees = append(fees, fee)
 	}
 	// Checked rather than assumed away: this list is what a family is told they
@@ -205,10 +288,11 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 	// decided "Paid" from the mere absence of a pending payment -- so a student
 	// who had paid nothing at all showed as Paid. The rule now lives in one
 	// place and this endpoint and the dashboard both read it.
-	totalDue, totalPaid := 0.0, 0.0
+	totalDue, totalPaid, totalPending := 0.0, 0.0, 0.0
 	for _, fee := range fees {
 		totalDue += fee.AmountDue
 		totalPaid += fee.AmountPaid
+		totalPending += fee.PendingApproval
 	}
 	feeStatus, outstanding := services.StatusForTotals(totalDue, totalPaid)
 
@@ -223,11 +307,17 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		// are the answer to "does this student still owe money", computed by the
 		// same rule the dashboard and the payment status badge use, so the three
 		// cannot disagree about one student.
-		"status":      string(feeStatus),
-		"status_text": services.FeeStatusLabel(feeStatus),
-		"total_due":   services.RoundToTwoDecimals(totalDue),
-		"total_paid":  services.RoundToTwoDecimals(totalPaid),
-		"outstanding": outstanding,
+		//
+		// total_pending_approval is reported beside them and is NOT part of
+		// total_paid. It is money Paystack has confirmed and the school has not
+		// yet accepted: it explains why a fee still shows as outstanding to a
+		// student who has just paid, without pretending the payment settled.
+		"status":                 string(feeStatus),
+		"status_text":            services.FeeStatusLabel(feeStatus),
+		"total_due":              services.RoundToTwoDecimals(totalDue),
+		"total_paid":             services.RoundToTwoDecimals(totalPaid),
+		"total_pending_approval": services.RoundToTwoDecimals(totalPending),
+		"outstanding":            outstanding,
 	})
 }
 
@@ -295,7 +385,7 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 
 	var alreadyPaid float64
 	if err := h.DB.QueryRow(
-		"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success'",
+		"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
 		studentDBID, sessionID, termID, req.FeeType,
 	).Scan(&alreadyPaid); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check existing payments")
@@ -308,26 +398,100 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Guard against a student opening two payment attempts for the same fee
-	// at once: reuse a still-pending reference if one already exists and is
-	// recent, instead of creating an unbounded number of pending rows.
-	var existingReference string
-	_ = h.DB.QueryRow(
-		"SELECT payment_reference FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'pending' AND date_paid > NOW() - INTERVAL '30 minutes' ORDER BY id DESC LIMIT 1",
+	// A payment for this fee that Paystack has confirmed and the school has not
+	// decided about yet. Refuse to start a second transaction while one is
+	// waiting.
+	//
+	// This guard is a direct consequence of the approval rule, not a separate
+	// feature. Because a verified-but-unapproved payment deliberately does NOT
+	// reduce the outstanding balance (see the sum above), the fee still reads as
+	// fully owed -- so without this check the payment page would invite the
+	// student to pay the whole thing again, and a student following the page's
+	// own instructions would be charged twice for one fee. The money is already
+	// with Paystack; the correct next step is for the office to approve it, not
+	// for the family to pay again.
+	//
+	// A REJECTED payment does not block anything: it is not 'pending', so this
+	// query does not see it and the student is free to pay again. That is the
+	// behaviour the brief requires, and it falls out of the status rather than
+	// being special-cased.
+	var awaitingApproval float64
+	if err := h.DB.QueryRow(
+		"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
 		studentDBID, sessionID, termID, req.FeeType,
-	).Scan(&existingReference)
+	).Scan(&awaitingApproval); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to check existing payments")
+		return
+	}
+	if awaitingApproval > 0 {
+		writeJSONError(w, http.StatusConflict,
+			"A payment for this fee has been received and is waiting for the school to approve it. "+
+				"Your balance will update once it is approved. Please contact the school office if you have any questions.")
+		return
+	}
 
-	reference := existingReference
-	if reference == "" {
-		reference = fmt.Sprintf("RCCU-%d-%d", studentDBID, time.Now().UnixNano())
-		if _, err := h.DB.Exec(
-			"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_reference, payment_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, 'paystack', $7, 'pending', $8, $9, $10, 'paystack')",
-			studentDBID, studentRegNumber, studentClass, studentName, studentName, outstanding, reference, req.FeeType, sessionID, termID,
-		); err != nil {
-			log.Printf("failed to create pending payment for student %d: %v", studentDBID, err)
-			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
-			return
-		}
+	// What the family is actually asked to pay: the outstanding fee plus the
+	// school's own charge (see PaymentChargePercent). Computed once, here, from
+	// the fee structure in the database -- the request body carries only a fee
+	// type, and there is no amount in it to trust or to ignore.
+	total := payableTotal(outstanding, PaymentChargePercent)
+
+	// EVERY ATTEMPT GETS A REFERENCE OF ITS OWN.
+	//
+	// This used to reuse a still-pending reference from the previous thirty
+	// minutes, on the reasoning that a student who clicked Pay Now twice should
+	// not leave two pending rows behind. Reusing it meant handing Paystack a
+	// reference it had already been given, and Paystack refuses that. Its own
+	// documented answer to a repeated reference is "Duplicate charge request for
+	// reference -- you're attempting to use a transaction reference that has
+	// previously been used", and the remedy it gives is to create the transaction
+	// with a NEW reference.
+	//
+	// That refusal is what the student saw as "Pay Now does nothing". The
+	// initialize call failed, this handler answered 502, and the page showed the
+	// failure instead of navigating -- so the click produced no checkout. It
+	// followed the fix that removed Paystack's inline checkout from the page,
+	// because that fix removed the browser's half of the duplicate and left this,
+	// the server's half, in place. Any student who abandoned the checkout and
+	// came back inside the half hour, or who clicked twice, took this path.
+	//
+	// So the reference is always new. What the old guard was protecting -- an
+	// unbounded pile of pending rows, and no way to tell which attempt is the
+	// live one -- is kept by retiring the superseded attempts instead of reusing
+	// them. 'abandoned' is the status migration 010 already defines for this, and
+	// it is deliberately NOT terminal: reconcilePayment accepts it and will still
+	// move the row to 'success' if Paystack later confirms the money moved (see
+	// the note there). Retiring a row therefore cannot lose a payment a student
+	// actually made. It only stops that row counting as the live attempt.
+	if _, err := h.DB.Exec(
+		"UPDATE payments SET payment_status = 'abandoned' WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'pending'",
+		studentDBID, sessionID, termID, req.FeeType,
+	); err != nil {
+		log.Printf("failed to retire the superseded pending payments for student %d: %v", studentDBID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+		return
+	}
+
+	reference := fmt.Sprintf("RCCU-%d-%d", studentDBID, time.Now().UnixNano())
+	// amount_paid is written here as the amount this attempt is FOR -- the
+	// outstanding fee plus the school's charge -- and it is the figure
+	// reconcilePayment later compares Paystack's answer against. Storing the
+	// total, not the base fee, is what keeps the comparison honest once
+	// PaymentChargePercent is non-zero.
+	//
+	// approval_status starts at 'pending' and is named here explicitly rather
+	// than left to the column's DEFAULT. The default is 'approved' for the sake
+	// of every row that existed before migration 022, and a NEW payment must
+	// never inherit it: this attempt has not been paid, let alone approved.
+	// Starting it at 'pending' means the only way a row can ever become
+	// 'approved' is the Main Admin putting it there.
+	if _, err := h.DB.Exec(
+		"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack')",
+		studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID,
+	); err != nil {
+		log.Printf("failed to create pending payment for student %d: %v", studentDBID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+		return
 	}
 
 	// Where Paystack sends the student after they pay. In any real deployment
@@ -347,13 +511,23 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// Round rather than truncate when converting to kobo, and use the shared
 	// conversion so this amount and the one VerifyPayment checks against are
 	// computed identically. See helpers.NairaToKobo for why that matters.
-	amountKobo := helpers.NairaToKobo(outstanding)
+	//
+	// This is the ONLY naira-to-kobo conversion on this path. The figure it is
+	// given is already the final one (base + school charge, combined once by
+	// payableTotal), so nothing downstream multiplies by 100 again: the value
+	// returned to the page as amount_kobo is this same variable, not a
+	// re-derivation of it.
+	amountKobo := helpers.NairaToKobo(total)
 	if amountKobo <= 0 {
 		writeJSONError(w, http.StatusBadRequest, "There is nothing outstanding for this fee")
 		return
 	}
 
-	authorizationURL, _, err := h.PaystackService.InitializeTransaction(studentEmail, amountKobo, reference, callbackURL, map[string]interface{}{
+	// accessCode is what Popup V2 needs. It is not a secret -- Paystack issues
+	// it for this one transaction and it is useless without the public key --
+	// but it is what lets the page open the checkout for the transaction THIS
+	// server created instead of creating one of its own.
+	authorizationURL, accessCode, err := h.PaystackService.InitializeTransaction(studentEmail, amountKobo, reference, callbackURL, map[string]interface{}{
 		"student_id": studentDBID,
 		"reg_number": studentRegNumber,
 		"fee_type":   req.FeeType,
@@ -373,10 +547,23 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
+		// Still returned, and still the address Paystack itself considers the
+		// checkout for this transaction. The page falls back to it only if the
+		// popup cannot be opened at all.
 		"authorization_url": authorizationURL,
-		"reference":         reference,
-		"amount":            outstanding,
-		"public_key":        strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
+		// What Popup V2 opens with. resumeTransaction RESUMES the transaction
+		// this server just created; it does not create a second one, so there is
+		// exactly one Paystack transaction per click and the amount below is the
+		// amount Paystack already holds.
+		"access_code": accessCode,
+		"reference":   reference,
+		// The authoritative amount -- naira and the smallest currency unit. The
+		// page prints these; it does not compute them, and it never sends an
+		// amount back.
+		"amount":      total,
+		"amount_kobo": amountKobo,
+		"email":       studentEmail,
+		"public_key":  strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
 	})
 }
 
@@ -535,9 +722,70 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 	// 'abandoned' is deliberately not terminal here: a transaction Paystack
 	// reported as abandoned can still settle later, and this must be able to
 	// record that.
+	//
+	// WHAT THIS STATEMENT NO LONGER DOES, AND WHY IT MATTERS MORE THAN WHAT IT
+	// WRITES. It used to set approved_by = 'paystack' and approved_at = NOW()
+	// alongside payment_status = 'success', which recorded the payment gateway's
+	// confirmation AS the school's approval of it. It no longer touches either
+	// column. Approving a payment is a decision only the Main Admin can make,
+	// and Paystack -- which is a payment processor, not a member of this school's
+	// staff -- is not an approving authority. Removing those two arguments is the
+	// fix; the approval columns are now written in exactly one place, in
+	// UpdatePaymentStatus.
+	//
+	// The approval_status expression states the rule directly rather than
+	// relying on the terminal-state check above to enforce it:
+	//
+	//   - an already-'approved' row stays approved. Paystack redelivers
+	//     charge.success for days, and a duplicate delivery must never move a
+	//     payment the school has accepted back into the queue. This holds even
+	//     if the short-circuit above is ever changed.
+	//   - a payment this call has just verified becomes 'pending' -- verified by
+	//     Paystack, awaiting the school's decision. That is the state the admin
+	//     payment queue is made of.
+	//   - anything else (a failed charge, an abandoned one) says nothing about
+	//     approval and leaves the column exactly as it found it.
+	//
+	// THE ::varchar CAST IS LOAD-BEARING, and it is not decoration. Without it
+	// this statement does not run at all: PostgreSQL refuses to prepare it with
+	//
+	//     ERROR: inconsistent types deduced for parameter $1 (SQLSTATE 42P08)
+	//     DETAIL: text versus character varying
+	//
+	// because $1 appears in two contexts that deduce different types. In
+	// "SET payment_status = $1" the parameter is deduced from the assignment
+	// target, and payments.payment_status is VARCHAR(20), so $1 becomes
+	// character varying. In "WHEN $1 = 'success'" both sides start out unknown,
+	// so PostgreSQL resolves the = through the text operator and $1 becomes
+	// text. A parameter can only have one type, and the two answers disagree,
+	// so the statement is rejected before it touches a row. That failure lands
+	// on the student: the verify callback answers 500 and the payment page
+	// reports that the payment could not be confirmed, for a charge that
+	// succeeded.
+	//
+	// The cast pins the second occurrence to the column's own type, which is
+	// what the Go argument already is: newStatus is one of the
+	// models.PaymentStatus* strings and payment_status is VARCHAR(20). Casting
+	// the OTHER occurrence instead would not help -- it is already unambiguous
+	// -- and casting parameters that are not ambiguous would be noise.
+	//
+	// This is the only cast in the statement on purpose. $2 is BOOLEAN from
+	// payment_succeed, $3 is TEXT from gateway_response and $4 is INTEGER from
+	// id, and each of those appears exactly once, so each has a single
+	// deduction and nothing to disagree with.
 	res, err := h.DB.Exec(
-		"UPDATE payments SET payment_status = $1, payment_succeed = $2, verified_at = NOW(), gateway_response = $3, approved_by = $4, approved_at = $5 WHERE id = $6 AND payment_status NOT IN ('success', 'failed')",
-		newStatus, succeeded, rawResponse, sqlNullableApprovedBy(succeeded), sqlNullableApprovedAt(succeeded), payment.ID,
+		`UPDATE payments
+		    SET payment_status = $1,
+		        payment_succeed = $2,
+		        verified_at = NOW(),
+		        gateway_response = $3,
+		        approval_status = CASE
+		            WHEN approval_status = 'approved' THEN 'approved'
+		            WHEN $1::varchar = 'success' THEN 'pending'
+		            ELSE approval_status
+		        END
+		  WHERE id = $4 AND payment_status NOT IN ('success', 'failed')`,
+		newStatus, succeeded, rawResponse, payment.ID,
 	)
 	if err != nil {
 		return "", fmt.Errorf("record payment verification: %w", err)
@@ -548,9 +796,8 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 	}
 	if affected == 0 {
 		// Someone else settled this payment between our read and our write.
-		// Their result is the one that was recorded and they have already sent
-		// the receipt, so this call must not send a second one -- it reports
-		// the status that actually won.
+		// Their result is the one that was recorded, so this call must not
+		// notify anyone -- it reports the status that actually won.
 		var settled string
 		if err := h.DB.QueryRow("SELECT payment_status FROM payments WHERE id = $1", payment.ID).Scan(&settled); err != nil {
 			return "", fmt.Errorf("re-read settled payment: %w", err)
@@ -558,64 +805,128 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 		return settled, nil
 	}
 
-	if succeeded {
-		h.notifyPaymentSuccess(payment)
-	}
+	// NO RECEIPT IS SENT HERE, and its absence is the point of this whole change.
+	//
+	// This is the moment Paystack confirms the money moved. It is not the moment
+	// the school accepted the payment, and the receipt is the school telling the
+	// family that the fee is settled. Sending it from here is what told a student
+	// their balance was clear before any member of staff had seen the payment.
+	//
+	// The receipt now goes out from UpdatePaymentStatus, on the one transition
+	// that actually means "the school approved this" -- see notifyPaymentApproved.
 
 	return newStatus, nil
 }
 
-// notifyPaymentSuccess sends the receipt. It is called only by the one caller
-// that actually moved the payment into 'success', so a payment produces exactly
-// one notification no matter how many webhooks or callback requests arrive.
+// notifyPaymentReceipt is the mail seam for the payment receipt path.
 //
-// A failure here is logged and swallowed on purpose: the money is recorded in
-// PostgreSQL by the time this runs, and turning a mail outage into a failed
-// payment would be a far worse outcome than a receipt that never arrived.
-func (h *PaymentHandler) notifyPaymentSuccess(payment models.Payment) {
+// It is a variable rather than a direct call for the same reason
+// notifyStudentAndParent is one (see handlers/registration.go): the property
+// that matters most about a payment receipt is how MANY of them one payment
+// produces, and counting them is the only way to assert it. It also keeps the
+// suite off SMTP -- a test of the approval path must not reach a mail server.
+//
+// Production always routes through the notification service, which decides who
+// is told and leaves the message itself to the email package. Nothing outside a
+// test assigns this.
+var notifyPaymentReceipt = func(db *sql.DB, student models.Student, payment models.Payment) error {
+	return services.NewNotificationService(db).NotifyPayment(student, payment)
+}
+
+// notifyPaymentApproved sends the receipt, and it is sent from exactly one
+// place: the Main Admin's approval, in UpdatePaymentStatus.
+//
+// WHY IT MOVED. This used to run the instant reconcilePayment wrote 'success',
+// which is Paystack's confirmation and not the school's. The student and their
+// parent were told the payment had gone through before anyone at the school had
+// looked at it, and the message said the payment was successful at a point when
+// the only thing that had happened was that a card had been charged.
+//
+// It is called from inside the branch that has just moved a payment INTO
+// 'approved' -- the UPDATE there is guarded so that re-approving an
+// already-approved payment affects no rows, which is what keeps a repeated
+// approval, or a duplicate webhook, from producing a second receipt.
+//
+// WHO SAYS WHAT. Nothing here composes a message. This handler's job is to
+// identify the event and the family it concerns -- the student the payment was
+// made for, and the payment itself -- and hand both to the notification
+// service, which routes the student to email.SendPaymentReceipt and each linked
+// parent to email.SendPaymentReceiptToParent. Those two functions are the only
+// definitions of what a receipt says, which is why the payment row read for
+// this call carries the fields they print rather than only the ones this
+// function used to interpolate itself.
+//
+// A failure here is logged and swallowed on purpose: the decision is already
+// recorded in PostgreSQL by the time this runs, and turning a mail outage into a
+// failed approval would be a far worse outcome than a receipt that never arrived.
+func (h *PaymentHandler) notifyPaymentApproved(payment models.Payment) {
 	var student models.Student
 	if err := h.DB.QueryRow("SELECT id, full_name, email, reg_number FROM students WHERE id = $1", payment.StudentID).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber); err != nil {
 		log.Printf("Warning: could not load student %d to send a payment receipt for reference %s: %v", payment.StudentID, payment.PaymentReference, err)
 		return
 	}
-	body := fmt.Sprintf("Dear %s,\n\nYour payment of %.2f (%s) was successful.\nReference: %s\n\nThank you.\n\nRegards,\nRichsteve Academy", student.FullName, payment.AmountPaid, payment.FeeType, payment.PaymentReference)
-	// Sent through the package's mail seam (see handlers/registration.go) rather
-	// than straight to helpers.NotifyStudentAndParent, so a test can count the
-	// receipts. Counting them is the only way to prove the property that matters
-	// most here: one payment produces exactly one receipt, however many webhooks
-	// or callback requests arrive for it.
-	if err := notifyStudentAndParent(h.DB, student, "Payment Successful", body); err != nil {
+
+	// Sent through the package's mail seam rather than straight to the mailer,
+	// so a test can count the receipts. Counting them is the only way to prove
+	// the property that matters most here: one payment produces exactly one
+	// receipt, however many webhooks or callback requests arrive for it.
+	if err := notifyPaymentReceipt(h.DB, student, payment); err != nil {
 		log.Printf("Warning: payment receipt notification failed: %v", err)
 	}
 }
 
-func sqlNullableApprovedBy(success bool) interface{} {
-	if success {
-		return "paystack"
-	}
-	return ""
-}
-
-func sqlNullableApprovedAt(success bool) interface{} {
-	if success {
-		return time.Now()
-	}
-	return nil
-}
-
+// UpdatePaymentStatus records the Main Admin's decision about a payment.
+//
+// THIS IS THE ONLY PLACE approval_status IS EVER WRITTEN, and it is the only
+// place approved_by and approved_at are ever written. That is deliberate: the
+// Paystack path used to write them too, which is what made a gateway
+// confirmation indistinguishable from the school accepting a payment. Approving
+// a payment is a decision a person at the school makes, so it is recorded in one
+// handler that only that person can reach.
+//
+// AUTHORIZATION. Only the main admin. The route is registered with
+// RequireAnyRole("admin") and this handler re-checks the role, so the
+// restriction holds even for a caller who never loads the admin page. Admin
+// staff, teachers, students and parents are all refused with 403 here -- not
+// merely hidden from the button that would call it. Hiding a control is a
+// user-interface decision; this is an authorization decision, and it is made
+// server-side.
+//
+// WHAT A DECISION DOES, AND WHAT IT DELIBERATELY DOES NOT.
+//
+//	approved -> approval_status = 'approved', approved_by = the authenticated
+//	            admin, approved_at = NOW(). The amount starts counting toward
+//	            the student's paid balance, and the receipt is sent -- once.
+//	rejected -> approval_status = 'rejected'. Nothing else. In particular
+//	            payment_status stays 'success' and payment_succeed stays true,
+//	            because Paystack genuinely did settle the transaction and the
+//	            school refusing the payment is not the same event as the gateway
+//	            failing to charge it. Writing 'failed' here -- which this handler
+//	            used to do -- would record a settled transaction as a denied one,
+//	            would take the payment out of the office's queue forever (both
+//	            'success' and 'failed' are terminal in reconcilePayment), and
+//	            would leave a genuine payment with no record that it happened.
+//	            A rejected payment simply does not count toward the balance, so
+//	            the fee stays outstanding and can be paid again.
+//
+// RE-APPROVAL IS SUPPORTED. rejected -> approved is allowed and is the reason
+// the receipt is tied to the transition rather than to the request: the UPDATE
+// below matches only rows that are not already at the requested status, so a
+// payment moves into 'approved' at most once and produces at most one receipt,
+// while still being able to get there from 'rejected'.
 func (h *PaymentHandler) UpdatePaymentStatus(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.UserIDFromContext(r)
 	if !ok || strings.TrimSpace(userID) == "" {
 		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
+	// The main admin, and only the main admin. Checked here as well as on the
+	// route so the answer does not depend on how this handler was wired up.
 	if role, _ := middleware.RoleFromContext(r); role != "admin" {
 		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}
-	var req struct {
-		PaymentSucceed bool `json:"payment_succeed"`
-	}
+
 	paymentID := mux.Vars(r)["id"]
 	if paymentID == "" {
 		paymentID = r.URL.Query().Get("id")
@@ -624,58 +935,127 @@ func (h *PaymentHandler) UpdatePaymentStatus(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Payment ID is required", http.StatusBadRequest)
 		return
 	}
+
+	var req struct {
+		ApprovalStatus string `json:"approval_status"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	// payment_status moves in lockstep with payment_succeed.
+	// An explicit decision, and only one of the two this endpoint can record.
+	// 'pending' is not accepted: it is the state a payment starts in, and a
+	// request that could set it would be a way to push an approved payment back
+	// into the queue -- the one transition the brief rules out, and the one a
+	// duplicate Paystack delivery must never cause either.
+	decision := strings.ToLower(strings.TrimSpace(req.ApprovalStatus))
+	if decision != models.PaymentApprovalApproved && decision != models.PaymentApprovalRejected {
+		writeJSONError(w, http.StatusBadRequest,
+			`approval_status must be "approved" or "rejected"`)
+		return
+	}
+
+	// The WHERE clause carries three rules at once.
 	//
-	// This is not decoration. Migration 010 declares payment_status the
-	// authoritative, server-set state of a transaction, and every balance
-	// calculation filters on it -- GetOutstandingFees and InitializePayment both
-	// sum only rows WHERE payment_status = 'success'. Setting payment_succeed
-	// alone left the row at 'pending', so approving a payment here showed
-	// "Approved" in the office's payment list while the student's outstanding
-	// balance did not move at all: they still appeared to owe the full amount
-	// and could pay the same fee a second time.
-	query := "UPDATE payments SET payment_succeed = $1, payment_status = 'failed', approved_by = '', approved_at = NULL WHERE id = $2"
-	args := []interface{}{req.PaymentSucceed, paymentID}
-	if req.PaymentSucceed {
-		query = "UPDATE payments SET payment_succeed = $1, payment_status = 'success', approved_by = 'admin', approved_at = NOW() WHERE id = $2"
-	}
-	result, err := h.DB.Exec(query, args...)
+	//   payment_status = 'success' -- only a transaction Paystack actually
+	//     confirmed can be approved or rejected. Without it, a pending or
+	//     abandoned attempt could be marked approved, and it would then count
+	//     toward the student's balance without a naira having moved.
+	//
+	//   approval_status IS DISTINCT FROM $1 -- the row is not already in the
+	//     state being requested. This is what makes a repeated approval produce
+	//     no rows and therefore no second receipt, while still allowing
+	//     rejected -> approved. It is the same shape of guard as the conditional
+	//     UPDATE in reconcilePayment: the database decides who moved the row,
+	//     and only the caller that moved it notifies anyone.
+	//
+	//   approved_by is set from the authenticated caller's identity, never from
+	//     the request body. There is no field in the payload a client could use
+	//     to claim it approved something.
+	result, err := h.DB.Exec(
+		"UPDATE payments SET approval_status = $1, approved_by = $2, approved_at = NOW() WHERE id = $3 AND payment_status = 'success' AND approval_status IS DISTINCT FROM $1",
+		decision, userID, paymentID,
+	)
 	if err != nil {
-		http.Error(w, "Payments details Not Found", http.StatusNotFound)
+		log.Printf("failed to record the approval decision for payment %s: %v", paymentID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update the payment")
 		return
 	}
-	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
-		http.Error(w, "Payment details not found", http.StatusNotFound)
+	affected, err := result.RowsAffected()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update the payment")
 		return
 	}
-	if req.PaymentSucceed {
+
+	if affected == 0 {
+		// No row moved, and there are exactly three reasons that can happen.
+		// They are told apart by reading the row rather than assumed, because
+		// "already decided" is a success and "never paid" is not.
+		var status, approval string
+		if err := h.DB.QueryRow(
+			"SELECT payment_status, approval_status FROM payments WHERE id = $1", paymentID,
+		).Scan(&status, &approval); err != nil {
+			writeJSONError(w, http.StatusNotFound, "Payment not found")
+			return
+		}
+		switch {
+		case status != models.PaymentStatusSuccess:
+			// Refused, and named as such. This is the case that stops an
+			// unpaid attempt being approved into the student's balance.
+			writeJSONError(w, http.StatusConflict,
+				"This payment has not been confirmed by Paystack, so it cannot be approved or rejected.")
+			return
+		case approval == decision:
+			// Already in this state. Reported as success rather than as an
+			// error: the office asked for a state the payment is already in,
+			// which is the outcome they wanted. Nothing was written and, in
+			// particular, no second receipt was sent.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"message":         "Payment already " + decision + "; nothing changed",
+				"approval_status": approval,
+			})
+			return
+		default:
+			writeJSONError(w, http.StatusInternalServerError, "Failed to update the payment")
+			return
+		}
+	}
+
+	// The row moved. Only an approval produces a receipt -- a rejection is the
+	// school declining a payment, and a "your payment was approved" email is
+	// the last thing a family should get for one.
+	if decision == models.PaymentApprovalApproved {
+		// The columns read here are the ones the RECEIPTS print, because this
+		// row is what gets handed to the mailer: email.SendPaymentReceipt and
+		// email.SendPaymentReceiptToParent report the payer, the method, the
+		// date and the outcome alongside the amount. Reading only the amount and
+		// the reference -- which is all the message this handler used to compose
+		// needed -- would leave those blank in the receipt a family receives.
+		//
+		// payment_succeed comes back true here by construction: the UPDATE above
+		// only moves rows with payment_status = 'success', and reconcilePayment
+		// writes that together with payment_succeed. It is read rather than
+		// assumed so the receipt reports the stored outcome.
 		var payment models.Payment
-		if err := h.DB.QueryRow("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, COALESCE(approved_by, ''), approved_at FROM payments WHERE id = $1", paymentID).Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
-			http.Error(w, "Payment details not found", http.StatusNotFound)
-			return
-		}
-		var student models.Student
-		if err := h.DB.QueryRow("SELECT id, full_name, email, reg_number FROM students WHERE id = $1", payment.StudentID).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber); err != nil {
-			http.Error(w, "Student details not found", http.StatusNotFound)
-			return
-		}
-		status := "failed"
-		if payment.PaymentSucceed {
-			status = "successful"
-		}
-		body := fmt.Sprintf("Dear %s,\n\nYour payment of %.2f is %s.\nPayment method: %s\n\nRegards,\nRichsteve Academy", student.FullName, payment.AmountPaid, status, payment.PaymentMethod)
-		if err := helpers.NotifyStudentAndParent(h.DB, student, "Payment Update", body); err != nil {
-			log.Printf("Warning: payment notification failed: %v", err)
+		if err := h.DB.QueryRow(
+			"SELECT id, student_id, paid_by, amount_paid, date_paid, payment_succeed, payment_method, fee_type, payment_reference FROM payments WHERE id = $1", paymentID,
+		).Scan(&payment.ID, &payment.StudentID, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.FeeType, &payment.PaymentReference); err != nil {
+			// The decision IS recorded; only the receipt could not be prepared.
+			// Failing the request here would tell the office the approval did not
+			// happen when it did.
+			log.Printf("Warning: payment %s was approved but could not be read back to send a receipt: %v", paymentID, err)
+		} else {
+			h.notifyPaymentApproved(payment)
 		}
 	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(struct {
-		Message string `json:"message"`
-	}{Message: "Payment status updated successfully"})
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message":         "Payment " + decision,
+		"approval_status": decision,
+	})
 }

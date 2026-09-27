@@ -35,11 +35,22 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 	teacher.FullName = strings.TrimSpace(teacher.FullName)
 	teacher.Email = strings.TrimSpace(teacher.Email)
 	teacher.EmployeeRole = strings.TrimSpace(teacher.EmployeeRole)
+	teacher.Subject = strings.TrimSpace(teacher.Subject)
 	if teacher.EmployeeRole == "" {
 		teacher.EmployeeRole = "Subject Teacher"
 	}
-	if teacher.FullName == "" || teacher.Email == "" || strings.TrimSpace(teacher.Subject) == "" {
-		writeJSONError(w, http.StatusBadRequest, "Name, email, and subject are required")
+	// Subject is NOT required.
+	//
+	// teachers.subject is a single free-text label kept for display only. What
+	// actually decides which subjects a teacher may enter marks for is
+	// teacher_assignments, which is a many-to-many table: one teacher holds any
+	// number of (class, subject) pairs. Requiring a subject here made the
+	// registration form assert a one-teacher-one-subject relationship the data
+	// model does not have, and it blocked registering a teacher before the
+	// timetable that gives them their subjects has been drawn up. The office can
+	// leave it blank and fill it in later; the column accepts an empty string.
+	if teacher.FullName == "" || teacher.Email == "" {
+		writeJSONError(w, http.StatusBadRequest, "Name and email are required")
 		return
 	}
 	teacher.UserName = teacher.Email // login identity is the email; no separate username is collected
