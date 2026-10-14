@@ -414,7 +414,7 @@
         '<td><input type="number" inputmode="decimal" min="0" max="30" step="0.5" value="' + Number(student.ca_score || 0) + '" data-student-id="' + Number(student.id) + '" data-field="ca_score" aria-label="CA score for ' + name + '"' + locked + ' /></td>' +
         '<td><input type="number" inputmode="decimal" min="0" max="70" step="0.5" value="' + Number(student.exam_score || 0) + '" data-student-id="' + Number(student.id) + '" data-field="exam_score" aria-label="Exam score for ' + name + '"' + locked + ' /></td>' +
         '<td class="result-live-total" data-student-id="' + Number(student.id) + '">' + Number(student.total_score || 0) + '</td>' +
-        '<td class="result-live-grade" data-student-id="' + Number(student.id) + '">' + esc(student.grade || '') + '</td>' +
+        '<td class="result-live-grade" data-student-id="' + Number(student.id) + '"><span class="result-grade-badge">' + esc(student.grade || '') + '</span></td>' +
         '<td class="result-live-remark" data-student-id="' + Number(student.id) + '">' + esc(student.remark || '') + '</td>' +
         saveCell +
         '</tr>';
@@ -445,7 +445,10 @@
       const grade = gradeFor(total);
       const remark = remarkFor(grade);
       rowEl.querySelector('.result-live-total').textContent = total;
-      rowEl.querySelector('.result-live-grade').textContent = grade;
+      // The grade lives in a badge span inside the cell, so the cell keeps its
+      // table layout. Writing to the badge rather than the cell is what leaves
+      // the span in place instead of replacing it with a bare text node.
+      rowEl.querySelector('.result-live-grade .result-grade-badge').textContent = grade;
       rowEl.querySelector('.result-live-remark').textContent = remark;
       const caBad = caInput.value !== '' && (ca < 0 || ca > 30);
       const examBad = examInput.value !== '' && (exam < 0 || exam > 70);
@@ -517,8 +520,13 @@
         }
 
         subjectLabel.textContent = subjectSelect.options[subjectSelect.selectedIndex]?.text || '';
-        const sessionText = sessionSelect.options[sessionSelect.selectedIndex]?.text || '';
-        const termText = termSelect.options[termSelect.selectedIndex]?.text || '';
+        // The label names the session and term the SERVER resolved, not the ones
+        // the dropdowns happen to show. A teacher is pinned to the school's
+        // active session -- the backend discards whatever session_id the page
+        // sends -- so a dropdown left on another year would otherwise label the
+        // sheet with a year whose marks are not on it.
+        const sessionText = data.session || sessionSelect.options[sessionSelect.selectedIndex]?.text || '';
+        const termText = data.term || termSelect.options[termSelect.selectedIndex]?.text || '';
         contextLabel.textContent = classSelect.options[classSelect.selectedIndex].text + ' · ' + sessionText + ' · ' + termText;
 
         tbody.innerHTML = students.map(renderRow).join('');

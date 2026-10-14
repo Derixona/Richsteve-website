@@ -37,6 +37,30 @@ import (
 // has not yet acknowledged, and it does not settle a fee. Both are the same
 // sources PaymentHandler.GetOutstandingFees already uses, so the dashboard figure
 // and the payment page figure cannot disagree.
+//
+// A PAYMENT SETTLES THE FEE IT WAS MADE FOR, AND ONLY THAT FEE. The paid total
+// is scoped to fee types the school is CURRENTLY billing -- payments are joined
+// to fee_structures on fee_type, so money recorded against a fee type that no
+// longer has a structure does not reduce the balance on a different one.
+//
+// That scoping is what actually makes the dashboard and the payment page agree,
+// and it was missing. GetOutstandingFees nets per fee type; this function
+// summed every approved payment in the session and term regardless of fee type,
+// against a TotalDue built only from the structures that still exist. Deleting a
+// fee structure -- which the admin fee page does, and which the school will do
+// whenever a fee is renamed or re-priced -- therefore left its payments counting
+// against whatever was left. Concretely, on the school's live data a student
+// billed 20,000 for "School Fees" showed PAID with nothing outstanding on the
+// dashboard, because 27,500 of approved payments made for PTA Levy, TextBook,
+// DUES and other since-deleted fee types were paying down the School Fees bill,
+// while the payment page correctly showed 10,000 still owed for it.
+//
+// A student cannot pay a "PTA Levy" bill with money they paid towards "School
+// Fees", and the reverse is equally true. Payments for a fee type the school has
+// stopped billing are not destroyed or hidden by this -- they remain in the
+// student's payment history and on their receipts. They simply stop settling a
+// different fee. Reconciling that money is an office decision about a fee the
+// school no longer raises, not something a balance query should decide silently.
 
 // FeeStatus is the display status derived from a balance.
 type FeeStatus string
@@ -74,7 +98,10 @@ type FeeBalance struct {
 	// TotalDue is the sum of every fee_structures amount for the student's
 	// class in this session and term.
 	TotalDue float64
-	// TotalPaid is the sum of successful payments for this session and term.
+	// TotalPaid is the sum of this session and term's approved payments that were
+	// made against a fee type the school is currently billing. Money paid towards
+	// a fee type with no current fee structure is deliberately excluded: it did
+	// not settle any of the fees TotalDue is made of. See the file header.
 	TotalPaid float64
 	// Outstanding is TotalDue - TotalPaid, floored at zero. A student who has
 	// overpaid does not carry a negative balance into the status calculation:
@@ -152,15 +179,41 @@ func OutstandingForStudent(db *sql.DB, studentID int) (FeeBalance, error) {
 	// exactly the defect this distinction exists to fix. A rejected payment is
 	// 'success' + 'rejected' and likewise does not count, so the fee stays
 	// outstanding and can be paid again.
+	//
+	// The JOIN to fee_structures is the third condition, and it is what scopes a
+	// payment to the fee it was made for. It reads naturally as "sum the approved
+	// payments that were made against a fee this student is actually being billed
+	// for", which is the only set TotalDue can be compared against -- see the file
+	// header for the defect that made this necessary.
+	//
+	// It cannot inflate the sum: fee_structures is UNIQUE on (class_id,
+	// session_id, term_id, fee_type) and classes.name is UNIQUE, so a payment row
+	// matches at most one fee structure and is counted at most once. That matters
+	// here in a way it would not in a display query -- a join that fanned out
+	// would multiply a family's payments by the number of fees their class is
+	// billed for and report them as having paid several times over.
+	//
+	// The fee type is matched as the case-sensitive string it is stored as, which
+	// is exactly how GetOutstandingFees and InitializePayment match it. A payment
+	// whose fee_type differs from a structure's by case or spacing is money
+	// recorded against a fee the student was never billed -- it shows in their
+	// history, and it does not settle the structure it resembles.
 	if err := db.QueryRow(`
-		SELECT COALESCE(SUM(amount_paid), 0)
-		FROM payments
-		WHERE student_id = $1
-		  AND academic_session_id = $2
-		  AND term_id = $3
-		  AND payment_status = 'success'
-		  AND approval_status = 'approved'
-	`, studentID, sessionID, termID).Scan(&balance.TotalPaid); err != nil {
+		SELECT COALESCE(SUM(p.amount_paid), 0)
+		FROM payments p
+		JOIN fee_structures fs
+		  ON fs.fee_type = p.fee_type
+		 AND fs.session_id = $2
+		 AND fs.term_id = $3
+		JOIN classes c
+		  ON c.id = fs.class_id
+		 AND c.name = $4
+		WHERE p.student_id = $1
+		  AND p.academic_session_id = $2
+		  AND p.term_id = $3
+		  AND p.payment_status = 'success'
+		  AND p.approval_status = 'approved'
+	`, studentID, sessionID, termID, balance.ClassName).Scan(&balance.TotalPaid); err != nil {
 		return balance, fmt.Errorf("sum payments: %w", err)
 	}
 	balance.TotalPaid = RoundToTwoDecimals(balance.TotalPaid)

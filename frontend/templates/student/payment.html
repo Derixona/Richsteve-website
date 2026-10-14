@@ -11,7 +11,30 @@
     }
   })();
 </script>
-<script src="https://js.paystack.co/v1/inline.js"></script>
+<!--
+  The Paystack checkout opens as a POPUP, in this page, using Paystack Popup V2.
+
+  What changed, and what did not. This page used to load InlineJS V1 and call
+  PaystackPop.setup() with the reference the SERVER had already initialized.
+  That was a second initialization of a reference Paystack had already seen,
+  which it refuses as a duplicate -- so the checkout never opened and Pay Now
+  appeared to do nothing. It then followed the hosted checkout URL instead,
+  which worked but navigated the student away from the portal.
+
+  It now uses Popup V2's resumeTransaction(access_code): the server creates the
+  ONE transaction (see PaymentHandler.InitializePayment), and the popup RESUMES
+  that transaction rather than creating another. There is still exactly one
+  Paystack transaction per click, exactly as before -- only the surface the
+  student sees has changed, from a redirect to a popup.
+
+  Nothing about the payment is decided in this file. The amount is computed
+  server-side from the fee structure, the reference is minted server-side, the
+  access code is issued by Paystack for the server's transaction, and the
+  result is confirmed by the server re-verifying with Paystack. onSuccess is a
+  hint that the student finished, never evidence that the school was paid: it
+  only says which reference to ask the server about.
+-->
+<script src="https://js.paystack.co/v2/inline.js"></script>
 <main class="main-content">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
@@ -67,6 +90,7 @@
         </thead>
         <tbody id="feesBody"></tbody>
       </table>
+      <div id="approvalNote" class="form-status" role="status" aria-live="polite" style="display:none;"></div>
     </section>
   </div>
 </main>
@@ -74,15 +98,58 @@
   (function () {
     const token = localStorage.getItem("token") || sessionStorage.getItem("token");
     const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
-    const publicKey = {{ if .PaystackPublicKey }}"{{ .PaystackPublicKey }}"{{ else }}""{{ end }};
 
     const feesStatus = document.getElementById("feesStatus");
     const feesTable = document.getElementById("feesTable");
     const feesBody = document.getElementById("feesBody");
     const sessionTermChip = document.getElementById("sessionTermChip");
+    const approvalNote = document.getElementById("approvalNote");
 
     function formatNaira(amount) {
       return "\u20a6" + Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    // jsArg renders a value as a JavaScript argument that is safe to place
+    // inside an HTML attribute delimited by SINGLE quotes, and it exists
+    // because of a real bug.
+    //
+    // The Pay Now button used to be assembled as
+    //
+    //     onclick="window.__payFee(" + JSON.stringify(fee_type) + ")"
+    //
+    // -- a DOUBLE-quoted HTML attribute whose argument is a DOUBLE-quoted JSON
+    // string. An HTML parser ends an attribute value at the next matching
+    // quote, so it read the handler as the bare text
+    //
+    //     window.__payFee(
+    //
+    // and treated "tuition")" as stray markup. The DOM therefore held
+    //
+    //     onclick="window.__payFee("
+    //
+    // which is not a function call but an unterminated one: the browser
+    // reported "Uncaught SyntaxError: Unexpected end of input" on this page,
+    // and clicking Pay Now did nothing at all. Note that __payFee itself was
+    // always defined and PaystackPop was always a function -- the handler was
+    // complete and correct and simply never ran, which is why the fault looked
+    // like a missing library rather than a quoting mistake.
+    //
+    // JSON.stringify alone does NOT fix this, and using it is what made the
+    // bug. It escapes the characters that matter inside JavaScript source and
+    // none of the ones that matter inside an HTML attribute: the single quote
+    // and the ampersand both pass through untouched and would end this
+    // attribute early. One fee type the school named "Teacher's Levy" is all it
+    // takes. So both are written as HTML entities, and the parser decodes them
+    // again before the JavaScript is compiled -- where, inside a double-quoted
+    // JS string, both are ordinary characters.
+    //
+    // The value itself comes from the fee structure the server returned for
+    // this student's class. It is never taken from the URL, the DOM, or any
+    // other browser-supplied source.
+    function jsArg(value) {
+      return JSON.stringify(String(value))
+        .replace(/&/g, "&amp;")
+        .replace(/'/g, "&#39;");
     }
 
     async function loadFees() {
@@ -107,10 +174,23 @@
         feesStatus.style.display = "none";
         feesTable.style.display = "table";
         feesBody.innerHTML = fees.map(function (fee) {
-          const payDisabled = fee.outstanding <= 0 ? "disabled" : "";
+          // Three cases, not two. A fee can be fully paid, still owed, or
+          // covered by a payment Paystack has confirmed that the school has not
+          // approved yet. That third case has to be told apart from the second:
+          // the amount is still outstanding and the server will refuse a second
+          // payment for it, so offering a Pay Now button here would invite the
+          // student to pay a fee twice, and pressing it would only produce an
+          // error.
+          //
+          // The button itself is unchanged, down to the quoting: a
+          // SINGLE-quoted onclick attribute holding a DOUBLE-quoted JavaScript
+          // argument. See the note on jsArg above for why that pairing is
+          // load-bearing rather than a style choice.
           const actionCell = fee.outstanding <= 0
             ? '<span class="badge badge-paid">Fully paid</span>'
-            : '<button type="button" class="login-btn" ' + payDisabled + ' onclick="window.__payFee(' + JSON.stringify(fee.fee_type) + ', ' + fee.outstanding + ')">Pay Now</button>';
+            : fee.pending_approval > 0
+              ? '<span class="badge badge-pending">Awaiting approval</span>'
+              : "<button type=\"button\" class=\"login-btn\" onclick='window.__payFee(" + jsArg(fee.fee_type) + ")'>Pay Now</button>";
           return "<tr>" +
             "<td>" + fee.fee_type + "</td>" +
             "<td>" + formatNaira(fee.amount_due) + "</td>" +
@@ -119,49 +199,117 @@
             "<td>" + actionCell + "</td>" +
           "</tr>";
         }).join("");
+
+        // Say plainly why a fee still shows as outstanding after paying, and
+        // when the figure will move. Without this the page silently contradicts
+        // what the student has just seen on the Paystack receipt, which is the
+        // state that generates a phone call to the office.
+        if (data.total_pending_approval > 0) {
+          approvalNote.textContent =
+            formatNaira(data.total_pending_approval) +
+            " of your payment has been received and is waiting for the school to approve it. " +
+            "It will be applied to your balance once it is approved.";
+          approvalNote.style.display = "block";
+        } else {
+          approvalNote.style.display = "none";
+        }
       } catch (error) {
         feesStatus.textContent = error.message;
         feesStatus.className = "form-status error";
       }
     }
 
-    window.__payFee = async function (feeType, outstanding) {
-      if (!publicKey) {
-        window.showToast(
-          "Online payment is not configured yet. Please contact the school office.",
-          "error",
-        );
-        return;
-      }
+    // PAY NOW.
+    //
+    // The server does the deciding. It prices the fee from the school's fee
+    // structure, adds the school's own charge (see PaymentChargePercent), mints
+    // a fresh reference, writes the pending row, and creates the Paystack
+    // transaction. What comes back is that transaction's access code plus the
+    // authoritative amount -- which this page displays but never computes and
+    // never sends back.
+    //
+    // Note what is NOT passed in: the outstanding amount. The button used to
+    // carry it, which was harmless only because the server ignored it. It is
+    // not carried at all now, so there is nothing here to trust or distrust.
+    window.__payFee = async function (feeType) {
+      let attempt;
       try {
         const response = await fetch("/payment/initialize", {
           method: "POST",
           headers,
           body: JSON.stringify({ fee_type: feeType }),
         });
-        const data = await response.json();
+        attempt = await response.json();
         if (!response.ok)
-          throw new Error(data.error || "Failed to start payment");
-
-        const handler = PaystackPop.setup({
-          key: data.public_key || publicKey,
-          email: {{ if .Email }}"{{ .Email }}"{{ else }}""{{ end }},
-          amount: Math.round(data.amount * 100),
-          ref: data.reference,
-          onClose: function () {
-            feesStatus.style.display = "block";
-            feesStatus.className = "form-status";
-            feesStatus.textContent = "Payment window closed. If you completed payment, it will be verified automatically.";
-          },
-          callback: function (response) {
-            verifyPayment(response.reference);
-          },
-        });
-        handler.openIframe();
+          throw new Error(attempt.error || "Failed to start payment");
       } catch (error) {
         window.showToast(error.message, "error");
+        return;
       }
+
+      // If the popup script did not load, or Paystack issued no access code,
+      // the hosted checkout the server also returned still works. Falling back
+      // to it beats a Pay Now button that does nothing.
+      if (!attempt.access_code || typeof window.PaystackPop !== "function") {
+        if (attempt.authorization_url) {
+          window.location.assign(attempt.authorization_url);
+          return;
+        }
+        window.showToast(
+          "Paystack did not return a checkout for this payment. Please contact the school office.",
+          "error",
+        );
+        return;
+      }
+
+      // resumeTransaction, NOT newTransaction.
+      //
+      // This opens the transaction the server already created, for the amount
+      // the server already priced. newTransaction would create a SECOND
+      // Paystack transaction priced from this page: two transactions for one
+      // click, and an amount the browser could choose. The reference for that
+      // second transaction would not exist in this school's database either,
+      // so the webhook would find no payment to record it against and the
+      // student's balance would never move.
+      const popup = new PaystackPop();
+      popup.resumeTransaction(attempt.access_code, {
+        onSuccess: function (transaction) {
+          // A hint, not evidence. It says which reference to ask the server
+          // about; the server re-verifies it with Paystack and decides.
+          const reference =
+            (transaction && transaction.reference) || attempt.reference;
+          verifyPayment(reference);
+        },
+        onCancel: function () {
+          window.showToast(
+            "Payment cancelled. Nothing has been charged.",
+            "info",
+          );
+          loadFees();
+        },
+        onError: function (error) {
+          window.showToast(
+            (error && error.message) ||
+              "The secure checkout could not be completed. Please try again.",
+            "error",
+          );
+          loadFees();
+        },
+      });
     };
+
+    // Paystack sends the student back to the callback URL the server
+    // registered, carrying the reference of the attempt. This is the point at
+    // which the page learns a payment might have happened -- and it is only a
+    // hint: verifyPayment asks the server, which re-verifies the reference
+    // directly with Paystack before recording anything. A student who edits
+    // this URL changes which reference gets checked, not whether it is real.
+    function referenceFromReturnURL() {
+      // Paystack uses `reference`; `trxref` is the older spelling and is still
+      // sent alongside it, so either is accepted.
+      const params = new URLSearchParams(window.location.search);
+      return params.get("reference") || params.get("trxref") || "";
+    }
 
     async function verifyPayment(reference) {
       feesStatus.style.display = "block";
@@ -172,9 +320,16 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Verification failed");
 
+        // "success" here is Paystack's answer, not the school's. The server has
+        // independently confirmed with Paystack that the money moved, and that
+        // is all it has established: the payment is now waiting for the school
+        // to approve it, and the balance does not move until that happens.
+        // Saying "payment successful" alone, as this used to, told the student
+        // the fee was settled when nobody at the school had seen the payment.
         if (data.payment_status === "success") {
           feesStatus.className = "form-status success";
-          feesStatus.textContent = "Payment successful! Your payment history has been updated.";
+          feesStatus.textContent =
+            "Payment received. It is now waiting for the school to approve it, and your balance will update once it is approved.";
         } else {
           feesStatus.className = "form-status error";
           feesStatus.textContent = "Payment could not be confirmed (status: " + data.payment_status + "). Please contact the school office if you were charged.";
@@ -186,7 +341,20 @@
       loadFees();
     }
 
-    loadFees();
+    // Strip the reference from the address bar once it has been read, so a
+    // refresh re-reads the fee table rather than re-submitting the same
+    // reference for verification again.
+    function clearReturnURL() {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    const returnedReference = referenceFromReturnURL();
+    if (returnedReference) {
+      clearReturnURL();
+      verifyPayment(returnedReference);
+    } else {
+      loadFees();
+    }
   })();
 </script>
 {{ end }}

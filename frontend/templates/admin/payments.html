@@ -21,8 +21,9 @@
         <div class="page-pill">Payment management</div>
         <h2>Review and approve student payments.</h2>
         <p>
-          Pending payments require admin approval. Receipts are sent on
-          approval.
+          A successful Paystack transaction only confirms that a card was
+          charged. The payment is not applied to the student's account until the
+          main admin approves it here. Receipts are sent on approval.
         </p>
       </div>
       <div class="page-intro-meta">
@@ -42,7 +43,8 @@
               <th>Amount</th>
               <th>Method</th>
               <th>Date</th>
-              <th>Status</th>
+              <th>Paystack</th>
+              <th>School approval</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -55,22 +57,55 @@
               <td>NGN {{ printf "%.2f" .AmountPaid }}</td>
               <td>{{ .PaymentMethod }}</td>
               <td>{{ .DatePaid }}</td>
-              <td data-status-cell>
-                {{ if .PaymentSucceed }}<span class="badge badge-paid">Approved</span>
-                {{ else }}<span class="badge badge-pending">Pending</span>{{ end }}
+              {{/*
+                TWO columns, because there are two independent facts and the
+                office needs to tell them apart. "Paystack: Verified" means the
+                gateway confirmed the money moved. "School approval: Pending"
+                means nobody here has decided about it yet. A single "Paid"
+                badge used to stand for both, which is how a payment nobody had
+                reviewed looked identical to one that had been approved.
+              */}}
+              <td data-gateway-cell>
+                {{ if .Verified }}<span class="badge badge-paid">Verified</span>
+                {{ else }}<span class="badge badge-pending">Not paid</span>{{ end }}
               </td>
+              <td data-status-cell>
+                {{ if .AwaitingApproval }}<span class="badge badge-pending">Pending approval</span>
+                {{ else if .Approved }}<span class="badge badge-paid">Approved</span>
+                {{ else if .Rejected }}<span class="badge badge-rejected">Rejected</span>
+                {{ else }}<span class="badge badge-pending">&mdash;</span>{{ end }}
+              </td>
+              {{/*
+                The buttons are gated on AwaitingApproval -- a payment Paystack
+                has verified that has no decision recorded -- and NOT on
+                payment_succeed. Gating on payment_succeed is what broke this:
+                a successful Paystack payment arrives with payment_succeed
+                already true, so the buttons were never rendered and the office
+                had no way to act on exactly the payments that needed them.
+
+                A rejected payment offers Approve again, because re-approving
+                is a supported transition. This is a convenience, not the
+                control: the permission is enforced by the route and the
+                handler, so a caller who never loads this page still cannot
+                approve anything as anyone other than the main admin.
+              */}}
               <td data-action-cell>
-                {{ if not .PaymentSucceed }}
+                {{ if .AwaitingApproval }}
                 <div class="row-actions">
                   <button class="small-btn" type="button" data-action="approve">Approve</button>
                   <button class="small-btn danger" type="button" data-action="reject">Reject</button>
                 </div>
-                {{ else }}<span class="badge badge-paid">Done</span>{{ end }}
+                {{ else if .Approved }}<span class="badge badge-paid">Done</span>
+                {{ else if .Rejected }}
+                <div class="row-actions">
+                  <button class="small-btn" type="button" data-action="approve">Approve</button>
+                </div>
+                {{ else }}<span class="badge badge-pending">&mdash;</span>{{ end }}
               </td>
             </tr>
             {{ else }}
             <tr>
-              <td colspan="8" class="empty-table">No payments found</td>
+              <td colspan="9" class="empty-table">No payments found</td>
             </tr>
             {{ end }}
           </tbody>
@@ -113,8 +148,8 @@
       const confirmed = await window.confirmAction({
         title: action + " this payment?",
         message: approved
-          ? "The payment will be marked as approved and receipts will be sent to the student."
-          : "The payment will be marked as rejected. This can be reversed later.",
+          ? "The payment will be applied to the student's account and a receipt sent to the student and their parent."
+          : "The payment will be marked as rejected and will NOT be applied to the student's account. The Paystack transaction is left on record. This can be reversed later.",
         confirmText: action,
         danger: !approved,
       });
@@ -131,7 +166,12 @@
         const response = await fetch("/payment/" + row.dataset.paymentId + "/update", {
           method: "PUT",
           headers: headers,
-          body: JSON.stringify({ payment_succeed: approved }),
+          // The decision, named for what it is. This endpoint used to take
+          // payment_succeed and, on a rejection, write payment_status =
+          // 'failed' -- recording a transaction Paystack had genuinely settled
+          // as a denied one. It now records the school's decision and leaves the
+          // Paystack state alone.
+          body: JSON.stringify({ approval_status: approved ? "approved" : "rejected" }),
         });
         const result = await readJSON(response);
         if (!response.ok) {
@@ -142,7 +182,9 @@
           return;
         }
         window.showToast(
-          approved ? "Payment approved and receipts sent." : "Payment rejected.",
+          approved
+            ? "Payment approved. The student's balance is updated and receipts have been sent."
+            : "Payment rejected. It has not been applied to the student's balance.",
           "success",
         );
         // Update the row in place instead of reloading the whole page.
@@ -152,7 +194,7 @@
           statusCell.innerHTML = '<span class="badge badge-paid">Approved</span>';
           actionCell.innerHTML = '<span class="badge badge-paid">Done</span>';
         } else {
-          statusCell.innerHTML = '<span class="badge badge-pending">Rejected</span>';
+          statusCell.innerHTML = '<span class="badge badge-rejected">Rejected</span>';
           actionCell.innerHTML =
             '<div class="row-actions"><button class="small-btn" type="button" data-action="approve">Approve</button></div>';
         }

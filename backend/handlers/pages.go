@@ -422,6 +422,52 @@ func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// pendingApprovalCountQuery counts the payments waiting for the main admin's
+// decision.
+//
+// ONE QUERY, IN ONE PLACE, because two pages ask this question and have to give
+// the same answer: the "Pending Payments" card on /admin/dashboard, and the
+// "N pending" in the header and intro chip of /admin/payments. The card links to
+// that page with "Review Payments", so a card counting a different set sends the
+// office to a queue that is not the size it just announced.
+//
+// The predicate is the application's definition of the office's workload, and it
+// agrees with the rule the rows themselves are read by --
+// adminPaymentRow.AwaitingApproval, which is what puts Approve and Reject on a
+// row. Two states, both required:
+//
+//	payment_status = 'success'    Paystack confirmed the money moved
+//	approval_status = 'pending'   and no one at the school has decided yet
+//
+// and nothing else. The states it deliberately excludes are the reason it is
+// worth stating: a payment_status of 'pending' is a checkout the student has not
+// finished, which the office has no decision to make about -- UpdatePaymentStatus
+// only ever moves rows Paystack confirmed, so those rows carry no Approve or
+// Reject button at all. 'approved' and 'rejected' are work that is finished, and
+// 'failed' and 'abandoned' are transactions that never became money.
+//
+// This is the same correction the payments page already made to its own header
+// count, which used to count payment_succeed = false and was changed because
+// that set "included attempts a student had abandoned, and excluded every
+// payment that was genuinely waiting to be approved". The dashboard card was
+// still counting payment_status = 'pending', which is the same mistake one
+// generation on: it reports checkouts in flight, not the review queue.
+const pendingApprovalCountQuery = "SELECT COUNT(*) FROM payments WHERE payment_status = 'success' AND approval_status = 'pending'"
+
+// countPaymentsAwaitingApproval runs that count against the given database.
+//
+// A function rather than the query repeated at each call site, so that the two
+// consumers have nothing to drift apart from: there is one predicate, and both
+// pages call it. It also gives the number a seam of its own, so what the office
+// is shown as pending can be asserted without rendering either page.
+func countPaymentsAwaitingApproval(db *sql.DB) (int, error) {
+	var count int
+	if err := db.QueryRow(pendingApprovalCountQuery).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 	var totalStudents, totalTeachers, totalParents, teachersPresent, newRegistrations, pendingPayments int
 	queries := []struct {
@@ -433,7 +479,9 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 		{"SELECT COUNT(*) FROM parents", &totalParents},
 		{"SELECT COUNT(*) FROM teachers WHERE is_present = true", &teachersPresent},
 		{"SELECT COUNT(*) FROM students WHERE role = 'student' AND created_at >= NOW() - INTERVAL '7 days'", &newRegistrations},
-		{"SELECT COUNT(*) FROM payments WHERE payment_status = 'pending'", &pendingPayments},
+		// The pending-payments figure is deliberately NOT in this list. It is the
+		// one number on this page that has to agree with another page, so it comes
+		// from the shared helper below rather than from a query written out here.
 	}
 	for _, item := range queries {
 		if err := h.DB.QueryRow(item.query).Scan(item.target); err != nil {
@@ -441,6 +489,34 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	// The review queue, counted exactly as the payments page counts it -- see
+	// pendingApprovalCountQuery. It is a count of payments, not an amount.
+	pendingPayments, err := countPaymentsAwaitingApproval(h.DB)
+	if err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to count payments awaiting approval", err)
+		return
+	}
+
+	// The school's takings. This is money received, which is a different
+	// quantity from either count above and from a student's outstanding
+	// balance: it is every payment Paystack settled AND the office approved,
+	// summed across the school, with no filter on student, session or fee type.
+	// services.TotalAmountPaid is the one definition of that figure -- the
+	// reasoning for the scope, and for deliberately not joining
+	// fee_structures, is in its header.
+	//
+	// Formatted on the server rather than sent as a number, because this page
+	// has no payment list to sum in the browser the way the fees and payment
+	// pages do. helpers.FormatNaira produces the same string those pages'
+	// formatNaira does, so the dashboard is not the one screen where money is
+	// punctuated differently.
+	totalPaid, err := services.TotalAmountPaid(h.DB)
+	if err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to total approved payments", err)
+		return
+	}
+
 	// The dashboard's recent-students table has a "Class" column, so class is
 	// what must be fetched and rendered. It previously selected and displayed
 	// `role` instead, which printed the literal word "student" under the Class
@@ -512,7 +588,8 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 		"Title": "Admin Dashboard", "Role": "admin",
 		"TotalStudents": totalStudents, "TotalTeachers": totalTeachers, "TotalParents": totalParents,
 		"TeachersPresent": teachersPresent, "NewRegistrations": newRegistrations, "PendingPayments": pendingPayments,
-		"RecentStudents": recent, "Teachers": teachers,
+		"TotalAmountPaid": helpers.FormatNaira(totalPaid),
+		"RecentStudents":  recent, "Teachers": teachers,
 		"CurrentSession": currentSessionName(h.DB), "CurrentTerm": currentTermName(h.DB),
 	})
 }
@@ -834,8 +911,14 @@ func (h *PageHandler) Payments(w http.ResponseWriter, r *http.Request) {
 	// rows with payment_succeed = false, which is a different set entirely --
 	// it included attempts a student had abandoned, and excluded every payment
 	// that was genuinely waiting to be approved.
-	var pendingCount int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM payments WHERE payment_status = 'success' AND approval_status = 'pending'").Scan(&pendingCount); err != nil {
+	//
+	// It comes from the shared helper rather than a query written out here,
+	// because the dashboard's "Pending Payments" card reports this same number and
+	// links to this page with "Review Payments". A second copy of the predicate is
+	// exactly how the card came to be counting something else. See
+	// pendingApprovalCountQuery.
+	pendingCount, err := countPaymentsAwaitingApproval(h.DB)
+	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to count pending payments", err)
 		return
 	}

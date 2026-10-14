@@ -26,6 +26,35 @@ type ParentHandler struct {
 // GetParentDashboard loads the logged-in parent's dashboard data and the matching child's records.
 // It receives the authenticated user ID from the request context and returns the parent, child,
 // recent results, and payment history in one response.
+//
+// NOT ROUTED. Nothing serves this handler, and it has been verified rather than
+// assumed: it is registered on no route in main.go (the /parent/* registrations
+// there are register, all, avatar, {id} for GET and DELETE, {id}/children,
+// link-child and unlink-child), it is called by no other code anywhere in the
+// repository, and there is no dynamic dispatch that could reach it -- one router
+// is built, and no handler is held in a map, a slice or a reflect.Value.
+// /parent/dashboard is a PAGE route, served by PageHandler.ParentDashboard,
+// which renders frontend/templates/parent/dashboard.html from
+// parentDashboardView; no parent template makes an API call at all.
+//
+// The parent's own money figures do not come from here either. They come from
+// services.OutstandingForStudent, which sums payments WHERE
+// payment_status = 'success' AND approval_status = 'approved' -- the same rule
+// every balance in the application uses.
+//
+// BEFORE THIS IS EVER WIRED UP, its payments query below needs the same fix
+// PaymentHandler.GetAllPayment needed: it selects payment_succeed and does not
+// select payment_status or approval_status, so its rows carry the gateway's
+// answer and no way to tell a payment the school has accepted from one still
+// waiting on the office, or one it refused. A client reading that list can only
+// fall back to payment_succeed, which is how a settled-but-unapproved payment
+// came to be displayed as paid in the first place.
+//
+// It is left as it is rather than fixed because it is unreachable: changing the
+// query would alter no behaviour today, and an edit to a handler nothing calls
+// is not a fix -- it is a second place for the rule to go stale. Wiring it up is
+// the change that makes it live, and that change has to bring the two columns
+// with it.
 func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.UserIDFromContext(r)
 	if !ok || userID == "" {
