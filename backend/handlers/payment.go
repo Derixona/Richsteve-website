@@ -13,6 +13,7 @@ import (
 	"school-backend/services"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -38,6 +39,18 @@ type PaymentHandler struct {
 	// error instead of panicking.
 	PaystackService paystackClient
 }
+
+// paymentRefSeq distinguishes two payment references minted in the same clock
+// tick. The last segment of a reference used to be time.Now().UnixNano() alone,
+// which is not unique: the wall clock can return the same nanosecond value for
+// two calls that follow each other closely (Windows in particular advances it
+// in coarser steps than a nanosecond), so two Pay Now attempts could be written
+// under one reference -- and Paystack refuses a reference it has already been
+// given. The counter is monotonic within the process, and pairing it with the
+// clock keeps references distinct across restarts too. Nothing parses the
+// reference; a webhook decides ownership by looking the string up in the
+// payments table (see payment_webhook.go), so the shape is free to carry it.
+var paymentRefSeq atomic.Uint64
 
 // ---------------------------------------------------------------------------
 // SCHOOL PAYMENT CHARGE
@@ -99,7 +112,16 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	role, _ := middleware.RoleFromContext(r)
-	query := "SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, approved_by, approved_at FROM payments"
+	// payment_status and approval_status are selected because without them this
+	// endpoint cannot answer the only question a payment list is asked: does this
+	// payment count? The caller is left with payment_succeed -- what Paystack
+	// reported -- and no way to tell a payment the school has accepted from one
+	// still waiting for the office, so the student payment history page read a
+	// settled-but-unapproved payment as "Successful" and added it to Total Paid.
+	//
+	// See migration 022: payment_status is the gateway's answer, approval_status
+	// is the school's, and only success + approved is money received.
+	query := "SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_status, approval_status, approved_by, approved_at FROM payments"
 	var args []interface{}
 	switch role {
 	case "admin", "staff":
@@ -121,7 +143,7 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 	payments := make([]models.Payment, 0)
 	for rows.Next() {
 		var payment models.Payment
-		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
+		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan payment")
 			return
 		}
@@ -151,8 +173,12 @@ func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Selected for the same reason as GetAllPayment above: a single payment
+	// returned without payment_status and approval_status marshals both as "",
+	// which reads as "this payment has no state" rather than "this endpoint did
+	// not fetch it".
 	var payment models.Payment
-	if err := h.DB.QueryRow("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, COALESCE(approved_by, ''), approved_at FROM payments WHERE id = $1", studentID).Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
+	if err := h.DB.QueryRow("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_status, approval_status, COALESCE(approved_by, ''), approved_at FROM payments WHERE id = $1", studentID).Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
 		http.Error(w, "Payment details not found", http.StatusNotFound)
 		return
 	}
@@ -472,7 +498,7 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	reference := fmt.Sprintf("RCCU-%d-%d", studentDBID, time.Now().UnixNano())
+	reference := fmt.Sprintf("RCCU-%d-%d-%d", studentDBID, time.Now().UnixNano(), paymentRefSeq.Add(1))
 	// amount_paid is written here as the amount this attempt is FOR -- the
 	// outstanding fee plus the school's charge -- and it is the figure
 	// reconcilePayment later compares Paystack's answer against. Storing the

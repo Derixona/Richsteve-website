@@ -90,16 +90,19 @@
 
           <div class="form-section" id="teacher-fields" style="display: none">
             <div class="form-section-title">Teacher details</div>
-            <div class="field-row">
-              <div class="field-wrap">
-                <label for="subject">Subject taught *</label>
-                <input
-                  id="subject"
-                  name="subject"
-                  type="text"
-                  placeholder="e.g. Mathematics"
-                />
-              </div>
+            <!--
+              There is no "Subject taught" field here, and that is deliberate.
+
+              A teacher's subjects are held in teacher_assignments as any number
+              of (class, subject) pairs, so one teacher can teach several
+              subjects and the office assigns them after the timetable is drawn
+              up. A single free-text box on this form asserted the opposite --
+              one teacher, one subject -- and made it impossible to register a
+              teacher before deciding their subjects. The office assigns
+              subjects from the Teachers page, which is the screen that can
+              express more than one.
+            -->
+            <div class="field-row single-field-row">
               <div class="field-wrap">
                 <label for="employee-role">Employee role</label>
                 <select id="employee-role" name="employee_role">
@@ -206,14 +209,12 @@
     const parentFields = document.getElementById("parent-fields");
     const passwordField = document.getElementById("password-field");
     const passwordInput = document.getElementById("password");
-    const subjectInput = document.getElementById("subject");
     const childInput = document.getElementById("child-reg-number");
     if (
       !teacherFields ||
       !parentFields ||
       !passwordField ||
       !passwordInput ||
-      !subjectInput ||
       !childInput
     ) {
       console.error("Registration sections or fields not found");
@@ -223,7 +224,6 @@
     parentFields.style.display = category === "parent" ? "block" : "none";
     passwordField.style.display = category === "teacher" ? "none" : "block";
     passwordInput.required = category !== "teacher";
-    subjectInput.required = category === "teacher";
     childInput.required = category === "parent";
   }
 
@@ -290,7 +290,6 @@
       const email = document.getElementById("email")?.value?.trim();
       const phone = document.getElementById("phoneNumber")?.value?.trim();
       const password = document.getElementById("password")?.value?.trim();
-      const subject = document.getElementById("subject")?.value?.trim();
       const employeeRole = document
         .getElementById("employee-role")
         ?.value?.trim();
@@ -317,14 +316,8 @@
           full_name: fullName,
           phone_number: phone,
           email,
-          subject,
           employee_role: employeeRole,
         };
-        if (!subject) {
-          registrationStatus.className = "form-status error";
-          registrationStatus.textContent = "Please enter the subject taught.";
-          return;
-        }
       } else if (category === "parent") {
         endpoint = "/parent/register";
         payload = {

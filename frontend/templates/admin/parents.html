@@ -45,10 +45,11 @@
             <td>{{ .FullName }}</td>
             <td>{{ .Email }}</td>
             <td>{{ .PhoneNumber }}</td>
-            <td>{{ .ChildrenCount }}</td>
+            <td data-children-count>{{ .ChildrenCount }}</td>
             <td>
               <div class="row-actions">
                 <button type="button" class="small-btn" data-action="view">View</button>
+                <button type="button" class="small-btn" data-action="add-child">Add Child</button>
                 <button type="button" class="small-btn danger" data-action="delete">Delete</button>
               </div>
             </td>
@@ -215,6 +216,144 @@
       }
     }
 
+    // ADD CHILD.
+    //
+    // The backend capability has existed all along -- POST /parent/link-child,
+    // admin and staff only, writing a row into parent_children -- but nothing in
+    // the frontend ever called it, so from the office's side there was no way to
+    // attach a second child to a parent already on file. This is the missing
+    // half: a picker over the students NOT already linked, wired to that same
+    // endpoint.
+    //
+    // It adds one row to the link table the rest of the application already
+    // reads, and nothing else. No parent account is created, no existing parent
+    // is duplicated, no password is touched, and the student's own record is not
+    // modified. The picker excludes the children already linked and the server
+    // refuses the duplicate anyway, so the exclusion is a convenience rather
+    // than the guarantee -- the guarantee is the unique constraint on
+    // (parent_id, student_id).
+    async function addChild(row, button) {
+      const parentID = row.dataset.parentId;
+      const name = row.dataset.name || "this parent";
+      window.setButtonLoading(button, true, "Loading...");
+
+      let students, linked;
+      try {
+        const [studentsResponse, childrenResponse] = await Promise.all([
+          fetch("/student/all", { headers: authHeaders }),
+          fetch("/parent/" + encodeURIComponent(parentID) + "/children", {
+            headers: authHeaders,
+          }),
+        ]);
+        if (!studentsResponse.ok) {
+          window.showToast("Could not load the student list.", "error");
+          return;
+        }
+        students = (await readJSON(studentsResponse)) || [];
+        // A failed children lookup is treated as "none linked": the server still
+        // refuses a duplicate, so the worst case is that the picker offers a
+        // child who is already linked and the admin is told so.
+        linked = childrenResponse.ok ? (await readJSON(childrenResponse)) || [] : [];
+      } catch (error) {
+        window.showToast("Could not reach the server. Please try again.", "error");
+        return;
+      } finally {
+        window.setButtonLoading(button, false);
+      }
+
+      const linkedIDs = new Set(
+        linked.map(function (child) {
+          return Number(child.id);
+        }),
+      );
+      const selectable = students.filter(function (student) {
+        return !linkedIDs.has(Number(student.id));
+      });
+
+      if (!selectable.length) {
+        window.showToast(
+          "Every active student is already linked to " + name + ".",
+          "info",
+        );
+        return;
+      }
+
+      const optionsHTML = selectable
+        .map(function (student) {
+          const label =
+            student.full_name +
+            (student.reg_number ? " · " + student.reg_number : "") +
+            (student.class ? " · " + student.class : "");
+          return '<option value="' + Number(student.id) + '">' + esc(label) + "</option>";
+        })
+        .join("");
+
+      const modal = window.openModal({
+        title: "Add a child",
+        size: "medium",
+        bodyHTML:
+          "<p class='muted-note'>Link a student to <strong>" +
+          esc(name) +
+          "</strong>. This adds the parent-child link only &mdash; no account is " +
+          "created, no password is changed, and the student's own record is not " +
+          "modified.</p>" +
+          "<div class='field-wrap'>" +
+          "<label for='addChildStudent'>Student</label>" +
+          "<select id='addChildStudent'>" +
+          optionsHTML +
+          "</select>" +
+          "<span class='field-note'>Students already linked to this parent are not listed.</span>" +
+          "</div>",
+        footerHTML:
+          '<button type="button" class="small-btn secondary" data-role="cancel">Cancel</button>' +
+          '<button type="button" class="login-btn" data-role="add">Add child</button>',
+      });
+
+      modal.el
+        .querySelector('[data-role="cancel"]')
+        .addEventListener("click", function () {
+          modal.close();
+        });
+
+      const addButton = modal.el.querySelector('[data-role="add"]');
+      addButton.addEventListener("click", async function () {
+        const studentID = Number(modal.el.querySelector("#addChildStudent").value);
+        if (!studentID) return;
+
+        window.setButtonLoading(addButton, true, "Adding...");
+        try {
+          const response = await fetch("/parent/link-child", {
+            method: "POST",
+            headers: authHeaders,
+            body: JSON.stringify({
+              parent_id: Number(parentID),
+              student_id: studentID,
+            }),
+          });
+          const result = await readJSON(response);
+          if (!response.ok) {
+            // This branch is where "already linked" arrives. The server answers
+            // it with a message naming the conflict, so it is shown as it came
+            // rather than flattened into a generic failure.
+            window.showToast(result.error || "Could not add that child.", "error");
+            return;
+          }
+          window.showToast(result.message || "Child linked.", "success");
+          modal.close();
+          // The children count is the row's only visible evidence of the link,
+          // so it moves here rather than staying stale until the next reload.
+          const countCell = row.querySelector("[data-children-count]");
+          if (countCell) {
+            countCell.textContent = String(Number(countCell.textContent || 0) + 1);
+          }
+        } catch (error) {
+          window.showToast("Could not reach the server. Please try again.", "error");
+        } finally {
+          window.setButtonLoading(addButton, false);
+        }
+      });
+    }
+
     // One delegated listener covers every row, including rows added later.
     tbody.addEventListener("click", function (event) {
       const button = event.target.closest("button[data-action]");
@@ -223,6 +362,8 @@
       if (!row) return;
       if (button.dataset.action === "view") {
         viewParent(row, button);
+      } else if (button.dataset.action === "add-child") {
+        addChild(row, button);
       } else if (button.dataset.action === "delete") {
         deleteParent(row, button);
       }

@@ -22,7 +22,7 @@
       <div>
         <div class="page-pill">Student finance</div>
         <h2>Your payment record.</h2>
-        <p>Every payment below has been independently verified with Paystack -- nothing here is self-reported by the browser.</p>
+        <p>Every payment below has been independently verified with Paystack, and the school records its own decision on each one. Nothing here is self-reported by the browser.</p>
       </div>
       <div class="page-intro-meta">
         <span class="page-chip accent" id="receiptCountChip">Loading...</span>
@@ -32,17 +32,17 @@
       <div class="stat-card navy">
         <div class="stat-label">Total Paid</div>
         <div class="stat-number" id="statTotalPaid">-</div>
-        <div class="stat-sub">All successful payments</div>
-      </div>
-      <div class="stat-card green">
-        <div class="stat-label">Successful</div>
-        <div class="stat-number" id="statSuccessCount">-</div>
-        <div class="stat-sub">Transactions</div>
+        <div class="stat-sub">Approved by the school</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Pending</div>
         <div class="stat-number" id="statPendingCount">-</div>
-        <div class="stat-sub">Awaiting verification</div>
+        <div class="stat-sub">Not yet confirmed or decided</div>
+      </div>
+      <div class="stat-card rejected">
+        <div class="stat-label">Rejected</div>
+        <div class="stat-number" id="statRejectedCount">-</div>
+        <div class="stat-sub">Declined by the school</div>
       </div>
       <div class="stat-card red">
         <div class="stat-label">Failed</div>
@@ -79,11 +79,96 @@
       return "\u20a6" + Number(amount || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
-    function statusBadge(status) {
-      if (status === "success") return '<span class="badge badge-paid">Successful</span>';
-      if (status === "pending") return '<span class="badge badge-pending">Pending</span>';
-      if (status === "abandoned") return '<span class="badge badge-pending">Abandoned</span>';
-      return '<span class="badge badge-pending" style="background:#fde2e2;color:#b42318;">Failed</span>';
+    // WHAT COUNTS AS PAID, DECIDED IN ONE PLACE.
+    //
+    // A payment has two independent states and this page used to read only one
+    // of them. The gateway settling a card and the school accepting the payment
+    // are different events: Paystack can confirm a card was charged while the
+    // money is still sitting in the office's queue, and the office can then
+    // refuse it. The page keyed off payment_succeed -- Paystack's answer, and
+    // only a fallback at that, because /payment/all did not return
+    // payment_status at all -- so a settled payment was labelled "Successful"
+    // and added to Total Paid before any member of staff had looked at it.
+    //
+    // The rules below are the ones the balance is calculated from on the server,
+    // which sums payments WHERE payment_status = 'success' AND approval_status =
+    // 'approved'. See migration 022 for why the two are separate columns.
+    //
+    //   success + approved    paid
+    //   success + pending     waiting on the school   -> NOT paid
+    //   success + rejected    declined by the school  -> NOT paid
+    //   pending / abandoned   never confirmed         -> NOT paid
+    //   failed                refused by the gateway  -> NOT paid
+    //
+    // Anything unrecognised -- including a row that arrives without an
+    // approval_status -- is reported as still pending rather than as paid, so a
+    // fault upstream can never surface here as money received.
+    //
+    // payment_succeed is deliberately not read on this page at all. It records
+    // what the gateway did, which is not what this page reports.
+    function paymentState(payment) {
+      if (payment.payment_status === "success") {
+        if (payment.approval_status === "approved") return "paid";
+        if (payment.approval_status === "rejected") return "rejected";
+        return "awaiting_approval";
+      }
+      if (payment.payment_status === "failed") return "failed";
+      if (payment.payment_status === "abandoned") return "abandoned";
+      return "pending";
+    }
+
+    // The four figures above the table, valued by the same rule the rows are
+    // labelled by, so a payment cannot be "Paid" in one place and counted as
+    // something else in the other.
+    //
+    // Total Paid adds up approved amounts only. It counts every approved payment
+    // across every fee type -- money the school has actually received, which is
+    // what a history page reports.
+    //
+    // It is deliberately BROADER than the paid total behind the dashboard's
+    // outstanding balance. That one counts only payments made against a fee the
+    // school is CURRENTLY billing, because a payment for a fee type with no fee
+    // structure cannot settle a different fee. So a student whose fee was
+    // re-priced, or whose fee structure was deleted and re-created, can see a
+    // Total Paid here that is larger than the amount credited against their
+    // current bill. The two figures answer different questions -- "what have I
+    // paid you" and "what does that pay off" -- and neither is wrong.
+    //
+    // Every other state is a count, and every payment falls into exactly one of
+    // them.
+    function summarise(payments) {
+      const summary = { totalPaid: 0, pendingCount: 0, rejectedCount: 0, failedCount: 0 };
+      payments.forEach(function (payment) {
+        switch (paymentState(payment)) {
+          case "paid":
+            summary.totalPaid += Number(payment.amount_paid || 0);
+            break;
+          case "rejected":
+            summary.rejectedCount++;
+            break;
+          case "failed":
+            summary.failedCount++;
+            break;
+          default:
+            // Never confirmed, or confirmed and not yet decided. From the
+            // student's side these are the same thing: nothing to do yet.
+            summary.pendingCount++;
+        }
+      });
+      return summary;
+    }
+
+    // Each state gets its own label. "Failed" and "Rejected" are kept visibly
+    // apart on purpose: one means the gateway never took the money, the other
+    // means it did and the school sent it back, and only the second is a
+    // conversation with the bursar.
+    function statusBadge(state) {
+      if (state === "paid") return '<span class="badge badge-paid">Paid</span>';
+      if (state === "awaiting_approval") return '<span class="badge badge-pending">Awaiting approval</span>';
+      if (state === "rejected") return '<span class="badge badge-rejected">Rejected</span>';
+      if (state === "failed") return '<span class="badge badge-failed">Failed</span>';
+      if (state === "abandoned") return '<span class="badge badge-pending">Abandoned</span>';
+      return '<span class="badge badge-pending">Pending</span>';
     }
 
     async function loadHistory() {
@@ -96,22 +181,11 @@
 
         document.getElementById("receiptCountChip").textContent = payments.length + " record(s)";
 
-        let totalPaid = 0, successCount = 0, pendingCount = 0, failedCount = 0;
-        payments.forEach(function (p) {
-          const status = p.payment_status || (p.payment_succeed ? "success" : "pending");
-          if (status === "success") {
-            totalPaid += Number(p.amount_paid || 0);
-            successCount++;
-          } else if (status === "pending") {
-            pendingCount++;
-          } else {
-            failedCount++;
-          }
-        });
-        document.getElementById("statTotalPaid").textContent = formatNaira(totalPaid);
-        document.getElementById("statSuccessCount").textContent = successCount;
-        document.getElementById("statPendingCount").textContent = pendingCount;
-        document.getElementById("statFailedCount").textContent = failedCount;
+        const summary = summarise(payments);
+        document.getElementById("statTotalPaid").textContent = formatNaira(summary.totalPaid);
+        document.getElementById("statPendingCount").textContent = summary.pendingCount;
+        document.getElementById("statRejectedCount").textContent = summary.rejectedCount;
+        document.getElementById("statFailedCount").textContent = summary.failedCount;
 
         if (!payments.length) {
           historyBody.innerHTML = '<tr><td colspan="5" class="empty-table">No payments recorded yet.</td></tr>';
@@ -120,14 +194,13 @@
 
         payments.sort(function (a, b) { return new Date(b.date_paid) - new Date(a.date_paid); });
         historyBody.innerHTML = payments.map(function (p) {
-          const status = p.payment_status || (p.payment_succeed ? "success" : "pending");
           const date = p.date_paid ? new Date(p.date_paid).toLocaleDateString() : "-";
           return "<tr>" +
             "<td>" + date + "</td>" +
             "<td>" + (p.fee_type || "School Fees") + "</td>" +
             "<td>" + formatNaira(p.amount_paid) + "</td>" +
             "<td>" + (p.payment_reference || "-") + "</td>" +
-            "<td>" + statusBadge(status) + "</td>" +
+            "<td>" + statusBadge(paymentState(p)) + "</td>" +
           "</tr>";
         }).join("");
       } catch (error) {

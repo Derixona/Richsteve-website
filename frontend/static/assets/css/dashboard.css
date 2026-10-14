@@ -515,6 +515,15 @@ body {
   background: linear-gradient(135deg, #fff1f2, #ffe4e6);
 }
 
+/* A payment the school declined is a heavier thing than one the gateway could
+   not take, and the student payment history page shows both as a figure. It
+   gets the deeper red of the two rather than sharing .stat-card.red, so the
+   card that means "the school sent this back, talk to the bursar" is not the
+   same colour as the card that means "the card did not go through". */
+.stat-card.rejected {
+  background: linear-gradient(135deg, #fee2e2, #fecaca);
+}
+
 .stat-label {
   font-size: 0.8rem;
   text-transform: uppercase;
@@ -607,6 +616,26 @@ body {
 .badge-pending {
   background: #fef9c3;
   color: #854d0e;
+}
+
+/* A payment the school declined. It needs its own colour rather than reusing
+   .badge-pending, because on the payments page the two sit side by side and
+   mean opposite things: "pending approval" is work still to do, "rejected" is
+   work that is finished. Both were previously rendered as pending, which made a
+   decided payment look like one still waiting. */
+.badge-rejected {
+  background: #ffdad6;
+  color: var(--danger-color);
+}
+
+/* And the fifth state, which is not the same event as .badge-rejected. "Failed"
+   means the gateway never took the money; "rejected" means it did and the
+   school returned it. The student payment history page lists both, so they
+   cannot share a colour -- and failed is the quieter of the two, because a card
+   that was declined leaves the family owing exactly what they owed before. */
+.badge-failed {
+  background: #eef2f7;
+  color: #475569;
 }
 
 /* Two more result states. The class review page has to tell apart four
@@ -935,13 +964,30 @@ body {
   color: var(--primary-color);
 }
 
-.result-table .result-live-grade {
+/* The grade sits in a small round badge. The badge is the SPAN, not the cell.
+   A <td> given any display other than table-cell leaves the table's layout: it
+   stops being sized and aligned with CA, Exam, Total and Remark beside it, and
+   the row's background rules stop reaching it -- `.result-table tbody
+   tr:nth-child(even) td` outranks a two-class selector on the cell, so the badge
+   kept its own grey on odd rows and lost it to the stripe on even ones. Keeping
+   the cell a cell and centring the badge inside it is what makes the grade
+   belong to the same row as the scores it was computed from. */
+.result-table .result-grade-badge {
   display: inline-grid;
   place-items: center;
+  vertical-align: middle;
   min-width: 30px;
   height: 30px;
-  border-radius: 50%;
+  padding: 0 6px;
+  border-radius: 999px;
   background: rgba(0, 32, 69, 0.08);
+}
+
+/* An ungraded student has no grade yet. A bare grey circle reads as a rendering
+   fault rather than as "not marked", so the badge only draws once it has a
+   grade to show. */
+.result-table .result-grade-badge:empty {
+  background: none;
 }
 
 /* Hide the numeric input spinners so the tallest column stays tidy. */

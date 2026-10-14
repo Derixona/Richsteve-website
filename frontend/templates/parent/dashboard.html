@@ -33,6 +33,13 @@
   </div>
 
   <div class="page-body">
+    <!-- The stat cards below summarise ONE child -- the first linked one, which
+         is the only sensible default for a parent with a single child. When
+         there is more than one, a bare "Payment Status" would read as though it
+         covered all of them, so those cards name the child they describe.
+         $multi is false for a single-child parent, leaving that page exactly as
+         it was. -->
+    {{ $multi := gt (len .Children) 1 }}
     <section class="page-intro">
       <div>
         <div class="page-pill">Parent portal</div>
@@ -48,6 +55,42 @@
       </div>
     </section>
 
+    <!-- EVERY linked child, not just the first.
+         parent_children is many-to-many, so a parent may have any number of
+         children, but this page used to render only children[0] -- in the chips
+         above and in the stat cards below -- so a parent with two children saw
+         one of them and no sign the other existed. The handler already supplies
+         the whole list as .Children, and /parent/result already draws its child
+         picker from the same list; this card is what was missing. -->
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title">My Children</div>
+        <a href="/parent/result" class="card-link">View Results →</a>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Reg Number</th>
+            <th>Class</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .Children }}
+          <tr>
+            <td>{{ .FullName }}</td>
+            <td>{{ .RegNumber }}</td>
+            <td>{{ .Class }}</td>
+          </tr>
+          {{ else }}
+          <tr>
+            <td colspan="3" style="text-align:center">No child is linked to your account yet. Contact the school office if this looks wrong.</td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </section>
+
     <div class="stats-grid">
       <div class="stat-card navy">
         <div class="stat-label">Child's Name</div>
@@ -58,7 +101,7 @@
         <div class="stat-number">{{ .ChildClass }}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Payment Status</div>
+        <div class="stat-label">Payment Status{{ if $multi }} &mdash; {{ .ChildName }}{{ end }}</div>
         <!-- Derived from the child's outstanding balance, not from whether a
              payment row exists: outstanding of zero is Paid, anything above
              zero is Unpaid. A parent who has paid part of the term's fees sees
@@ -88,7 +131,7 @@
 
       <div class="card">
         <div class="card-header">
-          <div class="card-title">Child's Recent Results</div>
+          <div class="card-title">{{ if $multi }}{{ .ChildName }}'s Recent Results{{ else }}Child's Recent Results{{ end }}</div>
           <a href="/parent/result" class="card-link">View Full Results →</a>
         </div>
         <table class="data-table">

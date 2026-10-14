@@ -43,7 +43,12 @@
       <div class="stat-card red">
         <div class="stat-label">Pending Payments</div>
         <div class="stat-number">{{ .PendingPayments }}</div>
-        <div class="stat-sub">Student Outstanding</div>
+        <!-- A count of payments, not a sum of money, so it must not read like a
+             balance. "Student Outstanding" described an amount this card has
+             never shown; the figure is the number of payments Paystack has
+             confirmed that are still waiting for the office to decide on them,
+             which is exactly the queue "Review Payments" opens. -->
+        <div class="stat-sub">Awaiting approval</div>
         <a href="/admin/payments" class="card-link">Review Payments</a>
       </div>
     </div>
@@ -58,6 +63,27 @@
         <div class="stat-label">Total Parents</div>
         <div class="stat-number">{{ .TotalParents }}</div>
         <div class="stat-sub">Registered accounts</div>
+      </div>
+      <!-- The one card on this page that is money rather than a count, and the
+           only value here the server formats: there is no payment list on this
+           page to sum in the browser. It belongs in this grid rather than the
+           one above, because it is an all-time school-wide roll-up like Total
+           Teachers and Total Parents, not a this-week or present-today figure.
+
+           The figure is every payment Paystack settled AND the office
+           approved, across the whole school and every session. It is NOT a
+           balance and NOT what was billed: an initialised fee nobody has paid
+           contributes nothing, and a payment still awaiting approval
+           contributes nothing yet. See services.TotalAmountPaid.
+
+           Sized down from the default .stat-number. That clamp tops out at
+           2.4rem, which is right for a two- or three-digit count and too wide
+           for "₦1,234,567.00" -- a money string that long would wrap
+           mid-number, which reads as two different amounts. -->
+      <div class="stat-card green">
+        <div class="stat-label">Total Amount Paid</div>
+        <div class="stat-number" style="font-size: clamp(1.15rem, 1.6vw, 1.55rem);">{{ .TotalAmountPaid }}</div>
+        <div class="stat-sub">Approved payments received</div>
       </div>
     </div>
 
@@ -144,7 +170,24 @@
 
       {{ range .Teachers }}
       <div class="attendance-row" id="teacher-{{ .ID }}">
-        <div class="attendance-avatar"></div>
+        <!--
+          The teacher's own photograph, from the avatar_path the upload handler
+          stored on their row. Identical markup to the roster on /admin/teachers.
+
+          This was an empty <div class="attendance-avatar"></div>, so the
+          dashboard drew a plain gradient circle for every teacher no matter
+          what they had uploaded -- the photograph looked like it had not
+          updated, when in fact this page never asked for it. The image is
+          served through /static/uploads/, which resolves the stored path back
+          to the account and checks the viewer's permission before writing a
+          byte; nothing here is a direct store URL.
+        -->
+        <img
+          class="attendance-avatar"
+          src="{{ if .AvatarPath }}{{ .AvatarPath }}{{ else }}/static/assets/img/default-avatar.svg{{ end }}"
+          alt=""
+          onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
+        />
         <div class="attendance-name">{{ .FullName }}</div>
         <div class="attendance-subject">{{ .Subject }}</div>
         <label class="toggle">
