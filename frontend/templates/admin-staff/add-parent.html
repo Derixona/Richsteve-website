@@ -53,6 +53,23 @@
           <input id="parentPassword" type="password" required />
         </div>
 
+        <!-- SMS consent. Unticked by default, and it must stay that way unless
+             the parent actually said yes: this box records the parent's
+             agreement, not the office's wish to be able to reach them. The
+             phone number above is contact information; it is not consent, and
+             the application treats the two as separate facts. -->
+        <div class="field-wrap">
+          <label for="parentSmsConsent">
+            <input id="parentSmsConsent" type="checkbox" />
+            Parent agreed to receive SMS updates
+          </label>
+          <p class="form-helper">
+            Optional. Only tick this if the parent has agreed. Used for
+            transactional messages about their child, such as an approved
+            payment. Never for passwords.
+          </p>
+        </div>
+
         <div id="parentStatus" class="form-status" role="status" aria-live="polite"></div>
 
         <div class="form-actions">
@@ -84,7 +101,8 @@
         phone_number: document.getElementById('parentPhone').value.trim(),
         email: document.getElementById('parentEmail').value.trim(),
         password: document.getElementById('parentPassword').value.trim(),
-        child_reg_number: document.getElementById('childRegNumber').value.trim()
+        child_reg_number: document.getElementById('childRegNumber').value.trim(),
+        sms_consent: document.getElementById('parentSmsConsent').checked === true
       };
 
       try {

@@ -343,19 +343,39 @@ func TestAdminRegistrationPanelIsTeacherAndParentOnly(t *testing.T) {
 			"self-register at /register so there is one intake path, not two")
 	}
 	if strings.Contains(panelSource, "/student/register") {
-		t.Error("admin registration panel posts to /student/register; that endpoint belongs to " +
-			"the admin-staff add-student page, not this panel")
+		t.Error("admin registration panel posts to /student/register, which no longer exists")
 	}
 
-	// The endpoint must stay alive regardless: the admin-staff page still uses
-	// it, and the public form is a separate handler on its own route.
-	staffPage, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "admin-staff", "add-student.html"))
-	if err != nil {
-		t.Fatalf("read admin-staff add-student page: %v", err)
+	// THE OBSOLETE ENDPOINT MUST STAY GONE, and this is the guard against it
+	// creeping back. /student/register was the admin/staff manual-add-student
+	// endpoint and its page; both were removed deliberately, because it created
+	// an immediately-active account with an office-chosen password while the
+	// public form creates a 'pending' one that the office must approve. Two
+	// intake paths with different guarantees is the thing being prevented, so
+	// the absence is asserted positively here rather than left to drift.
+	//
+	// The check used to run the other way -- it read add-student.html and
+	// FAILED if that page stopped posting to the endpoint, with a message
+	// inviting exactly this removal once the endpoint was genuinely unused. It
+	// now fails if either half comes back without the other, which is what a
+	// half-finished revert looks like.
+	if _, err := os.Stat(filepath.Join("..", "..", "frontend", "templates", "admin-staff", "add-student.html")); err == nil {
+		t.Error("the admin-staff add-student page is back; student accounts are created by the " +
+			"public form at /register and approved by the office, and there is no second intake path")
 	}
-	if !strings.Contains(string(staffPage), "/student/register") {
-		t.Error("admin-staff add-student page no longer posts to /student/register -- if that " +
-			"endpoint really is unused, remove it from main.go deliberately rather than by drift")
+
+	routes, err := os.ReadFile(filepath.Join("..", "main.go"))
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	// Comments are stripped before the search, because main.go deliberately
+	// NAMES the retired route in the note explaining why it went. Searching the
+	// raw source would fail on that explanation, which would push the next
+	// person to delete the explanation rather than keep the guarantee.
+	// stripComments is the same helper the ALERT_/CONFIRM_ checks above use.
+	if strings.Contains(stripComments(string(routes)), "/student/register") {
+		t.Error("main.go registers /student/register again; the manual add-student workflow was " +
+			"retired in favour of the public form plus office approval")
 	}
 }
 

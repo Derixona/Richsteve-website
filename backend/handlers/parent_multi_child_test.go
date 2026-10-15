@@ -333,7 +333,11 @@ func TestRegisterParentStillCreatesTheFirstAccountAndLinksTheChild(t *testing.T)
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectQuery(`INSERT INTO parents`).
 		WithArgs("Ada Okoro", "08030000000", "new.parent@example.com", "new.parent@example.com",
-			sqlmock.AnyArg(), true, "parent", "RC-011", sqlmock.AnyArg()).
+			sqlmock.AnyArg(), true, "parent", "RC-011", sqlmock.AnyArg(),
+			// sms_consent. FALSE because the request body carries no consent
+			// field, which must mean "no": the caller has not said the parent
+			// agreed, and agreeing cannot be inferred from a phone number.
+			false).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(21))
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM parents WHERE id = \$1`).
 		WithArgs(21).

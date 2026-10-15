@@ -130,6 +130,29 @@
                 />
               </div>
             </div>
+
+            <!-- SMS consent, asked of the parent rather than assumed from the
+                 number above. It sits in the parent section only: a teacher's
+                 text notifications are one-time passwords, and credentials are
+                 never sent by SMS.
+
+                 The office ticks this on the parent's behalf, so it must be
+                 ticked because the parent said yes -- not because the office
+                 wants the school to be able to reach them. Unticked is the
+                 default and means no messages. -->
+            <div class="field-row single-field-row">
+              <div class="field-wrap">
+                <label for="sms-consent">
+                  <input type="checkbox" id="sms-consent" name="sms_consent" value="true" />
+                  Parent agreed to receive SMS updates
+                </label>
+                <span class="field-note"
+                  >Optional. Only tick this if the parent has agreed. Used for
+                  transactional messages about this child, such as an approved
+                  payment.</span
+                >
+              </div>
+            </div>
           </div>
 
           <div class="form-section" id="password-field">
@@ -326,6 +349,11 @@
           email,
           password: password,
           child_reg_number: childRegNumber,
+          // Read as a strict boolean: the endpoint's field is a bool, and an
+          // unticked box is the refusal. Sending it always, rather than only
+          // when ticked, keeps the request self-describing for the operator
+          // reading it back.
+          sms_consent: document.getElementById("sms-consent")?.checked === true,
         };
         if (!childRegNumber) {
           registrationStatus.className = "form-status error";

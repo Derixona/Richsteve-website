@@ -272,6 +272,7 @@ func TestPublicRegistrationEnrolsIntoTheWindowedSession(t *testing.T) {
 			models.StudentStatusPending, // status
 			sqlmock.AnyArg(),            // gender
 			sqlmock.AnyArg(),            // date_of_birth
+			false,                       // sms_consent: nothing was ticked in this body
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(11))
 

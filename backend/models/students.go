@@ -89,4 +89,11 @@ type Student struct {
 	GraduatedAt         *time.Time `json:"graduated_at" db:"graduated_at"`
 	GraduatedBy         string     `json:"graduated_by" db:"graduated_by"`
 	CreatedAt           time.Time  `json:"created_at" db:"created_at"`
+
+	// SMSConsent records whether the applicant agreed, on the public
+	// registration form, to receive transactional SMS. It defaults to FALSE in
+	// the database -- see migrations/023_sms_notifications.sql -- so every
+	// student who existed before SMS did is opted out, and opting in is an act
+	// the applicant performs rather than one the school assumes.
+	SMSConsent bool `json:"sms_consent" db:"sms_consent"`
 }

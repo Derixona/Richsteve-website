@@ -112,12 +112,19 @@ func sealReceiptMailers(t *testing.T, failStudent bool, failFor func(models.Pare
 // is the link the rest of this application authorises against, and the legacy
 // parents.child_reg_number column is not -- a student can have several guardians
 // on their account, and only one of them is named there.
+//
+// sms_consent is carried here too, because the same row answers both questions
+// NotifyPayment asks: who should receive the receipt, and who among them agreed
+// to be texted. The models.Parent passed in supplies it, so a test can opt a
+// guardian into SMS simply by setting the field.
 func expectLinkedParents(mock sqlmock.Sqlmock, studentID int, parents ...models.Parent) {
 	rows := sqlmock.NewRows([]string{
 		"id", "full_name", "email", "phone_number", "user_name", "role", "is_first_login", "created_at",
+		"sms_consent",
 	})
 	for _, p := range parents {
-		rows.AddRow(p.ID, p.FullName, p.Email, p.PhoneNumber, p.UserName, p.Role, p.IsFirstLogin, p.CreatedAt)
+		rows.AddRow(p.ID, p.FullName, p.Email, p.PhoneNumber, p.UserName, p.Role, p.IsFirstLogin, p.CreatedAt,
+			p.SMSConsent)
 	}
 
 	mock.ExpectQuery(`JOIN parent_children pc ON p\.id = pc\.parent_id`).

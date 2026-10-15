@@ -3,15 +3,12 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
-	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
 
 	"strings"
-	"time"
 
 	"github.com/gorilla/mux"
 )
@@ -20,152 +17,19 @@ type StudentHandler struct {
 	DB *sql.DB
 }
 
-// RegisterStudent creates a new student account and sends a welcome email with the temporary password.
+// RegisterStudent used to live here. It created an immediately-active student
+// from a form the office filled in, chose the password itself, and emailed it
+// -- a second admission path that skipped the public application and the
+// approval queue entirely, so a student row could not say which process had
+// produced it. The Admin manual-add workflow it belonged to was retired
+// deliberately; students are created ONLY by PublicRegisterStudent in
+// handlers/registration.go, which writes a 'pending' row that ApproveStudent
+// then activates. Removing it also removed the /student/register endpoint and
+// the admin-staff page that posted to it.
 //
-// By design there is NO username field: the login identity is the
-// student's email address or generated registration number, and the
-// registration number itself is generated automatically from a durable
-// database sequence. The academic session is never typed in by hand -- it
-// is always the school's current active session. The class must be one of
-// the school's official classes (Primary 1-6, JSS 1-3, SS 1-3).
-func (h *StudentHandler) RegisterStudent(w http.ResponseWriter, r *http.Request) {
-
-	var req struct {
-		FullName    string `json:"full_name"`
-		PhoneNumber string `json:"phone_number"`
-		Email       string `json:"email"`
-		Password    string `json:"password"`
-		Class       string `json:"class"`
-		Gender      string `json:"gender"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	req.FullName = strings.TrimSpace(req.FullName)
-	req.Email = strings.TrimSpace(req.Email)
-	req.Password = strings.TrimSpace(req.Password)
-	req.Class = strings.TrimSpace(req.Class)
-	req.Gender = strings.ToLower(strings.TrimSpace(req.Gender))
-	if req.FullName == "" || req.Email == "" || req.Password == "" || req.Class == "" {
-		writeJSONError(w, http.StatusBadRequest, "Name, email, class, and password are required")
-		return
-	}
-	if req.Gender != "" && req.Gender != "male" && req.Gender != "female" {
-		writeJSONError(w, http.StatusBadRequest, "Gender must be male or female")
-		return
-	}
-
-	// The class must come from the school-controlled class list -- never an
-	// arbitrary, freely-typed value.
-	okClass, err := helpers.IsOfficialClass(h.DB, req.Class)
-	if err != nil {
-		writeAcademicLookupError(w, err, "register student: official class check")
-		return
-	}
-	if !okClass {
-		writeJSONError(w, http.StatusBadRequest, "Class must be one of the school's official classes")
-		return
-	}
-
-	// The academic session is never typed in manually -- it is always the
-	// school's current active session.
-	_, sessionName, err := helpers.ActiveAcademicSession(h.DB)
-	if err != nil {
-		writeAcademicLookupError(w, err, "register student: active session lookup")
-		return
-	}
-
-	// Case-INSENSITIVE, matching the public registration path
-	// (handlers/registration.go) and the login lookup (handlers/auth.go).
-	//
-	// This check used a case-sensitive "email = $1" while login matched on
-	// LOWER(email), so an admin could create a second account for an address
-	// that already existed in different letter case. Login then became
-	// ambiguous: it runs the case-insensitive lookup through QueryRow, which
-	// returns whichever matching row Postgres happens to produce first. The
-	// password hash and the status used by the approval gate could therefore
-	// come from the other account, and the legitimate owner of the address
-	// could be refused entry to their own record.
-	//
-	// The students.email UNIQUE constraint is case-sensitive, so it does not
-	// catch this on its own; agreeing on LOWER() across all three paths is what
-	// makes the duplicate impossible to create in the first place.
-	var count int
-	if err := h.DB.QueryRow("SELECT COUNT(*) FROM students WHERE LOWER(email) = LOWER($1)", req.Email).Scan(&count); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to check email")
-		return
-	}
-	if count > 0 {
-		writeJSONError(w, http.StatusConflict, "Email already registered")
-		return
-	}
-
-	hashedPassword, err := helpers.HashPassword(req.Password)
-	if err != nil {
-		writePasswordHashError(w, err, "register student")
-		return
-	}
-
-	student := models.Student{
-		FullName:       req.FullName,
-		PhoneNumber:    req.PhoneNumber,
-		Email:          req.Email,
-		Class:          req.Class,
-		Session:        sessionName,
-		Gender:         req.Gender,
-		UserName:       req.Email, // login identity is the email; no separate username is collected
-		TempPassword:   req.Password,
-		PasswordHashed: hashedPassword,
-		IsFirstLogin:   true,
-		Role:           "student",
-		Status:         models.StudentStatusActive,
-		CreatedAt:      time.Now(),
-	}
-
-	// Registration numbers come from a durable Postgres sequence. On the
-	// astronomically unlikely chance of a collision with a pre-existing
-	// (e.g. legacy/manually seeded) reg_number, retry with a fresh one
-	// instead of failing the whole registration.
-	const maxAttempts = 5
-	var insertErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		regNumber, genErr := helpers.GenerateRegNumber(h.DB)
-		if genErr != nil {
-			writeJSONError(w, http.StatusInternalServerError, "Failed to generate registration number")
-			return
-		}
-		student.RegNumber = regNumber
-
-		_, insertErr = h.DB.Exec(
-			"INSERT INTO students (full_name, phone_number, email, class, session, reg_number, user_name, password_hashed, is_first_login, role, status, gender, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
-			student.FullName, student.PhoneNumber, student.Email, student.Class, student.Session, student.RegNumber, student.UserName, student.PasswordHashed, student.IsFirstLogin, student.Role, student.Status, nullableString(student.Gender), student.CreatedAt,
-		)
-		if insertErr == nil {
-			break
-		}
-		if !isUniqueViolation(insertErr) {
-			break
-		}
-	}
-	if insertErr != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to register student")
-		return
-	}
-
-	welcomeBody := fmt.Sprintf("Dear %s,\n\nWelcome to Richsteve Academy!\nReg Number: %s\nTemporary Password: %s\n\nPlease login and change your password.\n\nRegards,\nRichsteve Academy", student.FullName, student.RegNumber, req.Password)
-	if err := helpers.NotifyStudentAndParent(h.DB, student, "Welcome to Richsteve Academy", welcomeBody); err != nil {
-		log.Printf("Warning: Could not send welcome notification: %v", err)
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(struct {
-		RegNumber string `json:"reg_number"`
-		Message   string `json:"message"`
-	}{RegNumber: student.RegNumber, Message: "Student registered successfully"})
-}
+// What stays in this file is what the handler still owns: reading the student
+// directory, one student's record, a student's own profile update, and
+// deletion.
 
 // nullableString returns nil for an empty string so optional text columns
 // are stored as SQL NULL instead of an empty string.

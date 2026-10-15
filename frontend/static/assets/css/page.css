@@ -1,31 +1,23 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600&display=swap');
+/* ---------------------------------------------------------------------------
+   NO TOKEN BLOCK HERE, AND NO @import.
 
-:root {
-  --primary-color: #002045;
-  --primary-container: #1a365d;
-  --secondary-color: #fed65b;
-  --secondary-dark: #735c00;
-  --surface: #f8f9ff;
-  --surface-container: #e6eeff;
-  --surface-dim: #ccdbf3;
-  --on-surface: #0d1c2e;
-  --on-surface-variant: #43474e;
-  --bg-color: #f8f9ff;
-  --text-color: #0d1c2e;
-  --muted-color: #74777f;
-  --success-color: #1a7a4a;
-  --danger-color: #ba1a1a;
-  --card-shadow: 0 4px 10px rgba(0,32,69,0.12);
-  --card-shadow-hover: 0 8px 20px rgba(0,32,69,0.18);
-  --radius-sm: 0.25rem;
-  --radius: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.5rem;
-  --radius-full: 9999px;
-  --font-heading: "Montserrat", "Segoe UI", sans-serif;
-  --font-body: "Inter", "Segoe UI", sans-serif;
-}
+   This file used to open with a font @import and a full copy of the design
+   tokens -- the same colours, radii, fonts and shadows that global.css
+   declares. Both are gone, and neither was carrying anything:
+
+   The tokens were a verbatim duplicate. Every page that links page.css also
+   links global.css (layout.html, dashboard-layout.html, login.html and
+   register.html all link them in that order), so the copy was shadowed by the
+   original in every case, and all it could ever do was drift out of step with
+   it. The list lives in one place now; see global.css.
+
+   The @import asked for the same two families the <link> in each of those
+   four templates already requests, one weight lighter, and an @import blocks
+   the rest of this stylesheet until it has resolved. Removing it removes a
+   request and a point of delay without changing which fonts load.
+
+   Everything below is this file's own subject: the public pages.
+   --------------------------------------------------------------------------- */
 
 body {
   background: var(--surface);
@@ -38,125 +30,637 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--primary-color);
 }
 
+/* ---------------------------------------------------------------------------
+   THE HEADER
+
+   One row, as the reference draws it: the mark and the school's name on the
+   left, the navigation through the middle, and the two actions on the right.
+
+   THE CONTACT BAR THAT USED TO SIT ABOVE THIS IS GONE. It carried the address,
+   the phone number, the email address and a live clock on a second row; the
+   reference has a single-row header, and every one of those details is still
+   on the page in the footer, which this same layout renders and which the
+   navigation's Contact link resolves to. The clock was pure decoration.
+
+   z-index is 20 rather than 10 because the doodle panel in the footer and the
+   hero's characters are both positioned; 10 left the header tying with them.
+   --------------------------------------------------------------------------- */
 .main-header {
+  --header-h: 84px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1.4rem 4vw;
-  background: rgba(255,255,255,0.94);
+  gap: 1.5rem;
+  padding: 0.85rem 4vw;
+  background: rgba(255, 255, 255, 0.96);
   position: sticky;
   top: 0;
-  z-index: 10;
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid rgba(0,32,69,0.08);
+  z-index: 20;
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border-color-subtle);
+  transition:
+    background var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .sch-logo {
   display: flex;
   align-items: center;
-  gap: 0.8rem;
+  gap: 0.7rem;
   font-family: var(--font-heading);
   font-weight: 800;
   color: var(--primary-color);
+  flex: 0 0 auto;
 }
 
 .sch-logo img {
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   object-fit: cover;
+}
+
+.sch-logo-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.12;
+}
+
+.sch-logo-text abbr {
+  font-size: 1.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  /* abbr[title] is underlined by the user agent; the school's initials are a
+     wordmark here, not an abbreviation to be advertised. The title is still
+     on the element, so the expansion is available on hover and to assistive
+     technology. */
+  text-decoration: none;
+  border-bottom: 0;
+}
+
+.sch-logo-text small {
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  opacity: 0.72;
+}
+
+.main-header nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
 }
 
 .main-header nav ul {
   display: flex;
   align-items: center;
-  gap: 1.3rem;
+  gap: 0.25rem;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.top-nav ul {
-  /* position:static; */
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  list-style: none;
-  margin: 0;
-  padding: 0.55rem 4vw;
-}
-
-#current-date,
-#current-time {
-  display: inline-block;
-}
-
-#current-time {
-  margin-left: 0.35rem;
-  font-weight: 700;
-}
-
 .main-header nav ul a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
   color: var(--primary-color);
   font-weight: 600;
-  
+  font-size: 0.95rem;
+  padding: 0.5rem 0.72rem;
+  border-radius: 999px;
+  transition:
+    background var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+.main-header nav ul a:hover,
+.main-header nav ul a:focus-visible {
+  background: rgba(0, 32, 69, 0.07);
+}
+
+.nav-icon {
+  display: inline-flex;
+}
+
+.nav-icon svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+/* Login reads as a quiet white pill and Apply Now as the page's one gold
+   action, which is the emphasis the reference gives them. */
+.nav-login a {
+  background: var(--surface-raised);
+  border: 1px solid rgba(0, 32, 69, 0.14);
+  padding: 0.55rem 1.05rem;
+  box-shadow: 0 2px 8px var(--border-color-subtle);
+}
+
+.nav-login a:hover,
+.nav-login a:focus-visible {
+  background: #f2f6ff;
+}
+
+.nav-apply .nav-cta {
+  padding: 0.62rem 1.15rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  box-shadow: 0 6px 16px rgba(254, 214, 91, 0.38);
+}
+
+/* ---------------------------------------------------------------------------
+   The header sitting ON the hero, home page only.
+
+   The home page sets `body.home-hero-page` (see the "body-class" block in
+   home.html). On that page -- and only that page -- the hero is pulled up
+   underneath the sticky header and the header is made transparent until the
+   visitor scrolls, which is what the reference shows.
+
+   Two things make this safe for every other page:
+
+     * the rule is scoped to .home-hero-page, and gallery.html, feedback.html
+       and the standalone pages never set that class, so they keep the ordinary
+       solid header;
+     * the negative margin is declared on `main.home-page`, which only
+       home.html renders, so nothing else is ever pulled upwards.
+
+   --header-h is declared on the body rather than on .hero because BOTH the
+   margin on `main` and the padding on `.hero` need it, and custom properties
+   only inherit downwards. It is a little larger than the header's real height
+   on purpose: .hero paints behind the header either way, and overshooting
+   leaves a few pixels of hero showing under the header instead of a strip of
+   page background above it.
+   --------------------------------------------------------------------------- */
+.home-hero-page {
+  --header-h: 90px;
+}
+
+.home-hero-page main.home-page {
+  margin-top: calc(-1 * var(--header-h));
+}
+
+.home-hero-page .main-header {
+  background: transparent;
+  border-bottom-color: transparent;
+  backdrop-filter: none;
+}
+
+.home-hero-page .main-header .sch-logo,
+.home-hero-page .main-header nav ul a {
+  color: var(--on-primary);
+  text-shadow: 0 1px 10px rgba(0, 18, 42, 0.4);
+}
+
+.home-hero-page .main-header nav ul a:hover,
+.home-hero-page .main-header nav ul a:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Login keeps its white pill over the hero -- it is the "quiet" action in the
+   reference either way -- but its label must stay navy, not go white. */
+.home-hero-page .main-header .nav-login a {
+  color: var(--primary-color);
+  text-shadow: none;
+}
+
+.home-hero-page .main-header .nav-login a:hover,
+.home-hero-page .main-header .nav-login a:focus-visible {
+  background: var(--surface-raised);
+  color: var(--primary-color);
+}
+
+.home-hero-page .main-header.is-scrolled {
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom-color: var(--border-color-subtle);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px var(--border-color-subtle);
+}
+
+.home-hero-page .main-header.is-scrolled .sch-logo,
+.home-hero-page .main-header.is-scrolled nav ul a {
+  color: var(--primary-color);
+  text-shadow: none;
+}
+
+/* The mobile dropdown is painted on an opaque sheet, so its links return to
+   the navy whatever the header is doing above them. */
+.home-hero-page .main-header.is-scrolled .nav-login a {
+  color: var(--primary-color);
+}
+
+/* A utility for headings that carry the section's meaning for assistive
+   technology but are not part of the visual design -- the feature grid's
+   heading, for instance, which the reference shows as four cards with no
+   title over them. Hiding it with display:none would remove it from the
+   accessibility tree as well, which is the whole point of having it. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 
 
+/* ===========================================================================
+   THE HOME PAGE HERO
+
+   The reference's composition, built as three grid columns rather than as one
+   background image: the copy on the left, the two student characters through
+   the middle, and the live application panel on the right. Everything the
+   visitor can read or click is real markup on top of the photograph -- the
+   photograph itself is only ever the backdrop layer.
+
+   The backdrop is set here, in the stylesheet, and NOT as a full-page image.
+   `.hero` is the only element that paints it, the hero is one section of the
+   page, and the image is a real photograph of the school rather than the
+   reference mock-up.
+   =========================================================================== */
+
 .hero {
-  background: linear-gradient(135deg, rgba(0,32,69,0.92), rgba(26,54,93,0.9)),
-    url('/static/assets/img/student_in_class.jpg') center/cover no-repeat;
-  min-height: 520px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--primary-color);
+  /* Zero horizontal padding: .hero-inner carries the page gutter itself, and a
+     second one here would make the hero and the sections below it disagree
+     about where the content column starts. */
+  padding: calc(var(--header-h, 84px) + 36px) 0 var(--hero-pad-bottom, 56px);
+}
+
+.hero-backdrop {
+  position: absolute;
+  inset: 0;
+  /* A negative z-index child paints above its parent's own background but
+     below its content, which is exactly what a backdrop is. `isolation` on
+     .hero keeps it from escaping behind the page. */
+  z-index: -1;
+  background-image: url("/static/assets/img/student_background.jpg");
+  background-size: cover;
+  background-position: center 30%;
+  background-repeat: no-repeat;
+}
+
+/* The legibility scrim. Text over a photograph needs a guaranteed contrast
+   ratio rather than whatever the picture happens to be doing at that pixel,
+   so the left side -- where every word is -- is darkened most and the fade is
+   horizontal, following the reading direction. */
+.hero-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    rgba(0, 24, 52, 0.94) 0%,
+    rgba(0, 28, 58, 0.88) 34%,
+    rgba(0, 28, 58, 0.62) 62%,
+    rgba(0, 28, 58, 0.5) 100%
+  );
+}
+
+.hero-inner {
+  /* Wider than .container: the reference's hero holds three columns, and the
+     1180px reading width the sections below use cannot fit the panel and the
+     characters without squeezing the headline. */
+  width: min(1320px, calc(100% - 48px));
   display: grid;
-  place-items: center;
-  padding: 48px 24px;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.68fr) minmax(330px, 392px);
+  grid-template-areas: "text characters panel";
+  align-items: center;
+  gap: 1.75rem;
 }
 
 .hero-text {
-  max-width: 760px;
-  color: #fff;
-  text-align: center;
+  grid-area: text;
+  max-width: 34rem;
+  color: var(--on-primary);
 }
 
-.welcome-tag {
-  display: inline-block;
-  background: rgba(254,214,91,0.18);
-  color: var(--secondary-color);
-  border: 1px solid rgba(254,214,91,0.3);
-  padding: 0.55rem 1rem;
-  border-radius: 999px;
+/* --- the motto strip ------------------------------------------------------ */
+
+.hero-motto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.85rem;
+  margin: 0 0 1.1rem;
+  font-family: var(--font-heading);
+  font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  font-size: 0.7rem;
+  color: var(--on-primary);
 }
+
+.hero-motto-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hero-motto-icon {
+  display: inline-flex;
+  color: var(--secondary-color);
+}
+
+.hero-motto-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.hero-motto-bar {
+  width: 1px;
+  height: 15px;
+  background: rgba(255, 255, 255, 0.42);
+}
+
+/* --- the headline --------------------------------------------------------- */
 
 .hero-text h1 {
-  font-size: clamp(2.5rem, 4vw, 4rem);
-  line-height: 1.1;
-  color: #fff;
-  margin-top: 1rem;
+  font-size: clamp(2.1rem, 3.6vw, 3.4rem);
+  line-height: 1.09;
+  color: var(--on-primary);
+  margin: 0 0 1rem;
+  /* The photograph behind the copy is not uniformly dark, so the type
+     carries its own separation instead of relying on the scrim alone. */
+  text-shadow: 0 2px 18px rgba(0, 18, 42, 0.55);
 }
 
 .hero-text h1 span {
   color: var(--secondary-color);
 }
 
-.hero-text p {
-  max-width: 660px;
-  margin: 1rem auto 0;
-  color: rgba(255,255,255,0.86);
-  font-size: 1.1rem;
+.hero-lead {
+  max-width: 30rem;
+  margin: 0 0 1.8rem;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 1.05rem;
+  line-height: 1.6;
 }
+
+/* --- the calls to action -------------------------------------------------- */
 
 .hero-actions {
   display: flex;
-  justify-content: center;
-  gap: 1rem;
   flex-wrap: wrap;
-  margin-top: 2rem;
+  gap: 0.9rem;
+}
+
+.hero-cta {
+  gap: 0.55rem;
+  padding: 0.95rem 1.6rem;
+  border-radius: 999px;
+}
+
+.hero-cta-icon {
+  display: inline-flex;
+}
+
+.hero-cta-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.hero-cta-arrow {
+  font-size: 1.05em;
+  line-height: 1;
+}
+
+.hero-cta-secondary {
+  padding: 0.95rem 1.6rem;
+  border-radius: 999px;
+}
+
+.hero-characters {
+  position: relative;
+  grid-area: characters;
+  align-self: end;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  /* Sink the pair into the bottom edge of the hero, so they stand ON the
+     section rather than floating in the middle of it. */
+  margin-bottom: calc(-1 * var(--hero-pad-bottom, 56px));
+  pointer-events: none;
+}
+
+/* --- the two student slots -------------------------------------------------
+   SEPARATE, REPLACEABLE SLOTS, CURRENTLY EMPTY. The AI-generated artwork that
+   used to render here has been taken off the page; the structure it sat in has
+   not. Two independent containers, each with its own class, so supplying one
+   picture cannot disturb the other.
+
+   THE BOXES KEEP THEIR FULL SIZE WHILE EMPTY. Each slot carries the
+   aspect-ratio of the picture it is waiting for and the same height clamp the
+   <img> elements used, so the hero lays out exactly as it did with the artwork
+   in place and nothing shifts or collapses when the pictures arrive. Height
+   plus aspect-ratio, rather than a hard width, is what keeps the pair at their
+   original proportions relative to one another at every viewport width.
+
+   Being empty and transparent, the slots paint nothing at all: no broken-image
+   icon, no border, no placeholder text, no filler colour. They are invisible
+   until there is a picture to show. The drop-shadow lives on the slot, so it
+   applies to whatever is put inside it, and overflow:hidden keeps an oversized
+   picture inside its own box rather than over its neighbour.
+   ------------------------------------------------------------------------- */
+
+.hero-character {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  object-fit: contain;
+  filter: drop-shadow(0 16px 26px rgba(0, 14, 34, 0.45));
+}
+
+/* The picture, whenever one is supplied. Styled here rather than in the markup
+   so that adding an image needs no styling at all -- drop an <img
+   class="hero-character-img"> into a slot and it fits that slot's box.
+   object-fit: contain because a replacement picture will rarely have exactly
+   the aspect-ratio the slot reserves; it is letterboxed inside the box, centred,
+   rather than stretched. */
+.hero-character-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+
+.hero-character-boy {
+  height: clamp(190px, 23vw, 340px);
+  aspect-ratio: 302 / 408;
+}
+
+.hero-character-girl {
+  height: clamp(160px, 19vw, 286px);
+  aspect-ratio: 190 / 331;
+  /* The two overlap slightly, the way the reference stands them. */
+  margin-left: -1.4rem;
+}
+
+.hero-badge {
+  position: absolute;
+  right: -4%;
+  top: 6%;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.08;
+  text-align: center;
+  color: var(--on-primary);
+  transform: rotate(-7deg);
+  text-shadow: 0 2px 12px rgba(0, 18, 42, 0.65);
+}
+
+/* --- the application panel ------------------------------------------------
+   The card that carries the public registration form on the home page. It is
+   the same form /register renders -- see partials/register-fields.html -- and
+   it posts to the same endpoint; only the framing differs.
+   ------------------------------------------------------------------------- */
+
+.hero-panel {
+  grid-area: panel;
+  position: relative;
+  z-index: 2;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  border-radius: 20px;
+  padding: 24px 22px 20px;
+  box-shadow: 0 26px 60px rgba(0, 14, 34, 0.38);
+  backdrop-filter: blur(6px);
+}
+
+.hero-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.85rem;
+}
+
+.hero-panel-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: rgba(0, 32, 69, 0.07);
+  color: var(--primary-color);
+}
+
+.hero-panel-icon svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+
+.hero-panel-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--primary-color);
+}
+
+/* The shared fields, tightened for a 380px column. Only spacing and padding
+   change here -- every field, its name, its validation and the consent
+   checkbox are the partial's, untouched.
+
+   NOTE WHAT IS NOT SET HERE: font-size. The fields keep global.css's sizes,
+   because global.css carries a deliberate iOS rule at 640px -- Safari zooms
+   the page (and does not zoom back out) when a focused control renders below
+   16px. A `.hero-panel .field-wrap input` font-size would outrank that rule
+   on specificity, silently reinstating the trap on the home page's panel
+   while /register stayed fixed. */
+.hero-panel .register-grid {
+  gap: 0 12px;
+}
+
+.hero-panel .field-wrap {
+  margin-bottom: 13px;
+}
+
+.hero-panel .field-wrap input,
+.hero-panel .register-select {
+  padding: 11px 13px;
+}
+
+.hero-panel .register-note {
+  margin: 2px 0 14px;
+  padding: 11px 12px;
+  gap: 10px;
+}
+
+.hero-panel .register-note p {
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.hero-panel .register-note-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.hero-panel .register-hint {
+  font-size: 0.72rem;
+}
+
+.hero-panel .login-btn {
+  width: 100%;
+  padding: 0.95rem 1rem;
+}
+
+.hero-panel .login-meta {
+  text-align: center;
+}
+
+/* The closed / unavailable states. These replace the fields entirely rather
+   than disabling them: a disabled form still invites the visitor to fill it in
+   and then refuses the submission. */
+.hero-panel-state {
+  text-align: center;
+  padding: 10px 4px 6px;
+}
+
+.hero-panel-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 0.7rem;
+  border-radius: 50%;
+  background: rgba(0, 32, 69, 0.07);
+  color: var(--primary-color);
+}
+
+.hero-panel-state-icon svg {
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+.hero-panel-state h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+  color: var(--primary-color);
+}
+
+.hero-panel-state p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--on-surface-variant);
 }
 
 .cta-btn,
@@ -173,12 +677,12 @@ h1, h2, h3, h4, h5, h6 {
   padding: 0.9rem 1.5rem;
   border: none;
   text-decoration: none;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .secondary-btn {
   background: rgba(255,255,255,0.08);
-  color: #fff;
+  color: var(--on-primary);
   border: 1px solid rgba(255,255,255,0.18);
 }
 
@@ -265,22 +769,212 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .about-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  /* Vertical centring of the portrait against the welcome column, which used to
-     be supplied by an inline style on the element in home.html. It has to live
-     here instead: that style also carried grid-template-columns, and an inline
-     declaration cannot be overridden by the @media (max-width: 900px) block
-     below, so the section never collapsed on a phone. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
+  /* Vertical centring of the photograph against the copy. It has to live
+     here rather than in an inline style: an inline declaration cannot be
+     overridden by the @media (max-width: 900px) block below, so the section
+     would never collapse on a phone. */
   align-items: center;
   margin-top: 2rem;
 }
 
 .about-img {
+  display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
   object-fit: cover;
+  border-radius: 20px;
+  box-shadow: var(--card-shadow-hover);
+}
+
+.about-figure {
+  margin: 0;
+}
+
+/* The real counts, from the school's own database. Kept as a small stat row
+   rather than the reference's decorative numbers: these are countable facts
+   the system actually holds, and the counters animate to them on load. */
+.about-stats {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+  max-width: 30rem;
+  margin: 0 0 1.7rem;
+  padding: 0;
+}
+
+.about-stats li {
+  background: var(--surface-container, #eef1f6);
+  border-radius: 14px;
+  padding: 0.85rem 0.6rem;
+  text-align: center;
+}
+
+.about-stats strong {
+  display: block;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--primary-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.about-stats span {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  color: var(--on-surface-variant);
+}
+
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.about-cta {
+  gap: 0.5rem;
+  border-radius: 999px;
+}
+
+/* ===========================================================================
+   WHY RCCU -- the reference's four cards.
+
+   Named features rather than measured ones: every card describes something the
+   school already says about itself, and none of them carries a figure,
+   a ranking, a percentage or a testimonial, because the system holds none of
+   those and the design brief forbids inventing them.
+   =========================================================================== */
+
+.features {
+  background: var(--surface-tint);
+  padding: 64px 0;
+}
+
+/* The header is sticky, so an anchor jump would otherwise land with the
+   section's first line underneath it. Applies to every id the navigation
+   links to: #about, #academics and #admissions on the home page, and #contact
+   on the footer. */
+#about,
+#academics,
+#admissions,
+#contact,
+#feedback {
+  scroll-margin-top: calc(var(--header-h, 84px) + 16px);
+}
+
+.feature-grid {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+}
+
+/* THE GRID STEPS DOWN RATHER THAN SHRINKING.
+
+   Four tracks are what the reference shows and what the section wants while
+   there is room for them, but `minmax(0, 1fr)` only lets the TRACKS narrow --
+   it does not make the words inside them narrower. A card carries 20px of
+   padding on each side and its heading is a single unwrappable word, so at
+   375px each track fell to 69px while its content still needed 110px. Four
+   of those plus the gaps is 429px, which is what was setting the document's
+   scrollWidth: the page scrolled sideways on a phone even though no single
+   box was wider than the viewport, because the overflow was happening inside
+   the tracks rather than at the edge of the section.
+
+   Two tracks still clear the widest heading with room to spare, so the ladder
+   is 4 -> 2 -> 1. The breakpoints are the layout's own, not the cards': 900px
+   is where the rest of the page's grids go single-column, and 520px is below
+   the point where two 90px-wide columns of centred text are still readable. */
+@media (max-width: 900px) {
+  .feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .feature-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.feature-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-color-faint);
   border-radius: 18px;
+  padding: 26px 20px;
+  text-align: center;
   box-shadow: var(--card-shadow);
+  transition:
+    transform var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard);
+}
+
+.feature-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--card-shadow-hover);
+}
+
+.feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 0.9rem;
+  border-radius: 50%;
+  color: var(--on-primary);
+}
+
+.feature-icon svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+}
+
+.feature-card h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.05rem;
+}
+
+.feature-card p {
+  margin: 0;
+  font-size: 0.87rem;
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+
+/* Each card's disc is a solid fill with the icon reversed out of it. All four
+   pair a dark enough background with white to clear 4.5:1 -- the gold one
+   takes the navy icon instead, because white on that gold does not. */
+.feature-card-blue .feature-icon {
+  background: #1565c0;
+}
+
+.feature-card-green .feature-icon {
+  background: #2e7d32;
+}
+
+.feature-card-purple .feature-icon {
+  background: #6a1b9a;
+}
+
+.feature-card-gold .feature-icon {
+  background: var(--secondary-color);
+  color: var(--primary-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feature-card,
+  .feature-card:hover {
+    transform: none;
+    transition: none;
+  }
 }
 
 .news-grid,
@@ -291,7 +985,7 @@ h1, h2, h3, h4, h5, h6 {
 
 .news-card,
 .card {
-  background: #fff;
+  background: var(--surface-raised);
   border-radius: 16px;
   padding: 24px;
   box-shadow: var(--card-shadow);
@@ -314,8 +1008,8 @@ h1, h2, h3, h4, h5, h6 {
 .card-grid .card {
   transform: scale(0.97);
   transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 220ms ease;
+    transform var(--motion-base) var(--ease-entrance),
+    box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .card-grid .card:hover,
@@ -390,7 +1084,7 @@ select {
   border: 1px solid rgba(116,119,127,0.24);
   border-radius: 12px;
   padding: 0.95rem 1rem;
-  background: #fff;
+  background: var(--surface-raised);
   color: var(--text-color);
   font-family: var(--font-body);
 }
@@ -413,12 +1107,12 @@ form button {
 .banner-content {
   max-width: 1100px;
   margin: 0 auto;
-  color: #fff;
+  color: var(--on-primary);
   text-align: center;
 }
 
 .banner-content h1 {
-  color: #fff;
+  color: var(--on-primary);
   font-size: clamp(2.2rem, 4vw, 4rem);
 }
 
@@ -447,7 +1141,7 @@ form button {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s ease;
+  transition: transform var(--motion-slow) var(--ease-standard);
 }
 
 .gallery-item:hover img {
@@ -458,22 +1152,249 @@ form button {
   position: absolute;
   inset: auto 0 0 0;
   background: linear-gradient(180deg, transparent, rgba(0,32,69,0.82));
-  color: #fff;
+  color: var(--on-primary);
   padding: 1rem 1.1rem;
   font-weight: 700;
 }
 
-footer {
-  background: #002045;
-  color: rgba(255,255,255,0.9);
-  text-align: center;
-  padding: 24px 16px;
+/* ===========================================================================
+   THE FOOTER
+
+   Replaces the old centred `footer { ... }` rule, which styled a single line
+   of copyright text. The footer now carries the school's mark, its contact
+   details and its motto, and the reference puts the drawing hand on the right
+   of that row.
+
+   THE DOODLE PANEL IS A CLOSED BOX. .ftr-doodle is position:relative with
+   overflow:hidden, the hand is one absolutely-positioned child of it, and the
+   script that moves the hand resolves every coordinate from this element's own
+   bounding box. Nothing here can reach the logo, the contact details, the
+   motto or the copyright: they are siblings of the panel, not descendants of
+   it, and an absolutely-positioned element cannot paint outside a clipping
+   ancestor. See static/js/footer-doodles.js.
+   =========================================================================== */
+
+.site-footer {
+  background: var(--primary-color);
+  color: rgba(255, 255, 255, 0.9);
+  padding: 44px 4vw 18px;
+  text-align: left;
   font-size: 0.92rem;
 }
 
-.ftr-text {
+.ftr-inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(250px, 360px);
+  align-items: center;
+  gap: 2rem;
+  width: min(1320px, 100%);
+  margin: 0 auto;
+}
+
+.ftr-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+/* The original RCCU mark: the same file the header and every dashboard use,
+   set on a white disc so the artwork is not lost against the navy. It is not
+   redrawn, recoloured or cropped -- only its container is styled. */
+.ftr-logo {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 auto;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  object-fit: contain;
+}
+
+.ftr-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.14;
+}
+
+.ftr-brand-text strong {
+  font-family: var(--font-heading);
+  font-size: 1.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--on-primary);
+}
+
+.ftr-brand-text small {
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  opacity: 0.72;
+}
+
+.ftr-details {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.ftr-contact {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1.6rem;
+  margin: 0;
+  padding: 0;
+}
+
+.ftr-contact li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ftr-contact a {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.ftr-contact a:hover,
+.ftr-contact a:focus-visible {
+  color: var(--secondary-color);
+  text-decoration: underline;
+}
+
+.ftr-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--secondary-color);
+}
+
+.ftr-icon svg {
+  width: 17px;
+  height: 17px;
   display: block;
-  margin-top: 0.3rem;
+}
+
+.ftr-motto {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ftr-motto p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--on-primary);
+}
+
+.ftr-motto-sep {
+  opacity: 0.45;
+}
+
+/* --- the doodle panel ----------------------------------------------------- */
+
+.ftr-doodle {
+  position: relative;
+  /* The clip. Everything the hand does happens inside this box, and this is
+     the declaration that guarantees it. */
+  overflow: hidden;
+  min-height: 140px;
+  /* Sits above the panel's siblings so the hand, which is an image, is never
+     painted under the footer's own background. */
+  isolation: isolate;
+}
+
+.ftr-doodle-caption {
+  margin: 0 0 0.3rem;
+  font-family: var(--font-heading);
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.ftr-doodle-caption span {
+  display: block;
+  font-size: 0.54rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  opacity: 0.68;
+}
+
+.ftr-doodle-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* The strokes. The animation works by setting stroke-dasharray/offset on these
+   inline, so they must be real stroked paths with no fill; the dash values are
+   cleared again when the animation stops, which is what leaves the completed
+   illustration in place. */
+.ftr-doodle-art path {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The hand at rest, before the script takes over and again whenever it stops.
+   Its `left`/`top` are the reason footer-doodles.js reads offsetLeft and
+   offsetTop: the tip has to be placed on the stroke, and the image's corner is
+   not at the panel's origin. transform-origin is re-set from HAND_TIP by the
+   script so the pivot and the position can never disagree. */
+.ftr-doodle-hand {
+  position: absolute;
+  left: 46%;
+  top: 28%;
+  width: 46%;
+  max-width: 148px;
+  height: auto;
+  transform: rotate(-16deg);
+  transform-origin: 2.7% 66.5%;
+  transition: opacity var(--motion-base) var(--ease-standard);
+  pointer-events: none;
+  /* Hidden until the script has measured it and found a stroke to put it on.
+     That is also the right resting state for a visitor whose browser never
+     runs the script: the doodles are complete without the hand, and a hand
+     frozen mid-air over a finished drawing would read as a broken image. */
+  opacity: 0;
+}
+
+/* The one exception: a visitor who has asked for less motion gets the drawn
+   illustration WITH the hand resting on it, because nothing is going to move
+   and the composition the reference draws includes it. footer-doodles.js
+   returns before touching anything in this case, so this rule is the whole
+   of the reduced-motion presentation. */
+@media (prefers-reduced-motion: reduce) {
+  .ftr-doodle-hand {
+    opacity: 1;
+    transform: rotate(-16deg);
+  }
+}
+
+.ftr-copyright {
+  width: min(1320px, 100%);
+  margin: 1.5rem auto 0;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  text-align: right;
+  font-size: 0.79rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.ftr-text {
+  display: inline;
+  margin-left: 0.55rem;
   opacity: 0.8;
 }
 
@@ -490,12 +1411,47 @@ footer {
     grid-template-columns: 1fr;
   }
 
-  /* In the two-column layout the portrait is stretched to the height of the
-     welcome column beside it, and object-fit: cover crops it to fit. Once the
-     grid is one column that row height is no longer something to match, so the
-     image keeps its own aspect ratio and is shown whole. */
-  .about-img {
-    height: auto;
+  /* THE HERO STOPS BEING THREE COLUMNS, AND THIS IS NOT COSMETIC.
+
+     The base rule reserves 330px for the application panel -- it is the one
+     column with a real minimum, because the form inside it cannot be squeezed
+     any further without the fields becoming unusable. Three columns therefore
+     need about 1220px to be comfortable and never less than 386px to fit at
+     all, and `.hero-inner` is only ever the viewport minus its 48px of gutter.
+     Below roughly 434px that is impossible, so the panel ran past the right
+     edge of the page and took the document's scrollWidth with it: at 375px the
+     page measured 491px wide and the whole site scrolled sideways.
+
+     The fix is to stack the reference's three columns in the order it reads
+     them -- the headline, then the pupils, then the form -- rather than to
+     shrink the panel until it fits, which would have left a registration form
+     an applicant cannot fill in. */
+  .hero-inner {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "text"
+      "characters"
+      "panel";
+    gap: 2rem;
+  }
+
+  .hero-text {
+    max-width: none;
+  }
+
+  /* The base rule sinks the pair into the hero's bottom edge with a negative
+     margin, which is right when they stand beside the form and wrong when the
+     form is underneath them: the margin would drag the characters down over
+     the panel's heading. */
+  .hero-characters {
+    margin-bottom: 0;
+  }
+
+  /* The badge is positioned 4% outside the characters' box, which is a
+     deliberate overhang on the wide layout and an overflow once the column is
+     the full page width. */
+  .hero-badge {
+    right: 0;
   }
 
   .main-header nav ul {
@@ -505,26 +1461,57 @@ footer {
     left: 0;
     right: 0;
     background: rgba(255,255,255,0.98);
-    padding: 1rem 1.2rem;
+    padding: 0.85rem 1.1rem 1rem;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+    gap: 0.15rem;
     border-top: 1px solid rgba(0,32,69,0.08);
+    box-shadow: 0 14px 26px rgba(0, 32, 69, 0.12);
   }
 
-  .top-nav ul {
-    flex-wrap: wrap;
-    justify-content: center;
-    padding-inline: 1rem;
+  /* THE ONE RULE THE MOBILE MENU NEEDS. The tier above hides the list and the
+     button in the header toggles `.is-open` on it; without this the button
+     flips a class that nothing styles, so the menu could never be opened --
+     which is what the old rule set did, having hidden the list and then
+     provided nothing to show it again. */
+  .main-header nav ul.is-open {
+    display: flex;
+  }
+
+  .main-header nav ul a {
+    width: 100%;
+  }
+
+  /* The dropdown is an opaque white sheet. On the home page the transparent
+     header paints its links white, and white on white is invisible, so the
+     sheet's own links are put back to navy whatever the header is doing. */
+  .home-hero-page .main-header nav ul a,
+  .home-hero-page .main-header.is-scrolled nav ul a {
+    color: var(--primary-color);
+    text-shadow: none;
+  }
+
+  .home-hero-page .main-header nav ul a:hover,
+  .home-hero-page .main-header nav ul a:focus-visible {
+    background: rgba(0, 32, 69, 0.07);
+  }
+
+  .home-hero-page .main-header nav ul .nav-login a {
+    border: 1px solid rgba(0, 32, 69, 0.14);
+    box-shadow: none;
   }
 
   .hamburger {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: var(--secondary-color);
     color: var(--primary-color);
     border: none;
-    border-radius: 8px;
-    font-size: 1.4rem;
-    padding: 0.5rem 0.7rem;
+    border-radius: 10px;
+    font-size: 1.35rem;
+    line-height: 1;
+    padding: 0.55rem 0.75rem;
     cursor: pointer;
   }
 
@@ -635,6 +1622,35 @@ footer {
 }
 
 @media (max-width: 720px) {
+  /* THE FOOTER STACKS, for the same reason the hero does.
+
+     `.ftr-inner` is a three-column grid whose last column -- the doodle panel
+     -- has a 250px minimum, because the illustration inside it is drawn at a
+     fixed size and shrinking the box would crop the shapes. With the brand,
+     the two 2rem gaps and a readable contact column beside it, the row needs
+     roughly 712px before anything can be trimmed, and `.ftr-inner` is only
+     ever the viewport minus the footer's own 4vw of padding. At 375px the
+     doodle panel therefore sat at x=239 with a right edge at 489, which is
+     what was setting the document's scrollWidth and making the whole page
+     scroll sideways.
+
+     Stacking keeps the illustration at its intended size and inside the
+     footer, which is what the brief asks for, rather than scaling it down
+     until the drawing is unreadable. */
+  .ftr-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+
+  /* The doodle is the last thing in the footer and is now full width, so its
+     own content is centred rather than pinned to the right edge it no longer
+     has. The panel keeps overflow:hidden, so the hand still cannot leave it. */
+  .ftr-doodle {
+    justify-self: center;
+    width: 100%;
+    max-width: 360px;
+  }
+
   .hero-decor-item {
     width: 44px !important;
     height: 44px !important;
@@ -659,7 +1675,7 @@ footer {
    --------------------------------------------------------------------------- */
 
 .feedback-cta {
-  background: #f6f9ff;
+  background: var(--surface-tint);
 }
 
 .feedback-cta .section-copy {
@@ -675,27 +1691,27 @@ footer {
 
 .feedback-cta-note {
   margin-top: 1rem;
-  color: var(--on-surface-variant, #43474e);
+  color: var(--on-surface-variant, var(--on-surface-variant));
   font-size: 0.85rem;
 }
 
 /* The form page. */
 .feedback-section {
   padding: 56px 0 80px;
-  background: #f6f9ff;
+  background: var(--surface-tint);
 }
 
 .feedback-card {
   max-width: 760px;
   margin: 0 auto;
-  background: #fff;
+  background: var(--surface-raised);
   border-radius: 18px;
   padding: 34px;
   box-shadow: var(--card-shadow);
 }
 
 .feedback-intro {
-  color: var(--on-surface-variant, #43474e);
+  color: var(--on-surface-variant, var(--on-surface-variant));
   margin-bottom: 1.6rem;
   line-height: 1.6;
 }
@@ -719,7 +1735,7 @@ footer {
 
 .feedback-notice.error {
   background: #ffdad6;
-  color: var(--danger-color, #ba1a1a);
+  color: var(--danger-color, var(--danger-color));
 }
 
 .feedback-form {
@@ -749,7 +1765,7 @@ footer {
 .feedback-required {
   font-weight: 600;
   font-size: 0.78rem;
-  color: var(--on-surface-variant, #43474e);
+  color: var(--on-surface-variant, var(--on-surface-variant));
 }
 
 /* The required marker is text, not an asterisk, so the requirement is still
@@ -761,14 +1777,14 @@ footer {
 
 .feedback-hint {
   font-size: 0.8rem;
-  color: var(--on-surface-variant, #43474e);
+  color: var(--on-surface-variant, var(--on-surface-variant));
   line-height: 1.45;
 }
 
 .feedback-error {
   font-size: 0.82rem;
   font-weight: 700;
-  color: var(--danger-color, #ba1a1a);
+  color: var(--danger-color, var(--danger-color));
 }
 
 .feedback-error[hidden] {
@@ -819,12 +1835,12 @@ footer {
   padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid rgba(116, 119, 127, 0.24);
-  background: #fff;
+  background: var(--surface-raised);
   color: var(--primary-color);
   font-weight: 700;
   font-size: 0.85rem;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease;
+  transition: background var(--motion-base) var(--ease-standard), border-color var(--motion-base) var(--ease-standard);
 }
 
 .feedback-star input:checked + span {
@@ -870,7 +1886,7 @@ footer {
 }
 
 .feedback-done p {
-  color: var(--on-surface-variant, #43474e);
+  color: var(--on-surface-variant, var(--on-surface-variant));
   line-height: 1.6;
   max-width: 48ch;
   margin: 0 auto;

@@ -150,6 +150,7 @@ func TestAWellFormedEmailIsStillAccepted(t *testing.T) {
 					"Ada Okoro", "08030000000", tc.want, "JSS 1A", "2026/2027",
 					sqlmock.AnyArg(), tc.want, sqlmock.AnyArg(),
 					sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+					false, // sms_consent: this body carries no consent field
 				).
 				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(11))
 

@@ -186,11 +186,20 @@ func TestRegisterPageClosedStateComesFromTheHandler(t *testing.T) {
 
 // renderRegisterPage executes the public registration template with the data
 // map RegisterPage builds, and returns the HTML it produces.
+//
+// The form's FIELDS are no longer written out in register.html: they live in
+// partials/register-fields.html, which the home page's application panel
+// renders too, and register.html pulls them in with {{ template
+// "register-fields" . }}. So the partial has to be parsed alongside the page
+// for the page to execute at all -- exactly as RegisterPage's own file list
+// does it. Nothing about what is asserted changes: the assertions below are
+// still about the HTML an applicant is served.
 func renderRegisterPage(t *testing.T, data map[string]interface{}) string {
 	t.Helper()
 
 	path := filepath.Join("..", "..", "frontend", "templates", "public", "register.html")
-	tmpl, err := template.ParseFiles(path)
+	fields := filepath.Join("..", "..", "frontend", "templates", "public", "partials", "register-fields.html")
+	tmpl, err := template.ParseFiles(path, fields)
 	if err != nil {
 		t.Fatalf("parse register.html: %v", err)
 	}

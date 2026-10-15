@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800;900&family=Lora:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link
@@ -26,90 +26,330 @@
     <title>{{ block "title" . }}{{ .Title }}{{ end }}</title>
   </head>
 
-  <body>
-    <header class="top-nav">
-      <ul>
-        <li><span>Utonkon, Benue State, Nigeria</span></li>
-        <li><a href="tel:+2348065599250">+234-806-559-9250</a></li>
-        <li>
-          <span
-            ><a href="mailto:richsteve503@gmail.com"
-              >richsteve503@gmail.com</a
-            ></span
-          >
-        </li>
-        <li>
-          <span>
-            <span id="current-date">Loading date...</span>
-            <span id="current-time">Loading time...</span>
-          </span>
-        </li>
-      </ul>
-    </header>
-    <header class="main-header">
-      <div class="sch-logo">
-        <img src="/static/assets/img/Rcculogo.png" alt="RCCU Logo" />
-        <span>
+  <!-- The optional body class. Only the public home page sets it, and all it
+       does is let the hero sit underneath the header (see .home-hero-page in
+       page.css). Every other page that renders through this layout -- the
+       gallery, the feedback form -- leaves it empty and gets the ordinary
+       solid header. -->
+  <body class="{{ block "body-class" . }}{{ end }}">
+    <!-- =================================================================
+         THE HEADER
+
+         NOTE THE ABSENT CONTACT BAR. This used to carry a second row above
+         the logo with the address, the phone number, the email address and a
+         live clock. The reference design has a single-row header, and the
+         contact details are all still on the page -- they are in the footer,
+         which every one of these pages renders, and the Contact link in the
+         navigation resolves to it. The clock was the only casualty: it was
+         decoration, and it is still on the dashboards where it belongs.
+         ================================================================= -->
+    <header class="main-header" id="siteHeader">
+      <!-- The school's official mark, unchanged and unanimated. It is the same
+           asset the browser tab and every dashboard page use, and it is never
+           recoloured, cropped or redrawn to suit a layout. -->
+      <a class="sch-logo" href="/">
+        <img
+          src="/static/assets/img/Rcculogo.png"
+          alt="RCCU Logo"
+          width="104"
+          height="104"
+        />
+        <span class="sch-logo-text">
           <abbr
             title="Richsteve Academy Nur/Pri & Comprehensive College, Utonkon."
             >RCCU</abbr
           >
+          <small>Ado L.G.A Benue State.</small>
         </span>
-      </div>
-      <nav>
-        <ul>
+      </a>
+      <nav aria-label="Main">
+        <ul id="primaryNav">
           <li><a href="/">Home</a></li>
           <li><a href="/#about">About</a></li>
-          <li><a href="/#feedback">Feedback</a></li>
+          <li><a href="/#academics">Academics</a></li>
+          <li><a href="/#admissions">Admissions</a></li>
           <li><a href="/gallery">Gallery</a></li>
-          <li><a href="/login">Login</a></li>
+          <li><a href="/#contact">Contact</a></li>
+          <li class="nav-login">
+            <a href="/login">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round"
+                     stroke-linejoin="round" focusable="false">
+                  <circle cx="12" cy="8" r="3.6" />
+                  <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+                </svg>
+              </span>
+              Login
+            </a>
+          </li>
+          <li class="nav-apply">
+            <a class="nav-cta" href="/register">
+              <span class="nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round"
+                     stroke-linejoin="round" focusable="false">
+                  <path d="M21 3 3 10.5l7 3 3 7L21 3Z" />
+                  <path d="M10 13.5 21 3" />
+                </svg>
+              </span>
+              Apply Now
+            </a>
+          </li>
         </ul>
-        <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
+        <button
+          class="hamburger"
+          type="button"
+          aria-label="Toggle Menu"
+          aria-expanded="false"
+          aria-controls="primaryNav"
+        >
+          &#9776;
+        </button>
       </nav>
     </header>
 
     {{ block "content" . }}{{ end }}
 
-    <footer>
-      &copy; Richsteve Comprehensive College, Utonkon All Rights Reserved
-      <span class="ftr-text">Designed By: Ogaba Gabriel Eko</span>
+    <footer class="site-footer" id="contact">
+      <div class="ftr-inner">
+        <div class="ftr-brand">
+          <!-- The original RCCU mark, exactly as supplied: not rebuilt, not
+               recoloured and not folded into the doodle artwork. -->
+          <img
+            class="ftr-logo"
+            src="/static/assets/img/Rcculogo.png"
+            alt="RCCU Logo"
+          />
+          <span class="ftr-brand-text">
+            <strong>RCCU</strong>
+            <small>Ado L.G.A Benue State.</small>
+          </span>
+        </div>
+
+        <div class="ftr-details">
+          <ul class="ftr-contact">
+            <li>
+              <span class="ftr-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round"
+                     stroke-linejoin="round" focusable="false">
+                  <path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" />
+                  <circle cx="12" cy="10" r="2.6" />
+                </svg>
+              </span>
+              <span>Utonkon, Benue State, Nigeria</span>
+            </li>
+            <li>
+              <span class="ftr-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round"
+                     stroke-linejoin="round" focusable="false">
+                  <path
+                    d="M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2Z"
+                  />
+                </svg>
+              </span>
+              <a href="tel:+2348065599250">+234-806-559-9250</a>
+            </li>
+            <li>
+              <span class="ftr-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round"
+                     stroke-linejoin="round" focusable="false">
+                  <path d="M4 6.5h16v11H4z" />
+                  <path d="m4 7 8 6 8-6" />
+                </svg>
+              </span>
+              <a href="mailto:richsteve503@gmail.com">richsteve503@gmail.com</a>
+            </li>
+          </ul>
+
+          <div class="ftr-motto">
+            <span class="ftr-icon ftr-icon-cap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.7" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <path d="M22 9.5 12 4.5 2 9.5l10 5 10-5Z" />
+                <path d="M6 12v4.5c0 1.7 2.7 3 6 3s6-1.3 6-3V12" />
+              </svg>
+            </span>
+            <p>
+              <span>Train up a child</span>
+              <span aria-hidden="true" class="ftr-motto-sep">|</span>
+              <span>Enhancing human Divinity</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- ==========================================================
+             THE FOOTER DOODLE.
+
+             The drawing hand belongs to THIS component and to nothing
+             else on the site. It is not a cursor follower, it is not
+             fixed to the viewport and it cannot reach any other part
+             of the page: the hand is an absolutely-positioned element
+             inside .ftr-doodle, .ftr-doodle is position:relative and
+             overflow:hidden, and the script that moves it
+             (static/js/footer-doodles.js) resolves its position from
+             that element's own coordinate space. There is no code
+             anywhere that reads the pointer position, so the hand
+             cannot follow a cursor, and no other section loads this
+             script.
+
+             THE PATHS LIVE HERE, IN THE MARKUP, not in the script. That
+             is what makes the illustration independent of JavaScript: a
+             visitor with scripting disabled, or with a failed script
+             request, still gets the finished doodle because the artwork
+             is ordinary SVG in the document. The script's job is the
+             REVERSE of drawing it -- it hides the strokes again with
+             stroke-dasharray and reveals them one at a time, driving the
+             pen tip along each path with getPointAtLength so the line is
+             genuinely drawn rather than faded in. The same script reads
+             the paths out of the DOM in document order, so there is only
+             ever one copy of the geometry and no list to keep in step.
+
+             Order is the drawing order, and it is the DOM order: paper
+             plane, musical notes, house, star, clock, smiling face,
+             flower, eye, heart, sparkle. Each <g> is one doodle; each
+             <path> inside it is one stroke, and the pen is lifted between
+             strokes so no stray line joins them.
+
+             Under prefers-reduced-motion the script does nothing at all
+             and these paths simply sit drawn, which is exactly the
+             resting state below.
+             ========================================================== -->
+        <div class="ftr-doodle" id="footerDoodle">
+          <p class="ftr-doodle-caption">
+            Doodle
+            <span>Hand-drawn icon set</span>
+          </p>
+          <svg
+            class="ftr-doodle-art"
+            id="footerDoodleArt"
+            viewBox="0 0 196 96"
+            role="img"
+            aria-label="Hand-drawn doodles: a paper plane, musical notes, a small house, a star, a clock, a smiling face, a flower, an eye, a heart and a sparkle."
+          >
+            <g data-doodle="Paper plane">
+              <path d="M6 21 L34 7 L21 30 Z" />
+              <path d="M34 7 L24 18" />
+              <path d="M21 30 L24 18" />
+            </g>
+            <g data-doodle="Musical notes">
+              <path d="M148.6 24 a3.4 2.9 0 1 0 6.8 0 a3.4 2.9 0 1 0 -6.8 0" />
+              <path d="M155.4 24 L155.4 8 L173.4 5 L173.4 21" />
+              <path d="M170 21 a3.4 2.9 0 1 0 6.8 0 a3.4 2.9 0 1 0 -6.8 0" />
+            </g>
+            <g data-doodle="Small house">
+              <path d="M54 32 L54 18 L68 8 L82 18 L82 32 Z" />
+              <path d="M62 32 L62 23 L72 23 L72 32" />
+              <path d="M56 20 L60 20 L60 24 L56 24 Z" />
+            </g>
+            <g data-doodle="Star">
+              <path d="M118 8 L121.1 16.8 L130.4 17 L123 22.6 L125.6 31.5 L118 26.2 L110.4 31.5 L113.1 22.6 L105.6 17 L114.9 16.8 Z" />
+            </g>
+            <g data-doodle="Clock">
+              <path d="M9 56 a13 13 0 1 0 26 0 a13 13 0 1 0 -26 0" />
+              <path d="M22 56 L22 47" />
+              <path d="M22 56 L29 59" />
+            </g>
+            <g data-doodle="Smiling face">
+              <path d="M56 54 a14 14 0 1 0 28 0 a14 14 0 1 0 -28 0" />
+              <path d="M64 49 a1.7 1.7 0 1 0 3.4 0 a1.7 1.7 0 1 0 -3.4 0" />
+              <path d="M72.6 49 a1.7 1.7 0 1 0 3.4 0 a1.7 1.7 0 1 0 -3.4 0" />
+              <path d="M63 59 Q70 65.5 77 59" />
+            </g>
+            <g data-doodle="Flower">
+              <path d="M125 50 A3.5 3.5 0 0 1 122.5 54.3 A3.5 3.5 0 0 1 117.5 54.3 A3.5 3.5 0 0 1 115 50 A3.5 3.5 0 0 1 117.5 45.7 A3.5 3.5 0 0 1 122.5 45.7 A3.5 3.5 0 0 1 125 50 Z" />
+              <path d="M117 50 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0" />
+              <path d="M120 55 L120 68" />
+            </g>
+            <g data-doodle="Eye">
+              <path d="M151 53 C156.5 45 175.5 45 181 53 C175.5 61 156.5 61 151 53 Z" />
+              <path d="M160 53 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0" />
+              <path d="M163.5 53 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0" />
+            </g>
+            <g data-doodle="Heart">
+              <path d="M37 92 C24 82 24 74 30 71.5 C34 70 37 73 37 76 C37 73 40 70 44 71.5 C50 74 50 82 37 92 Z" />
+            </g>
+            <g data-doodle="Sparkle">
+              <path d="M71 70 L71 90" />
+              <path d="M62 76 L80 84" />
+              <path d="M80 76 L62 84" />
+            </g>
+          </svg>
+          <!-- The hand. Positioned entirely in CSS until the script takes it
+               over, and decorative throughout: it carries no text, so it is
+               hidden from assistive technology. -->
+          <img
+            class="ftr-doodle-hand"
+            id="footerDoodleHand"
+            src="/static/assets/img/footer-hand.svg"
+            alt=""
+            aria-hidden="true"
+          />
+        </div>
+      </div>
+
+      <p class="ftr-copyright">
+        &copy; 2026 Richsteve Comprehensive College, Utonkon. All Rights
+        Reserved. <span class="ftr-text">Designed By: Ogaba Gabriel Eko</span>
+      </p>
     </footer>
+
+    <script src="/static/js/footer-doodles.js" defer></script>
     <script>
-      function toggleMenu() {
-        const nav = document.querySelector(".main-header nav ul");
-        nav.style.display = nav.style.display === "flex" ? "none" : "flex";
-      }
-      document
-        .querySelector(".hamburger")
-        ?.addEventListener("click", toggleMenu);
+      // The mobile menu. It toggles a class rather than writing nav.style
+      // directly: an inline display value outranks the stylesheet, so the
+      // dropdown could be opened but never closed by a width change, and the
+      // @media (max-width: 900px) tier had to fight the same declaration on
+      // every resize.
+      (function () {
+        const button = document.querySelector(".hamburger");
+        const nav = document.getElementById("primaryNav");
+        if (!button || !nav) return;
 
-      function updateCurrentDateTime() {
-        const now = new Date();
-        const dateOptions = {
-          weekday: "long",
-          month: "long",
-          day: "numeric",
-          year: "numeric",
-          timeZone: "Africa/Lagos",
-        };
-        const timeOptions = {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-          hour12: true,
-          timeZone: "Africa/Lagos",
-        };
+        button.addEventListener("click", function () {
+          const open = nav.classList.toggle("is-open");
+          button.setAttribute("aria-expanded", open ? "true" : "false");
+        });
 
-        document.getElementById("current-date").textContent =
-          new Intl.DateTimeFormat("en-US", dateOptions).format(now);
-        document.getElementById("current-time").textContent =
-          new Intl.DateTimeFormat("en-US", timeOptions).format(now);
-      }
+        // A link inside the dropdown navigates (or jumps to a section) and the
+        // panel would otherwise sit open over the page behind it.
+        nav.addEventListener("click", function (event) {
+          if (event.target.closest("a")) {
+            nav.classList.remove("is-open");
+            button.setAttribute("aria-expanded", "false");
+          }
+        });
 
-      document.addEventListener("DOMContentLoaded", function () {
-        updateCurrentDateTime();
-        window.setInterval(updateCurrentDateTime, 1000);
-      });
+        // Escape closes the dropdown and returns focus to the control that
+        // opened it, so a keyboard user is not left tabbing through a panel
+        // they cannot see past.
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape" && nav.classList.contains("is-open")) {
+            nav.classList.remove("is-open");
+            button.setAttribute("aria-expanded", "false");
+            button.focus();
+          }
+        });
+      })();
+
+      // The header over the home page's hero is transparent until the visitor
+      // scrolls, and solid afterwards. On every other page the class is inert:
+      // those headers are already solid and this only ever restores that.
+      (function () {
+        const header = document.getElementById("siteHeader");
+        if (!header) return;
+
+        function sync() {
+          header.classList.toggle("is-scrolled", window.scrollY > 24);
+        }
+
+        sync();
+        window.addEventListener("scroll", sync, { passive: true });
+      })();
     </script>
   </body>
 </html>

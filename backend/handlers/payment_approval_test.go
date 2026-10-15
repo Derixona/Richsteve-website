@@ -1150,13 +1150,21 @@ func TestTheApprovalMigrationIsAdditiveAndKeepsExistingPaymentsCounting(t *testi
 	}
 }
 
-// TestTheApprovalMigrationIsTheNextVersion checks the migration will actually
-// run.
+// TestTheApprovalMigrationIsTheNextVersion checks the approval migration will
+// actually run, and that every migration beside it will too.
 //
 // An applied migration is never re-run, and the runner orders by the numeric
 // prefix, so a number already in use would either be skipped forever or
 // applied out of order. Both leave the column missing while looking, from the
 // outside, like a deployment that succeeded.
+//
+// The test used to assert that this migration WAS the highest-numbered one,
+// which was a proxy for the invariant rather than the invariant itself: it held
+// only until the next migration was legitimately added, and then failed for a
+// reason that had nothing to do with a defect. It now checks the property that
+// actually matters -- unique numbers, and an applied migration that keeps its
+// own -- so adding 023_sms_notifications.sql on top of 022 is correctly an
+// everyday event rather than a test failure.
 func TestTheApprovalMigrationIsTheNextVersion(t *testing.T) {
 	prefix := func(path string) int {
 		t.Helper()
@@ -1180,18 +1188,44 @@ func TestTheApprovalMigrationIsTheNextVersion(t *testing.T) {
 		t.Fatalf("could not list the migrations directory: %v", err)
 	}
 
-	highest, highestPath := 0, ""
+	// NO TWO MIGRATIONS MAY SHARE A NUMBER. That is the invariant worth holding,
+	// and it is the one this test was originally written to protect: the runner
+	// records a migration by its number, so two files sharing one means the
+	// second is never applied at all -- and it fails silently, because the runner
+	// sees a number it has already recorded and moves on.
+	byNumber := make(map[int][]string)
+	highest := 0
 	for _, path := range paths {
-		if v := prefix(path); v > highest {
-			highest, highestPath = v, path
+		v := prefix(path)
+		byNumber[v] = append(byNumber[v], filepath.Base(path))
+		if v > highest {
+			highest = v
+		}
+	}
+	for number, names := range byNumber {
+		if len(names) > 1 {
+			t.Errorf("migration number %d is claimed by %d files (%s). The runner records "+
+				"migrations by number, so all but one of these would never be applied, and it "+
+				"would fail silently.", number, len(names), strings.Join(names, ", "))
 		}
 	}
 
-	if filepath.Base(approvalMigrationPath) != filepath.Base(highestPath) {
-		t.Errorf("the approval migration is %s, but the highest-numbered migration is %s. "+
-			"A migration numbered below an existing one is applied out of order, and one "+
-			"sharing a number is never applied at all.",
-			filepath.Base(approvalMigrationPath), filepath.Base(highestPath))
+	// The approval migration must keep its own number. Renumbering an applied
+	// migration is the other half of the same hazard, in the opposite direction:
+	// the runner would treat it as new and run it a second time, or -- if the
+	// number was reused -- skip whatever took its place.
+	if filepath.Base(approvalMigrationPath) != "022_add_payment_approval_status.sql" {
+		t.Errorf("the payment-approval migration has been renumbered to %s. An applied "+
+			"migration must never be renumbered: the runner identifies it by number, so a "+
+			"change means it is either run again or silently skipped.",
+			filepath.Base(approvalMigrationPath))
+	}
+
+	// And the newest migration must still be a real file with a real number, which
+	// is what the loop above would fail to notice if the directory were emptied.
+	if highest < 22 {
+		t.Errorf("the highest migration number is %d, below the payment-approval migration's "+
+			"022; migrations appear to have been removed", highest)
 	}
 }
 
