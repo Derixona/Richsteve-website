@@ -40,10 +40,9 @@
     <div class="dashboard-grid">
       <div class="card action-card">
         <div class="card-title">Quick Actions</div>
-        <button class="action-btn" onclick="location.href='/admin-staff/add-student'">
-          <span class="action-icon amber"></span>
-          <span><span class="action-text-label">Add Student</span></span>
-        </button>
+        <!-- "Add Student" was retired with the manual add-student workflow:
+             it created an active student without the office's approval step.
+             Admission now runs through the pending registrations queue. -->
         <button class="action-btn" onclick="location.href='/admin-staff/add-parent'">
           <div class="action-icon green"></div>
           <span><span class="action-text-label">Add Parent</span></span>

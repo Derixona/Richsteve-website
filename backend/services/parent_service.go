@@ -113,13 +113,13 @@ func (ps *ParentService) GetParentByRegNumber(childRegNumber string) (*models.Pa
 
 	// Then find the parent linked to this student
 	if err := ps.DB.QueryRow(`
-		SELECT p.id, p.full_name, p.email, p.phone_number, p.user_name, p.role, p.is_first_login, p.created_at
+		SELECT p.id, p.full_name, p.email, p.phone_number, p.user_name, p.role, p.is_first_login, p.created_at, p.sms_consent
 		FROM parents p
 		JOIN parent_children pc ON p.id = pc.parent_id
 		WHERE pc.student_id = $1
 		LIMIT 1
 	`, studentID).Scan(&parent.ID, &parent.FullName, &parent.Email, &parent.PhoneNumber,
-		&parent.UserName, &parent.Role, &parent.IsFirstLogin, &parent.CreatedAt); err != nil {
+		&parent.UserName, &parent.Role, &parent.IsFirstLogin, &parent.CreatedAt, &parent.SMSConsent); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("parent not found for this child")
 		}
@@ -145,7 +145,7 @@ func (ps *ParentService) VerifyParentChildRelationship(parentID, studentID int) 
 // GetAllStudentParents retrieves all parents linked to a student
 func (ps *ParentService) GetAllStudentParents(studentID int) ([]models.Parent, error) {
 	query := `
-		SELECT p.id, p.full_name, p.email, p.phone_number, p.user_name, p.role, p.is_first_login, p.created_at
+		SELECT p.id, p.full_name, p.email, p.phone_number, p.user_name, p.role, p.is_first_login, p.created_at, p.sms_consent
 		FROM parents p
 		JOIN parent_children pc ON p.id = pc.parent_id
 		WHERE pc.student_id = $1 AND p.is_active = TRUE
@@ -162,7 +162,7 @@ func (ps *ParentService) GetAllStudentParents(studentID int) ([]models.Parent, e
 	for rows.Next() {
 		var p models.Parent
 		if err := rows.Scan(&p.ID, &p.FullName, &p.Email, &p.PhoneNumber,
-			&p.UserName, &p.Role, &p.IsFirstLogin, &p.CreatedAt); err != nil {
+			&p.UserName, &p.Role, &p.IsFirstLogin, &p.CreatedAt, &p.SMSConsent); err != nil {
 			return nil, fmt.Errorf("scan parent: %w", err)
 		}
 		parents = append(parents, p)

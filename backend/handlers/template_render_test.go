@@ -72,10 +72,14 @@ func TestNewAndModifiedTemplatesRender(t *testing.T) {
 			},
 		},
 		{
-			name:  "admin-staff add-student page",
-			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin-staff/add-student.html"},
+			// The manual add-student page used to be rendered here. It and its
+			// template were retired with the workflow; the page the office
+			// actually uses for intake is this queue, which is where an
+			// application is approved or rejected.
+			name:  "admin-staff pending registrations page",
+			files: []string{"../../frontend/templates/dashboard-layout.html", "../../frontend/templates/admin/pending-students.html"},
 			tmpl:  "dashboard-layout",
-			data:  map[string]interface{}{"Title": "Add Student", "Role": "staff", "UserName": "Admin Staff"},
+			data:  map[string]interface{}{"Title": "Pending Registrations", "Role": "staff", "UserName": "Admin Staff"},
 		},
 		{
 			name:  "admin-staff add-parent page",

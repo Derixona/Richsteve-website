@@ -1,233 +1,359 @@
+{{ define "body-class" }}home-hero-page{{ end }}
+
 {{ define "content" }}
 <main class="home-page">
-  <section class="hero">
-    <div class="hero-decor" aria-hidden="true">
-      <svg
-        class="hero-decor-item hero-decor-1"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M22 10 12 5 2 10l10 5 10-5Z" />
-        <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />
-      </svg>
-      <svg
-        class="hero-decor-item hero-decor-2"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4Z" />
-        <path d="M9 8h6" />
-        <path d="M9 12h6" />
-      </svg>
-      <svg
-        class="hero-decor-item hero-decor-3"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="m14 4 6 6-9.5 9.5a2.1 2.1 0 0 1-3-3L14 4Z" />
-        <path d="M4 20h4" />
-      </svg>
-      <svg
-        class="hero-decor-item hero-decor-4"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M5 19 11 5" />
-        <path d="M13 19 19 5" />
-        <path d="M7.5 13h9" />
-      </svg>
-      <svg
-        class="hero-decor-item hero-decor-5"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="M8 12h8" />
-        <path d="M12 8v8" />
-      </svg>
-    </div>
-    <div class="hero-text container">
-      <span class="welcome-tag">Enhancing Human Dignity</span>
-      <h1>
-        Richsteve Academy Nusery/Primary<span><br />Comprehensive College</span>
-      </h1>
-      <p>
-        Building strong academic and moral foundations for tomorrow's leaders in
-        Utonkon and beyond.
-      </p>
-      <div class="hero-actions">
-        <!-- Public student self-registration. This used to point at
-             "./register.html", a file that does not exist in this app (every
-             page here is served by the Go router, there is no static
-             register.html), so the main call to action 404'd. /register is the
-             route that renders the public registration form. -->
-        <a class="cta-btn" href="/register">Apply Now</a>
-        <a class="secondary-btn" href="/#about">Learn More</a>
-      </div>
-      <div class="stat-strip" id="homeStats">
-        <div>
-          <strong data-count="{{ .TotalStudents }}">0</strong>
-          <span>Registered Students</span>
-        </div>
-        <div>
-          <strong data-count="{{ .TotalTeachers }}">0</strong>
-          <span>Dedicated Teachers</span>
-        </div>
-        <div>
-          <strong data-count="{{ .TotalParents }}">0</strong>
-          <span>Registered Parents</span>
+  <!-- =====================================================================
+       HERO
+
+       The composition is the reference design's: headline, motto and calls
+       to action on the left, the two student characters through the middle,
+       and the live application panel on the right.
+
+       THE TWO CHARACTERS ARE CURRENTLY EMPTY SLOTS. The artwork that used
+       to render here has been taken off the page; the STRUCTURE it sat in
+       has not. Each slot is an independent element with its own class, so
+       supplying one picture cannot disturb the other, and each keeps the
+       box, position and proportions of the picture it is waiting for -- the
+       page lays out exactly as it did with the artwork in place and will not
+       reflow when the pictures arrive. See the slots themselves for how to
+       supply artwork: it is a src, and nothing else.
+
+       The backdrop is a REAL photograph of the school (the same asset the
+       gallery already publishes), not a stock illustration, and it is set in
+       the stylesheet rather than in a style attribute so the phone
+       breakpoints can reposition it.
+       ===================================================================== -->
+  <section class="hero" id="home">
+    <div class="hero-backdrop" aria-hidden="true"></div>
+
+    <div class="hero-inner container">
+      <div class="hero-text">
+        <p class="hero-motto">
+          <span class="hero-motto-item">
+            <span class="hero-motto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.7" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <path d="M22 9.5 12 4.5 2 9.5l10 5 10-5Z" />
+                <path d="M6 12v4.5c0 1.7 2.7 3 6 3s6-1.3 6-3V12" />
+              </svg>
+            </span>
+            Train up a child
+          </span>
+          <span class="hero-motto-bar" aria-hidden="true"></span>
+          <span class="hero-motto-item">
+            <span class="hero-motto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.7" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <path d="M12 21c0-6 3-11 8-13-1 7-4 11-8 13Z" />
+                <path d="M12 21C12 15 9 10 4 8c1 7 4 11 8 13Z" />
+              </svg>
+            </span>
+            Enhancing human Divinity
+          </span>
+        </p>
+
+        <!-- The four words the school's own name is built from. The middle
+             line is the reference's gold accent; the line breaks are in the
+             markup rather than left to the viewport width, so the three parts
+             of the name stay on their own lines at every size. -->
+        <h1>
+          Richsteve Academy<br />
+          <span class="hero-title-accent">Nursery/Primary</span><br />
+          Comprehensive College
+        </h1>
+
+        <p class="hero-lead">
+          Building strong academic and moral foundations for tomorrow's leaders
+          in Utonkon and beyond.
+        </p>
+
+        <div class="hero-actions">
+          <!-- The public application. /register is the route that renders the
+               full form; the panel beside this button is that same form. -->
+          <a class="cta-btn hero-cta" href="/register">
+            <span class="hero-cta-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.7" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <path d="M22 9.5 12 4.5 2 9.5l10 5 10-5Z" />
+                <path d="M6 12v4.5c0 1.7 2.7 3 6 3s6-1.3 6-3V12" />
+              </svg>
+            </span>
+            Apply Now
+            <span class="hero-cta-arrow" aria-hidden="true">&rarr;</span>
+          </a>
+          <!-- THERE IS DELIBERATELY NO "Watch Our Story" BUTTON.
+               The reference shows one, but it points at a video the school
+               has not published: there is no video file, no media route and
+               no hosted embed anywhere in this project. A play button that
+               opened nothing would be a promise the page cannot keep, so the
+               second action is a real one to a real section instead. -->
+          <a class="secondary-btn hero-cta-secondary" href="#about">
+            Explore Our School
+          </a>
         </div>
       </div>
+
+      <div class="hero-characters" aria-hidden="true">
+        <!-- ==========================================================
+             THE TWO STUDENT SLOTS -- DELIBERATELY EMPTY.
+
+             The AI-generated pupil artwork that used to render here has
+             been taken off the page. What is left is the structure the
+             pictures sat in: two independent containers, each with its
+             own class, each holding its own box, so replacing one can
+             never disturb the other.
+
+             TO SUPPLY YOUR OWN ARTWORK, put an <img> inside the slot it
+             belongs to. That is the entire change -- the slot already
+             carries the aspect-ratio, the height and the drop-shadow,
+             and .hero-character-img in page.css already sizes whatever
+             it contains:
+
+               <img class="hero-character-img"
+                    src="/static/assets/img/characters/student-boy.png"
+                    alt="" width="302" height="408" decoding="async" />
+
+             So: drop the file over that path and uncomment the line, or
+             point the src somewhere else. Nothing else moves.
+
+             The slots stay invisible and keep their space either way, so
+             the hero does not reflow when the pictures arrive. Each is
+             sized by HEIGHT with the aspect-ratio of the picture it is
+             waiting for (302x408 for the boy, 190x331 for the girl), the
+             same proportions the <img> elements had.
+             ========================================================== -->
+        <div
+          class="hero-character hero-character-boy"
+          data-slot="student-boy"
+        ></div>
+        <div
+          class="hero-character hero-character-girl"
+          data-slot="student-girl"
+        ></div>
+        <span class="hero-badge">Great Minds<br />Start Here</span>
+      </div>
+
+      <!-- =================================================================
+           THE APPLICATION PANEL
+
+           This is the SAME form /register renders, not a picture of one and
+           not a second intake path: the fields come from
+           partials/register-fields.html and the submission is made by
+           static/js/register.js, both of which the full page uses too. Filling
+           this panel in posts to /register, creates the same 'pending' row and
+           is subject to the same office review. There is no duplicate
+           endpoint behind it.
+           ================================================================= -->
+      <aside class="hero-panel" id="admissions" aria-labelledby="heroPanelTitle">
+        <div class="hero-panel-head">
+          <span class="hero-panel-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <circle cx="12" cy="8" r="3.6" />
+              <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+            </svg>
+          </span>
+          <h2 id="heroPanelTitle">Student Registration</h2>
+        </div>
+
+        <form id="registerForm" class="register-form" novalidate>
+          {{ if .RegistrationOpen }}
+          <!-- The fields, the consent wording and the submit are the shared
+               partial's. Only the framing around them is decided here. -->
+          {{ template "register-fields" . }} {{ else if .RegistrationUnavailable }}
+          <!-- NOT CLOSED. The school may well be open for applications; what
+               has failed is our ability to confirm it. Saying "closed" here
+               would assert something the server does not know. See
+               registrationPanelData in handlers/pages.go. -->
+          <div class="hero-panel-state" role="status">
+            <span class="hero-panel-state-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M12 8h.01M11.4 11.6h1.2v5h-1.2z" />
+              </svg>
+            </span>
+            <h3>Registration Unavailable</h3>
+            <p>{{ .ClosedMessage }}</p>
+          </div>
+          {{ else }}
+          <!-- Genuinely closed. The backend refuses the POST as well, so this
+               branch is a courtesy rather than the control. No fields and no
+               submit render here, so there is nothing to send even if this
+               markup were edited in a devtools console. -->
+          <div class="hero-panel-state" role="status">
+            <span class="hero-panel-state-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round"
+                   stroke-linejoin="round" focusable="false">
+                <rect x="4" y="10.5" width="16" height="10" rx="2.5" />
+                <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+              </svg>
+            </span>
+            <h3>Registration Closed</h3>
+            <p>{{ .ClosedMessage }}</p>
+          </div>
+          {{ end }}
+        </form>
+      </aside>
     </div>
   </section>
 
+  <!-- =====================================================================
+       WHY RCCU -- the reference's four cards.
+
+       These describe what the school already says about itself in its About
+       section and its motto; no figure, ranking or testimonial is invented
+       here. The whole section is id="academics" because that is the section
+       the header's Academics link has always pointed at -- until now the link
+       resolved to an id no page defined.
+       ===================================================================== -->
+  <section class="features" id="academics">
+    <h2 class="visually-hidden">What Richsteve Academy offers</h2>
+    <div class="container">
+      <ul class="feature-grid">
+        <li class="feature-card feature-card-blue">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <path d="M22 9.5 12 4.5 2 9.5l10 5 10-5Z" />
+              <path d="M6 12v4.5c0 1.7 2.7 3 6 3s6-1.3 6-3V12" />
+            </svg>
+          </span>
+          <h3>Quality Education</h3>
+          <p>Excellent learning environment</p>
+        </li>
+        <li class="feature-card feature-card-green">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <path d="M12 6.5C10.5 5 8.6 4.3 6 4.3H4v14h2.6c2.6 0 4.4.7 5.4 2.2" />
+              <path d="M12 6.5C13.5 5 15.4 4.3 18 4.3h2v14h-2.6c-2.6 0-4.4.7-5.4 2.2" />
+              <path d="M12 6.5v13.5" />
+            </svg>
+          </span>
+          <h3>Experienced Teachers</h3>
+          <p>Dedicated and professional staff</p>
+        </li>
+        <li class="feature-card feature-card-purple">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <circle cx="9" cy="8.5" r="3.2" />
+              <path d="M3 19.5a6 6 0 0 1 12 0" />
+              <path d="M16.2 5.7a3.2 3.2 0 0 1 0 5.6" />
+              <path d="M17.4 14.2A6 6 0 0 1 21 19.5" />
+            </svg>
+          </span>
+          <h3>Safe Environment</h3>
+          <p>A secure place to learn and grow</p>
+        </li>
+        <li class="feature-card feature-card-gold">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.8l5.9-.9Z" />
+            </svg>
+          </span>
+          <h3>Holistic Development</h3>
+          <p>Academics, morals and life skills</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       ABOUT
+
+       The reference frames this around the school's own promise to parents.
+       The photograph is a real classroom picture of the school's own pupils
+       (already published in the gallery); the reference's decorative
+       dashboard screenshot is deliberately NOT reproduced -- a picture of a
+       dashboard is not a dashboard, and putting one on the marketing page
+       would blur it with the real, authenticated portal behind /login. The
+       live counts below come from the database (see PageHandler.Home), so
+       they are the real figures rather than the invented "1,200+ students"
+       style of number they replaced.
+       ===================================================================== -->
   <section class="about" id="about">
     <div class="container">
-      <div class="eyebrow">About us</div>
-      <h2 class="section-title">Welcome to Richsteve School</h2>
-      <p class="section-copy">
-        A caring learning community where academic brilliance, discipline, and
-        leadership development work together.
-      </p>
-      <!-- The layout belongs to .about-grid in page.css, NOT to a style
-           attribute. It used to be duplicated here as an inline style, and an
-           inline grid-template-columns outranks every stylesheet rule -- which
-           silently killed the @media (max-width: 900px) collapse for this one
-           section. The proprietor's portrait and welcome address therefore
-           stayed side by side on a phone: each column fell to ~155px, and
-           .about-img's height:100% turned the portrait into a ~155x600px strip
-           cropped to a sliver. With the declaration back in the stylesheet the
-           existing breakpoint does its job -- one column, portrait first, then
-           the welcome message at full width. -->
       <div class="about-grid">
-        <img
-          class="about-img"
-          src="/static/assets/img/proprietor.jpg"
-          alt="Proprietor of RCCU"
-        />
         <div class="about-text">
-          <h3>A welcome address from the proprietor</h3>
-          <p>
-            On behalf of the management, staff, and students of
-            <strong
-              >Richsteve Academy Nur/Pri & Comprehensive College,
-              Utonkon</strong
-            >, I warmly welcome you to our official website.
+          <p class="eyebrow">About us</p>
+          <h2 class="section-title">
+            Your Child's Future<br />
+            <span class="about-title-accent">Our Priority</span>
+          </h2>
+          <p class="section-copy">
+            At Richsteve Academy, we provide a nurturing environment where
+            children learn, grow and become confident, responsible and
+            successful individuals.
           </p>
-          <p>
-            We are committed to the academic, social, and psychological
-            development of every child, preparing them to become responsible and
-            impact-driven members of society.
-          </p>
-          <p>
-            Our motto — <em>"To Enhance Human Dignity"</em> — guides everything
-            we do at RCCU.
-          </p>
-          <span class="signature">— Proprietor, Richsteve Academy</span>
+
+          <!-- Real, countable facts from the school's own database. This is
+               the same live counter the page has always carried, kept because
+               the numbers are genuine -- there is no "parent satisfaction"
+               percentage here, or anywhere, because nothing in the system
+               measures one. -->
+          <ul class="about-stats" id="homeStats">
+            <li>
+              <strong data-count="{{ .TotalStudents }}">0</strong>
+              <span>Registered Students</span>
+            </li>
+            <li>
+              <strong data-count="{{ .TotalTeachers }}">0</strong>
+              <span>Dedicated Teachers</span>
+            </li>
+            <li>
+              <strong data-count="{{ .TotalParents }}">0</strong>
+              <span>Registered Parents</span>
+            </li>
+          </ul>
+
+          <div class="about-actions">
+            <a class="cta-btn about-cta" href="#about">
+              About Us
+              <span class="hero-cta-arrow" aria-hidden="true">&rarr;</span>
+            </a>
+          </div>
         </div>
+
+        <figure class="about-figure">
+          <img
+            class="about-img"
+            src="/static/assets/img/student_in_class.jpg"
+            alt="Pupils of Richsteve Academy at their desks during a lesson"
+            loading="lazy"
+            decoding="async"
+          />
+        </figure>
       </div>
     </div>
   </section>
 
-  <section class="news">
-    <div class="container">
-      <div class="eyebrow">Latest news</div>
-      <h2 class="section-title">We keep you in the know</h2>
-      <div class="news-grid">
-        <section class="news-card">
-          <span class="news-date">June 2025</span>
-          <h3>Career Pathways Programs Expand</h3>
-          <p>
-            Schools are developing career-focused programs that combine
-            academics with real-world skills and practical experience.
-          </p>
-        </section>
-        <section class="news-card">
-          <span class="news-date">June 2025</span>
-          <h3>Innovative Reading Programs</h3>
-          <p>
-            Targeted literacy programs are improving reading outcomes through
-            structured and engaging learning methods.
-          </p>
-        </section>
-        <section class="news-card">
-          <span class="news-date">June 2025</span>
-          <h3>Student Attendance Improves</h3>
-          <p>
-            Attendance rates are rising as schools implement better family
-            engagement and student support systems.
-          </p>
-        </section>
-      </div>
-    </div>
-  </section>
+  <!-- =====================================================================
+       FEEDBACK
 
-  <section class="testify">
-    <div class="container">
-      <div class="eyebrow">Parent testimonials</div>
-      <h2 class="section-title">Words from parents</h2>
-      <div class="card-grid">
-        <div class="card">
-          <p>
-            "The teachers truly care about each child's growth and confidence."
-          </p>
-          <em>— Parent of Primary Student</em>
-        </div>
-        <div class="card">
-          <p>
-            "Strong academics combined with character development set this
-            school apart."
-          </p>
-          <em>— Parent of Middle School Students</em>
-        </div>
-        <div class="card">
-          <p>
-            "This school feels like a family. Communication and support are
-            excellent."
-          </p>
-          <em>— Parent</em>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="new-letter">
-    <div class="container">
-      <div class="eyebrow">Stay connected</div>
-      <h2 class="section-title">Be the first to know</h2>
-      <p class="section-copy">
-        Subscribe to our newsletter for school news and updates.
-      </p>
-      <form class="nl-form">
-        <input type="email" placeholder="johndoe@gmail.com" required />
-        <button type="submit">Subscribe</button>
-      </form>
-    </div>
-  </section>
-
+       Kept from the page this redesign replaces, and kept because it is the
+       only thing on the marketing side that is a real, working feature: it
+       links to /feedback, which is a live page with a live POST handler. The
+       news cards, the parent testimonials and the newsletter form that used
+       to sit above it are gone -- the first two were filler, and the
+       newsletter was a <form> with no action that had never submitted
+       anywhere.
+       ===================================================================== -->
   <section class="feedback-cta" id="feedback">
     <div class="container">
-      <div class="eyebrow">Your voice matters</div>
+      <p class="eyebrow">Your voice matters</p>
       <h2 class="section-title">Share Your Feedback</h2>
       <p class="section-copy">
         Help us improve Richsteve Academy. Share your feedback, report an issue,
@@ -244,6 +370,11 @@
     </div>
   </section>
 </main>
+
+<!-- The submission logic is shared with /register: both pages render the same
+     fields and post to the same endpoint, so they load the same script rather
+     than one carrying a copy of the other's validation. -->
+<script src="/static/js/register.js" defer></script>
 
 <script>
   // Live counters: the numbers come from the database (PageHandler.Home), so

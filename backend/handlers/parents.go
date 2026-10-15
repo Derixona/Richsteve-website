@@ -246,6 +246,12 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		Email          string `json:"email"`
 		Password       string `json:"password"`
 		ChildRegNumber string `json:"child_reg_number"`
+
+		// SMSConsent is the office ticking the consent box on the guardian's
+		// behalf. It is absent from the JSON unless ticked, and an absent field
+		// decodes to false, so a client that does not know about this field --
+		// including every existing one -- opts out rather than in.
+		SMSConsent bool `json:"sms_consent"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
@@ -354,10 +360,11 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		Role:           "parent",
 		ChildRegNumber: req.ChildRegNumber,
 		CreatedAt:      time.Now(),
+		SMSConsent:     req.SMSConsent,
 	}
 
 	var parentID int
-	if err := h.DB.QueryRow("INSERT INTO parents (full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+	if err := h.DB.QueryRow("INSERT INTO parents (full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at, sms_consent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
 		parent.FullName,
 		parent.PhoneNumber,
 		parent.Email,
@@ -367,6 +374,7 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		parent.Role,
 		parent.ChildRegNumber,
 		parent.CreatedAt,
+		parent.SMSConsent,
 	).Scan(&parentID); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to register parent")
 		return

@@ -1,15 +1,28 @@
+/* ---------------------------------------------------------------------------
+   THE AUTHENTICATED SURFACE
+
+   Only the names that are genuinely about the signed-in shell live here: the
+   sidebar's own palette, the card surface, and the gap between cards. The
+   colours and the gap are definitions of the shared tokens rather than new
+   literals, so the sidebar's navy IS the brand navy and the card gap IS the
+   standard spacing step -- change the token in global.css and the dashboards
+   follow.
+
+   The two shadow tokens that used to be re-declared here have been removed.
+   They restated global.css's --card-shadow and --card-shadow-hover with
+   identical values, and since global.css is linked first on every dashboard
+   page the copy could only ever shadow the original or drift away from it.
+   --------------------------------------------------------------------------- */
 :root {
-  --sidebar-bg: #002045;
+  --sidebar-bg: var(--primary-color);
   --sidebar-muted: rgba(255, 255, 255, 0.72);
-  --sidebar-active: #fed65b;
-  --sidebar-active-text: #002045;
+  --sidebar-active: var(--secondary-color);
+  --sidebar-active-text: var(--primary-color);
   --sidebar-hover: rgba(255, 255, 255, 0.08);
-  --card-bg: #ffffff;
-  --dashboard-surface: #f8f9ff;
+  --card-bg: var(--surface-raised);
+  --dashboard-surface: var(--surface);
   --dashboard-border: transparent;
-  --card-gap: 24px;
-  --card-shadow: 0 4px 10px rgba(0, 32, 69, 0.12);
-  --card-shadow-hover: 0 8px 20px rgba(0, 32, 69, 0.18);
+  --card-gap: var(--space-5);
 }
 
 body {
@@ -23,14 +36,14 @@ body {
   width: 270px;
   height: 100vh;
   background: var(--sidebar-bg);
-  color: #fff;
+  color: var(--on-primary);
   padding: 24px 18px 18px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 18px 0 32px rgba(0, 32, 69, 0.08);
+  box-shadow: 18px 0 32px var(--border-color-subtle);
   transform: translateX(0);
-  transition: transform 0.3s ease;
+  transition: transform var(--motion-slow) var(--ease-standard);
 }
 
 .sidebar.collapsed {
@@ -102,7 +115,7 @@ body {
 .profile-card-name {
   font-family: var(--font-heading);
   font-weight: 700;
-  color: #fff;
+  color: var(--on-primary);
   font-size: 1.02rem;
   line-height: 1.25;
   letter-spacing: 0.01em;
@@ -159,8 +172,8 @@ body {
   color: rgba(255, 255, 255, 0.8);
   cursor: pointer;
   transition:
-    background 0.2s ease,
-    color 0.2s ease;
+    background var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
 }
 
 .profile-card-close svg {
@@ -218,7 +231,7 @@ body {
   border-radius: 10px;
   color: var(--sidebar-muted);
   font-weight: 600;
-  transition: all 0.2s ease;
+  transition: all var(--motion-base) var(--ease-standard);
 }
 
 .sidebar-nav-link:hover,
@@ -301,7 +314,7 @@ body {
   justify-content: space-between;
   gap: 16px;
   background: rgba(255,255,255,0.75);
-  border: 1px solid rgba(0, 32, 69, 0.06);
+  border: 1px solid var(--border-color-faint);
   border-radius: 16px;
   padding: 16px 20px;
   box-shadow: var(--card-shadow);
@@ -352,7 +365,7 @@ body {
   margin-bottom: 12px;
   padding: 7px 12px;
   border-radius: 999px;
-  background: rgba(0, 32, 69, 0.06);
+  background: var(--border-color-faint);
   color: var(--primary-color);
   font-size: 0.72rem;
   font-weight: 700;
@@ -405,7 +418,7 @@ body {
 .summary-card.accent h4,
 .summary-card.accent strong,
 .summary-card.accent .student-insight-sub {
-  color: #fff;
+  color: var(--on-primary);
 }
 
 .student-insight-sub,
@@ -503,8 +516,8 @@ body {
 }
 
 .stat-card.navy {
-  background: linear-gradient(135deg, #002045, #1a365d);
-  color: #fff;
+  background: linear-gradient(135deg, var(--primary-color), var(--primary-container));
+  color: var(--on-primary);
 }
 
 .stat-card.green {
@@ -580,7 +593,7 @@ body {
 
 .data-table th {
   background: var(--primary-color);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 0.76rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -590,8 +603,8 @@ body {
 
 .data-table td {
   padding: 14px 16px;
-  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
-  background: #fff;
+  border-bottom: 1px solid var(--border-color-faint);
+  background: var(--surface-raised);
 }
 
 .data-table tbody tr:nth-child(even) td {
@@ -708,7 +721,7 @@ body {
   font-size: 0.9rem;
   line-height: 1.5;
   color: var(--text-color);
-  background: #fff;
+  background: var(--surface-raised);
   resize: vertical;
 }
 
@@ -745,7 +758,7 @@ body {
   padding: 14px 16px;
   border-left: 4px solid var(--secondary-color);
   border-radius: 0.5rem;
-  background: #f8f9ff;
+  background: var(--surface);
 }
 
 .admin-remark-entry-term {
@@ -775,8 +788,8 @@ body {
   width: 100%;
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid rgba(0, 32, 69, 0.08);
-  background: #f6f9ff;
+  border: 1px solid var(--border-color-subtle);
+  background: var(--surface-tint);
   color: var(--primary-color);
 }
 
@@ -817,7 +830,7 @@ body {
   border: 1px solid rgba(0, 32, 69, 0.1);
   border-radius: 12px;
   padding: 16px 18px;
-  background: #f6f9ff;
+  background: var(--surface-tint);
 }
 
 .publish-summary p {
@@ -854,7 +867,7 @@ body {
   overflow: auto;
   border: 1px solid rgba(0, 32, 69, 0.1);
   border-radius: 12px;
-  background: #fff;
+  background: var(--surface-raised);
 }
 
 .result-table {
@@ -869,7 +882,7 @@ body {
   top: 0;
   z-index: 2;
   background: var(--primary-color);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 0.74rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -881,13 +894,13 @@ body {
 .result-table tbody td {
   padding: 12px 14px;
   border-bottom: 1px solid rgba(0, 32, 69, 0.07);
-  background: #fff;
+  background: var(--surface-raised);
   text-align: center;
   white-space: nowrap;
 }
 
 .result-table tbody tr:nth-child(even) td {
-  background: #f6f9ff;
+  background: var(--surface-tint);
 }
 
 .result-table tbody tr.result-row-edited td {
@@ -910,11 +923,11 @@ body {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: #fff;
+  background: var(--surface-raised);
 }
 
 .result-table tbody tr:nth-child(even) td:first-child {
-  background: #f6f9ff;
+  background: var(--surface-tint);
 }
 
 .result-table tbody tr.result-row-edited td:first-child {
@@ -944,12 +957,12 @@ body {
   padding: 9px 8px;
   border-radius: 8px;
   border: 1px solid rgba(0, 32, 69, 0.14);
-  background: #fff;
+  background: var(--surface-raised);
   color: var(--primary-color);
   font-weight: 700;
   text-align: center;
   outline: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .result-table input[type="number"]:focus {
@@ -980,7 +993,7 @@ body {
   height: 30px;
   padding: 0 6px;
   border-radius: 999px;
-  background: rgba(0, 32, 69, 0.08);
+  background: var(--border-color-subtle);
 }
 
 /* An ungraded student has no grade yet. A bare grey circle reads as a rendering
@@ -1013,7 +1026,7 @@ body {
   justify-content: flex-start;
   background: #f5f8ff;
   color: var(--primary-color);
-  border: 1px solid rgba(0, 32, 69, 0.08);
+  border: 1px solid var(--border-color-subtle);
   box-shadow: none;
 }
 
@@ -1054,7 +1067,7 @@ body {
   border: none;
   border-radius: 10px;
   background: var(--primary-color);
-  color: #fff;
+  color: var(--on-primary);
   padding: 0.65rem 1rem;
   font-size: 0.8rem;
   font-weight: 700;
@@ -1062,13 +1075,13 @@ body {
 }
 
 .small-btn.secondary {
-  background: rgba(0, 32, 69, 0.08);
+  background: var(--border-color-subtle);
   color: var(--primary-color);
 }
 
 .small-btn.danger {
   background: #bd3b3b;
-  color: #fff;
+  color: var(--on-primary);
 }
 
 .small-btn.danger:hover,
@@ -1105,8 +1118,8 @@ body {
 .student-form textarea {
   width: 100%;
   border-radius: 10px;
-  border: 1px solid rgba(0, 32, 69, 0.08);
-  background: #f6f9ff;
+  border: 1px solid var(--border-color-subtle);
+  background: var(--surface-tint);
   color: var(--primary-color);
 }
 
@@ -1151,7 +1164,7 @@ body {
   display: grid;
   gap: 16px;
   padding: 20px 0;
-  border-top: 1px solid rgba(0, 32, 69, 0.08);
+  border-top: 1px solid var(--border-color-subtle);
 }
 
 .form-section-title {
@@ -1171,7 +1184,7 @@ body {
 .student-form textarea {
   padding: 13px 14px;
   outline: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .student-form input:focus,
@@ -1213,7 +1226,7 @@ body {
   padding: 24px;
   border-radius: 16px;
   background: var(--primary-color);
-  color: #fff;
+  color: var(--on-primary);
   box-shadow: var(--card-shadow);
 }
 
@@ -1226,7 +1239,7 @@ body {
 
 .communication-note {
   padding: 24px;
-  border: 1px solid rgba(0, 32, 69, 0.08);
+  border: 1px solid var(--border-color-subtle);
   border-radius: 16px;
   background: #fff9e6;
   box-shadow: var(--card-shadow);
@@ -1266,7 +1279,7 @@ body {
   place-items: center;
   margin-bottom: 8px;
   border-radius: 50%;
-  background: rgba(0, 32, 69, 0.08);
+  background: var(--border-color-subtle);
   color: var(--primary-color);
   font-size: 1.5rem;
   font-weight: 800;
@@ -1281,7 +1294,7 @@ body {
 
 .registration-sidecard h3 {
   margin-top: 18px;
-  color: #fff;
+  color: var(--on-primary);
   font-size: 1.3rem;
 }
 
@@ -1347,7 +1360,7 @@ body {
   max-height: 620px;
   object-fit: contain;
   border-radius: 12px;
-  background: #f6f9ff;
+  background: var(--surface-tint);
 }
 
 .action-icon {
@@ -1388,7 +1401,7 @@ body {
   align-items: center;
   gap: 12px 16px;
   padding: 12px 0;
-  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+  border-bottom: 1px solid var(--border-color-faint);
 }
 
 .attendance-row:last-child {
@@ -1461,7 +1474,7 @@ body {
   list-style: none;
   margin: 16px 0 0;
   padding: 0;
-  border-top: 1px solid rgba(0, 32, 69, 0.08);
+  border-top: 1px solid var(--border-color-subtle);
 }
 
 .assignment-list li {
@@ -1470,7 +1483,7 @@ body {
   justify-content: space-between;
   gap: 12px;
   padding: 11px 0;
-  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+  border-bottom: 1px solid var(--border-color-faint);
 }
 
 .assignment-list li:last-child {
@@ -1512,7 +1525,7 @@ body {
   inset: 0;
   background: #dfe7f6;
   border-radius: 999px;
-  transition: 0.2s ease;
+  transition: var(--motion-base) var(--ease-standard);
 }
 
 .toggle-slider::before {
@@ -1522,10 +1535,10 @@ body {
   height: 18px;
   left: 4px;
   top: 4px;
-  background: #fff;
+  background: var(--surface-raised);
   border-radius: 50%;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
-  transition: 0.2s ease;
+  transition: var(--motion-base) var(--ease-standard);
 }
 
 .toggle input:checked + .toggle-slider {
@@ -1568,7 +1581,7 @@ body {
   align-items: center;
   gap: 8px 16px;
   padding: 12px 0;
-  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+  border-bottom: 1px solid var(--border-color-faint);
 }
 
 /* The label carries the row; the badge and its control follow it. flex:1 on
@@ -1761,7 +1774,7 @@ body {
   width: min(100%, 480px);
   max-height: calc(100vh - 40px);
   overflow-y: auto;
-  background: #fff;
+  background: var(--surface-raised);
   border-radius: 16px;
   box-shadow: var(--card-shadow-hover);
   padding: 28px;
@@ -1833,7 +1846,7 @@ body {
    modal will keep returning until it is done -- not merely that it is
    preferred. */
 .setup-step-required {
-  color: #ba1a1a;
+  color: var(--danger-color);
   font-size: 0.74rem;
   font-weight: 700;
 }
@@ -1851,7 +1864,7 @@ body {
   border-radius: 50%;
   overflow: hidden;
   border: 3px solid rgba(0, 32, 69, 0.12);
-  background: rgba(0, 32, 69, 0.06);
+  background: var(--border-color-faint);
 }
 
 .setup-photo-preview img {
@@ -1887,13 +1900,13 @@ body {
   padding: 12px 16px;
   border-radius: 12px;
   background: var(--primary-color);
-  color: #fff;
+  color: var(--on-primary);
   font-size: 0.9rem;
   font-weight: 600;
   box-shadow: var(--card-shadow-hover);
   white-space: pre-line;
   opacity: 1;
-  transition: opacity 0.3s ease;
+  transition: opacity var(--motion-slow) var(--ease-standard);
 }
 
 .toast-success {
@@ -1918,7 +1931,7 @@ body {
   padding: 20px;
   visibility: hidden;
   opacity: 0;
-  transition: opacity 0.18s ease, visibility 0.18s ease;
+  transition: opacity var(--motion-fast) var(--ease-standard), visibility var(--motion-fast) var(--ease-standard);
 }
 
 .modal.modal-open {
@@ -1936,7 +1949,7 @@ body {
 .modal-card {
   position: relative;
   width: 100%;
-  background: #fff;
+  background: var(--surface-raised);
   border-radius: 16px;
   box-shadow: var(--card-shadow-hover);
   overflow: hidden;
@@ -1944,7 +1957,7 @@ body {
   flex-direction: column;
   max-height: calc(100vh - 40px);
   transform: translateY(12px) scale(0.98);
-  transition: transform 0.18s ease;
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 
 .modal.modal-open .modal-card {
@@ -1968,7 +1981,7 @@ body {
   align-items: center;
   gap: 12px;
   padding: 20px 24px 14px;
-  border-bottom: 1px solid rgba(0, 32, 69, 0.08);
+  border-bottom: 1px solid var(--border-color-subtle);
 }
 
 .modal-icon {
@@ -2000,14 +2013,14 @@ body {
   height: 34px;
   border: none;
   border-radius: 50%;
-  background: rgba(0, 32, 69, 0.06);
+  background: var(--border-color-faint);
   color: var(--primary-color);
   font-size: 1.15rem;
   line-height: 1;
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: background 0.2s ease;
+  transition: background var(--motion-base) var(--ease-standard);
   z-index: 2;
 }
 
@@ -2043,7 +2056,7 @@ body {
   gap: 10px;
   flex-wrap: wrap;
   padding: 14px 24px 20px;
-  border-top: 1px solid rgba(0, 32, 69, 0.08);
+  border-top: 1px solid var(--border-color-subtle);
   background: #fbfcff;
 }
 
@@ -2086,7 +2099,7 @@ body {
   color: var(--primary-color);
   margin: 20px 0 10px;
   padding-top: 14px;
-  border-top: 1px solid rgba(0, 32, 69, 0.08);
+  border-top: 1px solid var(--border-color-subtle);
 }
 
 .muted-note {
@@ -2107,7 +2120,7 @@ body {
   padding: 8px 0;
   font-size: 0.9rem;
   color: var(--primary-color);
-  border-bottom: 1px solid rgba(0, 32, 69, 0.06);
+  border-bottom: 1px solid var(--border-color-faint);
 }
 
 .plain-list li:last-child {
@@ -2121,9 +2134,9 @@ body {
   align-items: center;
   gap: 16px;
   padding: 16px;
-  border: 1px solid rgba(0, 32, 69, 0.08);
+  border: 1px solid var(--border-color-subtle);
   border-radius: 16px;
-  background: #f8f9ff;
+  background: var(--surface);
 }
 
 .history-avatar {
@@ -2134,7 +2147,7 @@ body {
   object-fit: cover;
   object-position: center;
   border: 3px solid #fff;
-  background: #f1f4fa;
+  background: var(--surface-sunken);
   box-shadow: 0 2px 8px rgba(0, 32, 69, 0.12);
 }
 
@@ -2184,7 +2197,7 @@ body {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--sidebar-active, #fed65b);
+  background: var(--sidebar-active, var(--secondary-color));
   border: 2px solid #fff;
 }
 
@@ -2241,7 +2254,7 @@ body {
   height: 13px;
   vertical-align: -2px;
   border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #fff;
+  border-top-color: var(--on-primary);
   border-radius: 50%;
   animation: btn-spin 0.7s linear infinite;
 }
@@ -2249,7 +2262,7 @@ body {
 .small-btn .btn-spinner,
 .login-btn .btn-spinner {
   border-color: rgba(255, 255, 255, 0.4);
-  border-top-color: #fff;
+  border-top-color: var(--on-primary);
 }
 
 .login-btn.secondary .btn-spinner,
@@ -2259,15 +2272,13 @@ body {
   border-top-color: var(--primary-color);
 }
 
-@keyframes btn-spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn-spinner {
-    animation-duration: 1.2s;
-  }
-}
+/* The @keyframes btn-spin that used to sit here, and the reduced-motion
+   override that went with it, are gone. The keyframes were a byte-for-byte
+   second copy of the ones in global.css, and the override set 1.2s where
+   global.css sets 1.4s -- so the same spinner span at one speed on the public
+   pages and another on the dashboards, decided only by which stylesheet
+   happened to load last. global.css is linked by every layout, this file
+   included, so there is one definition and one calm-motion speed now. */
 
 /* Compact avatar cells used inside tables and result entry. */
 .table-avatar {
@@ -2277,7 +2288,7 @@ body {
   object-fit: cover;
   display: inline-block;
   vertical-align: middle;
-  background: rgba(0, 32, 69, 0.08);
+  background: var(--border-color-subtle);
 }
 
 /* Result printing lives entirely in print.css. window.printResultSheet
@@ -2296,7 +2307,7 @@ body {
 @media (max-width: 980px) {
   .sidebar {
     left: -270px;
-    transition: left 0.2s ease;
+    transition: left var(--motion-base) var(--ease-standard);
   }
 
   .sidebar.active,
@@ -2385,8 +2396,8 @@ body {
   height: 40px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid rgba(0, 32, 69, 0.08);
-  background: #fff;
+  border: 2px solid var(--border-color-subtle);
+  background: var(--surface-raised);
   display: block;
 }
 
@@ -2475,8 +2486,8 @@ body {
 .fb-filters .table-search {
   width: 100%;
   border-radius: 10px;
-  border: 1px solid rgba(0, 32, 69, 0.08);
-  background: #f6f9ff;
+  border: 1px solid var(--border-color-subtle);
+  background: var(--surface-tint);
   color: var(--primary-color);
 }
 
@@ -2586,7 +2597,7 @@ body {
   gap: 6px;
   margin-top: 18px;
   padding-top: 16px;
-  border-top: 1px solid rgba(0, 32, 69, 0.08);
+  border-top: 1px solid var(--border-color-subtle);
 }
 
 .fb-block h4 {
@@ -2610,7 +2621,7 @@ body {
   word-break: break-word;
   line-height: 1.6;
   color: var(--primary-color);
-  background: #f6f9ff;
+  background: var(--surface-tint);
   border-radius: 12px;
   padding: 14px 16px;
 }
@@ -2618,8 +2629,8 @@ body {
 .fb-notes {
   width: 100%;
   border-radius: 10px;
-  border: 1px solid rgba(0, 32, 69, 0.08);
-  background: #f6f9ff;
+  border: 1px solid var(--border-color-subtle);
+  background: var(--surface-tint);
   color: var(--primary-color);
   padding: 12px 14px;
   font-family: inherit;

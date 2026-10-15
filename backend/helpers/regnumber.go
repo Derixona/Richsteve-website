@@ -102,10 +102,10 @@ const employeeNumberSourcesSQL = `
 // it counts as free (regNumberSourcesSQL above), because a registration number
 // is copied into payments, results, result_deletions and parents. The race
 // between simultaneous registrations is closed by the UNIQUE constraint on
-// students.reg_number and the retry loop at each call site
-// (StudentRegistrationHandler.PublicRegisterStudent and
-// StudentHandler.RegisterStudent); see lowestAvailableNumber for why that is the
-// deliberate place for it.
+// students.reg_number and the retry loop at its one call site
+// (StudentRegistrationHandler.PublicRegisterStudent, the only path that creates
+// a student account); see lowestAvailableNumber for why that is the deliberate
+// place for it.
 func GenerateRegNumber(db *sql.DB) (string, error) {
 	year := regNumberYear()
 	pattern := regNumberPattern(year)
@@ -143,8 +143,8 @@ func GenerateRegNumber(db *sql.DB) (string, error) {
 // instant: both read the same tables and can both compute the same lowest free
 // number. That race is closed one layer up, on purpose, by the UNIQUE constraint
 // on the target column and the retry loop in which every caller embeds this
-// function (see StudentRegistrationHandler.PublicRegisterStudent,
-// StudentHandler.RegisterStudent and TeacherHandler.RegisterTeachers). The loser
+// function (see StudentRegistrationHandler.PublicRegisterStudent and
+// TeacherHandler.RegisterTeachers). The loser
 // of the race gets a unique violation, asks again, and the second call finds the
 // number the winner took already recorded, so it returns the next one.
 //

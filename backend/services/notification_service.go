@@ -2,10 +2,12 @@ package services
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"school-backend/email"
 	"school-backend/models"
+	"school-backend/sms"
 	"strings"
 )
 
@@ -109,8 +111,37 @@ func (ns *NotificationService) GetStudentParents(studentID int) ([]int, error) {
 	return parentIDs, rows.Err()
 }
 
-// NotifyResultPublication sends notifications when results are published
-func (ns *NotificationService) NotifyResultPublication(classID int, sessionID int, termID int) error {
+// maxResultPublicationSMSRecipients bounds how many texts ONE result
+// publication may queue, however many students the class holds and however many
+// guardians each of them has.
+//
+// It exists because this is the only event in the application that fans out to
+// a whole class, and therefore the only one where a single click can turn into
+// an unbounded bill. A ceiling makes the worst case of a mistake -- a
+// mis-clicked checkbox, a class rostered wrong -- a known, small amount of money
+// rather than "every family on the roll". When the limit is reached the rest are
+// skipped LOUDLY: the log line names the class and how many were left out, so
+// the office can run the publication again for the remainder deliberately
+// instead of the application quietly spending on its behalf.
+//
+// It is deliberately not an environment variable. A recipient ceiling that
+// operations can raise without a code review is not a ceiling.
+const maxResultPublicationSMSRecipients = 25
+
+// NotifyResultPublication sends notifications when results are published.
+//
+// notifyBySMS is the explicit, per-publication decision to ALSO text the
+// families, and it must be requested deliberately by whoever publishes. It
+// defaults to false at every caller, so a result publication -- the single
+// highest-fan-out event in this application -- costs nothing unless somebody
+// asks for it. Even when requested, each recipient must still have consented
+// and hold a usable number, and the batch is capped; see
+// maxResultPublicationSMSRecipients.
+//
+// Email behaviour is unchanged and unconditional. The SMS decision never
+// suppresses an email, and a failure to queue a text never fails a publication
+// that has already been recorded.
+func (ns *NotificationService) NotifyResultPublication(classID int, sessionID int, termID int, notifyBySMS bool) error {
 	// Get class name, session name, term name
 	var className, sessionName, termName string
 	if err := ns.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
@@ -145,6 +176,12 @@ func (ns *NotificationService) NotifyResultPublication(classID int, sessionID in
 	failedCount := 0
 	successCount := 0
 
+	// The SMS half, if the publisher asked for it. A counter rather than a
+	// per-student check so the ceiling applies to the publication as a whole:
+	// a class of thirty with two guardians each is ninety families, and the
+	// limit has to be about the total spend, not about any one student.
+	smsQueued := 0
+
 	for rows.Next() {
 		var studentID int
 		if err := rows.Scan(&studentID); err != nil {
@@ -159,6 +196,15 @@ func (ns *NotificationService) NotifyResultPublication(classID int, sessionID in
 		} else {
 			successCount++
 		}
+
+		if notifyBySMS {
+			smsQueued += ns.queueResultPublicationSMS(studentID, className, termName, sessionName,
+				maxResultPublicationSMSRecipients-smsQueued)
+		}
+	}
+
+	if notifyBySMS && smsQueued > 0 {
+		log.Printf("Result publication for class %q: queued %d SMS notification(s)", className, smsQueued)
 	}
 
 	if failedCount > 0 {
@@ -240,5 +286,202 @@ func (ns *NotificationService) NotifyPayment(student models.Student, payment mod
 		}
 	}
 
+	// The SMS half. It runs last, after every email, so that nothing about the
+	// text channel -- its own configuration, the outbox table, the extra
+	// queries -- can change the order or the outcome of the email work above.
+	//
+	// Its return value is deliberately discarded. An approval is recorded in
+	// PostgreSQL before this method is entered; a text message is a courtesy
+	// that must not be able to report a committed approval as failed.
+	queuePaymentApprovedSMS(ns.DB, student, payment, parents)
+
 	return studentErr
+}
+
+// queuePaymentApprovedSMS records the "your payment was approved" texts.
+//
+// IT IS CALLED ONLY ON THE APPROVAL TRANSITION, by NotifyPayment, which only the
+// office's approval reaches. It is not called when Paystack verifies a
+// transaction -- see PaymentHandler.notifyPaymentApproved -- so a payment the
+// gateway confirmed but nobody has reviewed texts no one, and a payment the
+// office REJECTED sends no approval text at all, because a rejection never
+// reaches this function.
+//
+// The dedupe key carries the payment id and the recipient, so the application
+// cannot ask Brevo to send the same receipt twice even if this is somehow
+// reached again: a repeated approval, a retried request or two workers sweeping
+// concurrently all collide on the outbox's UNIQUE constraint and produce one
+// row, one message. That matters more here than anywhere else in the
+// application, because Brevo's SMS endpoint documents no idempotency key, so
+// without this key "send it again" and "send a second copy" are the same
+// request.
+func queuePaymentApprovedSMS(db *sql.DB, student models.Student, payment models.Payment, parents []models.Parent) {
+	if !sms.Enabled() {
+		// Checked before any query rather than left to Enqueue. When SMS is off
+		// the approval path should do no SMS work at all, not three queries
+		// whose results are then thrown away.
+		return
+	}
+
+	// NGN rather than helpers.FormatNaira's "₦". The naira sign is not in the
+	// GSM-7 alphabet, so one of them forces the whole message into UCS-2 and
+	// cuts the characters a single segment holds from 160 to 70 -- the family
+	// gets a longer, joined message and the school pays for the extra segment.
+	amount := fmt.Sprintf("NGN %.2f", payment.AmountPaid)
+	reg := student.RegNumber
+	if reg == "" {
+		reg = payment.StudentRegNumber
+	}
+
+	studentBody := fmt.Sprintf(
+		"Richsteve Academy: Your payment of %s (Reg: %s) has been approved. Thank you.",
+		amount, reg)
+
+	subject := smsSubjectOf(student.ID, student.FullName, student.PhoneNumber, student.SMSConsent, parents)
+
+	// No ceiling: this is one family, not a class. The outbox worker's own
+	// bounded batch is what limits spend per sweep.
+	subject.queue(db, "payment_approved",
+		fmt.Sprintf("payment_approved:%d", payment.ID),
+		0, studentBody,
+		func(childName string) string {
+			return fmt.Sprintf(
+				"Richsteve Academy: Your payment of %s for %s (Reg: %s) has been approved. Thank you.",
+				amount, childName, reg)
+		})
+}
+
+// queueResultPublicationSMS is the per-student half of a result publication that
+// the publisher explicitly asked to announce by text.
+//
+// remaining is how much of the publication's recipient ceiling is left, and it
+// is passed in rather than read from a package variable so the ceiling belongs
+// to one publication rather than to the process. Returns how many texts were
+// queued.
+func (ns *NotificationService) queueResultPublicationSMS(studentID int, className, termName, sessionName string, remaining int) int {
+	if remaining <= 0 {
+		log.Printf("Result publication for class %q: the SMS recipient limit (%d) is reached; student %d and any further families were not texted",
+			className, maxResultPublicationSMSRecipients, studentID)
+		return 0
+	}
+
+	// The guardians are read here rather than passed in because this loop is
+	// per-student and no earlier step has needed them.
+	parents, err := NewParentService(ns.DB).GetAllStudentParents(studentID)
+	if err != nil {
+		log.Printf("Warning: could not retrieve the guardians of student %d for the result SMS: %v", studentID, err)
+		return 0
+	}
+
+	var name, phone string
+	var consent bool
+	if err := ns.DB.QueryRow(
+		"SELECT full_name, COALESCE(phone_number, ''), sms_consent FROM students WHERE id = $1",
+		studentID).Scan(&name, &phone, &consent); err != nil {
+		log.Printf("Warning: could not read the SMS details for student %d: %v", studentID, err)
+		return 0
+	}
+
+	studentBody := fmt.Sprintf(
+		"Richsteve Academy: Results for %s %s (%s) have been published. Please log in to view them.",
+		termName, sessionName, className)
+
+	subject := smsSubjectOf(studentID, name, phone, consent, parents)
+
+	// The ceiling is applied across the student and their guardians together,
+	// since a class of thirty with two guardians each is ninety families and the
+	// limit has to bound the total spend rather than any one student.
+	return subject.queue(ns.DB, "result_published",
+		fmt.Sprintf("result_published:%s:%s:%s", className, sessionName, termName),
+		remaining, studentBody,
+		func(childName string) string {
+			return fmt.Sprintf(
+				"Richsteve Academy: Results for %s (%s) have been published. Please log in to view them.",
+				childName, className)
+		})
+}
+
+// smsSubject is one student resolved into exactly the facts an SMS decision
+// needs, together with the guardians linked to them.
+//
+// It exists so that the two events that can text a family -- an approved
+// payment and a published result -- make the SAME decision by running the same
+// code. Consent, number normalisation and duplicate suppression are properties
+// of messaging a family, not of an event, and a second copy of that decision is
+// a second place for it to drift.
+type smsSubject struct {
+	id      int
+	name    string
+	phone   string
+	consent bool
+	parents []models.Parent
+}
+
+// smsSubjectOf assembles the subject from already-read values. Passing the
+// student's facts in rather than looking them up again keeps the caller, which
+// holds them, as the single place they are read.
+func smsSubjectOf(id int, name, phone string, consent bool, parents []models.Parent) smsSubject {
+	return smsSubject{id: id, name: name, phone: phone, consent: consent, parents: parents}
+}
+
+// queue records at most maxRecipients notifications for this subject and their
+// guardians, and returns how many rows it added.
+//
+// EVERY RECIPIENT IS DECIDED SEPARATELY. The student is texted only if the
+// student consented; each guardian is texted only if that guardian consented.
+// Consent is never inherited -- one family member agreeing is not another
+// agreeing, and a phone number on file is not agreement by itself. A guardian
+// who has not consented is skipped in silence, because it is the ordinary case
+// and not a problem to be reported.
+//
+// maxRecipients <= 0 means no ceiling, which is the right answer for an event
+// about one family. Bulk events pass a positive number; see
+// maxResultPublicationSMSRecipients.
+//
+// keyPrefix identifies the EVENT INSTANCE -- a payment, a publication -- and is
+// combined with the recipient to form the dedupe key, so the same event can
+// reach several people while never reaching one of them twice.
+//
+// Nothing here sends. Enqueue records a row; the outbox worker delivers it. A
+// failure of any kind is logged and swallowed: the event this reports has
+// already been committed, and a text message must not be able to un-commit it.
+func (s smsSubject) queue(db *sql.DB, event, keyPrefix string, maxRecipients int, studentBody string, parentBody func(childName string) string) int {
+	queued := 0
+
+	recordFailure := func(recipientLabel string, err error) {
+		if errors.Is(err, sms.ErrUnusableRecipient) {
+			// An empty or local-format number. There is nobody to text and
+			// nothing for anyone to fix, so this is not a warning.
+			return
+		}
+		log.Printf("Warning: could not queue the %s SMS for %s: %v", event, recipientLabel, err)
+	}
+
+	roomFor := func() bool { return maxRecipients <= 0 || queued < maxRecipients }
+
+	if s.consent && roomFor() {
+		key := fmt.Sprintf("%s:student:%d", keyPrefix, s.id)
+		if err := sms.Enqueue(db, event, key, s.phone, studentBody); err != nil {
+			recordFailure(fmt.Sprintf("student %d", s.id), err)
+		} else {
+			queued++
+		}
+	}
+
+	for _, parent := range s.parents {
+		if !roomFor() {
+			break
+		}
+		if !parent.SMSConsent {
+			continue
+		}
+		key := fmt.Sprintf("%s:parent:%d", keyPrefix, parent.ID)
+		if err := sms.Enqueue(db, event, key, parent.PhoneNumber, parentBody(s.name)); err != nil {
+			recordFailure(fmt.Sprintf("parent %d", parent.ID), err)
+		} else {
+			queued++
+		}
+	}
+
+	return queued
 }

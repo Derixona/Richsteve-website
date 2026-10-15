@@ -10,6 +10,7 @@ import (
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/services"
+	"school-backend/sms"
 
 	"github.com/gorilla/mux"
 )
@@ -37,6 +38,17 @@ func main() {
 		log.Println("migrations: done")
 		return
 	}
+
+	// The SMS outbox worker. Starting it here rather than inside a handler keeps
+	// delivery out of the request that caused it: an approval or a registration
+	// records a row and returns, and this is what drains that row.
+	//
+	// WHEN SMS IS DISABLED -- the default -- this starts no goroutine and returns
+	// a no-op, so a deployment that has not opted in has no worker polling, no
+	// provider credentials in use, and nothing to shut down. See the sms
+	// package.
+	stopSMSWorker := sms.StartWorker(db)
+	defer stopSMSWorker()
 
 	r := newRouter(db)
 
@@ -183,7 +195,15 @@ func newRouter(db *sql.DB) *mux.Router {
 	// handler re-checks the role itself.
 	adminPage("/admin/feedback", pageHandler.AdminFeedback)
 	staffPage("/admin-staff/dashboard", pageHandler.AdminStaffDashboard)
-	staffPage("/admin-staff/add-student", pageHandler.AdminStaffAddStudent)
+	// "/admin-staff/add-student" used to sit here, with a matching
+	// "/student/register" endpoint below. Both were retired deliberately: that
+	// pair was a SECOND intake path that created an immediately-active student
+	// with an office-chosen password, bypassing the public application and the
+	// approval queue entirely. Students now enter through the one route that
+	// has an office review in it -- the public form at /register, admitted
+	// through /registration/{id}/approve (see handlers/registration.go). The
+	// page, its template, its handler and its endpoint went with it; the
+	// office's own intake action is Pending Registrations, below.
 	staffPage("/admin-staff/pending-students", pageHandler.PendingStudents)
 	staffPage("/admin-staff/add-parent", pageHandler.AdminStaffAddParent)
 	// One result workspace for admin staff. "/admin-staff/results" and
@@ -239,11 +259,16 @@ func newRouter(db *sql.DB) *mux.Router {
 	// handlers/health.go.
 	r.HandleFunc("/health", handlers.Health(db)).Methods("GET")
 
-	// Public student self-registration. This is a SEPARATE path from
-	// /student/register below, which stays admin/staff-only: that endpoint
-	// creates an immediately-active student, whereas this one creates a
-	// 'pending' account that cannot log in until the school office approves it
-	// (see handlers/registration.go and AuthHandler.Login).
+	// Public student self-registration. This is the ONLY way a student account
+	// is created: this endpoint writes a 'pending' row that cannot log in until
+	// the school office approves it (see handlers/registration.go and
+	// AuthHandler.Login, which refuses a non-active account).
+	//
+	// The admin/staff-only POST /student/register that used to be described
+	// here as its counterpart is gone. It created an immediately-active student
+	// with a password the office typed, so the school had two admission
+	// processes with different guarantees -- one reviewed, one not -- and no
+	// way to tell from a student record which had been used.
 	r.HandleFunc("/register", pageHandler.RegisterPage).Methods("GET")
 	r.HandleFunc("/register", registrationHandler.PublicRegisterStudent).Methods("POST")
 
@@ -288,7 +313,6 @@ func newRouter(db *sql.DB) *mux.Router {
 	// and parents) could send arbitrary email to any address through it.
 	protected.Handle("/email/send", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(emailHandler.SendEmail))).Methods("POST")
 
-	protected.Handle("/student/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(studentHandler.RegisterStudent))).Methods("POST")
 	protected.Handle("/student/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(studentHandler.GetAllStudents))).Methods("GET")
 	protected.HandleFunc("/student/{id}", studentHandler.GetStudentByID).Methods("GET")
 	// Only the student themselves may update their own profile. The handler

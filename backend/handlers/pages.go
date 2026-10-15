@@ -118,9 +118,10 @@ func roleLabel(role string) string {
 // StudentRegistrationHandler.ApproveStudent and by nothing else. That is what
 // distinguishes a student who came through the public application flow -- and
 // was therefore promised onboarding, having never chosen a password or a picture
-// -- from one an administrator typed into /student/register directly. Without
-// that scope, every existing student who simply never uploaded a photo would
-// have been handed a setup modal they were never part of.
+// -- from one that predates that flow and was created directly by the office
+// (the /student/register endpoint that used to do this is gone; see main.go).
+// Without that scope, every existing student who simply never uploaded a photo
+// would have been handed a setup modal they were never part of.
 func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 	role, _ := middleware.RoleFromContext(r)
 	userID, _ := middleware.UserIDFromContext(r)
@@ -301,12 +302,32 @@ func (h *PageHandler) Home(w http.ResponseWriter, r *http.Request) {
 		// whole public home page. Log it and render with zeros.
 		log.Printf("Database error: failed to load home statistics: %v", err)
 	}
-	h.render(w, r, []string{"../frontend/templates/layout.html", "../frontend/templates/public/home.html"}, "layout", map[string]interface{}{
-		"Title":         "Home",
-		"TotalStudents": totalStudents,
-		"TotalTeachers": totalTeachers,
-		"TotalParents":  totalParents,
-	})
+
+	// The hero carries the student application panel, so the home page renders
+	// the SAME form /register does rather than a picture of it. Its inputs come
+	// from registrationPanelData, which is also what /register calls -- one
+	// definition of "is the intake open?", so the two pages cannot disagree.
+	//
+	// The alternative -- a panel that merely links to /register -- would have
+	// been less code, but it also would have meant the reference design's most
+	// prominent element was decoration. A visitor who fills that panel in is
+	// applying: the submit goes to the same endpoint as the full page, creating
+	// the same pending row, subject to the same office review.
+	data := h.registrationPanelData()
+	data["Title"] = "Home"
+	data["TotalStudents"] = totalStudents
+	data["TotalTeachers"] = totalTeachers
+	data["TotalParents"] = totalParents
+
+	// See RegisterPage: the application panel reflects a setting the office can
+	// change at any moment, so this page must not be cached either.
+	w.Header().Set("Cache-Control", "no-store")
+
+	h.render(w, r, []string{
+		"../frontend/templates/layout.html",
+		"../frontend/templates/public/home.html",
+		"../frontend/templates/public/partials/register-fields.html",
+	}, "layout", data)
 }
 
 func (h *PageHandler) Gallery(w http.ResponseWriter, r *http.Request) {
@@ -317,15 +338,23 @@ func (h *PageHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, []string{"../frontend/templates/public/login.html"}, "login", map[string]interface{}{"Title": "Login"})
 }
 
-// RegisterPage serves the PUBLIC student self-registration form. It renders
-// through the same standalone document block convention as the login page, so
-// the two public pages share one look without either needing the dashboard shell.
+// registrationPanelData answers the two questions the public application form
+// cannot answer for itself: which classes an applicant may apply for, and
+// whether the school is taking applications at all.
+//
+// It is a method on PageHandler rather than a block inside RegisterPage
+// because the form now appears twice -- once as the whole of /register, and
+// once as the application panel in the home page's hero. Those are two views
+// of ONE form, and the interesting half of this function is not the reading
+// but the three-state reasoning below it. Two copies of that reasoning is
+// exactly how the home page would come to tell an applicant the intake is
+// closed while /register, one click away, offered the form.
 //
 // The class list is read from the classes table (the single source of truth)
 // rather than hardcoded in the template, and the active session is shown so an
 // applicant can see which year they are applying into. The applicant never
 // chooses or submits the session -- the backend assigns it on POST.
-func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
+func (h *PageHandler) registrationPanelData() map[string]interface{} {
 	classes, classesErr := helpers.OfficialClasses(h.DB)
 	if classesErr != nil {
 		log.Printf("Database error: failed to load classes for registration page: %v", classesErr)
@@ -345,7 +374,7 @@ func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 
 	// THREE OUTCOMES, NOT TWO.
 	//
-	// This page used to answer a single question -- "is the form offered?" --
+	// This panel used to answer a single question -- "is the form offered?" --
 	// and printed "Registration Closed" for every way of answering no. That
 	// turned two failures that are nothing like a closed intake into a
 	// statement that the school had shut admissions:
@@ -403,6 +432,25 @@ func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// The values above are what a caller renders with; it is the CALLER that
+	// decides how long they may be cached. See the no-store header in
+	// RegisterPage and in Home -- both pages show this panel, so both have to
+	// refuse to serve a remembered copy of it, or an applicant meets a form the
+	// office has already closed.
+	return map[string]interface{}{
+		"Classes":                 classes,
+		"ActiveSession":           window.SessionName,
+		"RegistrationOpen":        registrationOpen,
+		"RegistrationUnavailable": registrationUnavailable,
+		"ClosedMessage":           closedMessage,
+	}
+}
+
+// RegisterPage serves the PUBLIC student self-registration form. It renders
+// through the same standalone document block convention as the login page, so
+// the two public pages share one look without either needing the dashboard
+// shell.
+func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 	// This page reflects a setting the school office can change at any moment,
 	// and it was served with no caching directive at all -- which leaves a
 	// browser free to reuse a heuristically-cached copy. That is the other half
@@ -412,14 +460,12 @@ func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 	// replace it. no-store keeps the state on the server, where it belongs.
 	w.Header().Set("Cache-Control", "no-store")
 
-	h.render(w, r, []string{"../frontend/templates/public/register.html"}, "register", map[string]interface{}{
-		"Title":                   "Student Registration",
-		"Classes":                 classes,
-		"ActiveSession":           window.SessionName,
-		"RegistrationOpen":        registrationOpen,
-		"RegistrationUnavailable": registrationUnavailable,
-		"ClosedMessage":           closedMessage,
-	})
+	data := h.registrationPanelData()
+	data["Title"] = "Student Registration"
+	h.render(w, r, []string{
+		"../frontend/templates/public/register.html",
+		"../frontend/templates/public/partials/register-fields.html",
+	}, "register", data)
 }
 
 // pendingApprovalCountQuery counts the payments waiting for the main admin's
@@ -985,10 +1031,13 @@ func (h *PageHandler) AdminStaffDashboard(w http.ResponseWriter, r *http.Request
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/dashboard.html"}, "dashboard-layout", map[string]interface{}{"Title": "Admin Staff Dashboard", "Role": "staff", "UserName": "Admin Staff", "TotalStudents": totalStudents, "TotalParents": totalParents, "ReadyResults": readyResults, "PendingReview": pendingReview})
 }
 
-func (h *PageHandler) AdminStaffAddStudent(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-student.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Student", "Role": "staff", "UserName": "Admin Staff"})
-}
-
+// AdminStaffAddStudent and its page were removed with the manual add-student
+// workflow it served. It rendered a form that posted to the admin/staff-only
+// /student/register endpoint, which created an immediately-active student with
+// a password the office chose -- a second intake path around the public
+// application and the approval queue. Students are admitted through
+// /registration/{id}/approve now; the office's intake page is Pending
+// Registrations. See the route table in main.go.
 func (h *PageHandler) AdminStaffAddParent(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-parent.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"})
 }

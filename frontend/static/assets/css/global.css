@@ -1,29 +1,193 @@
+/* ===========================================================================
+   THE DESIGN TOKENS
+
+   THIS BLOCK IS THE SINGLE SOURCE. Every page in the application loads this
+   stylesheet first -- the public layout, the registration and login pages, and
+   dashboard-layout all link global.css before page.css, dashboard.css or
+   print.css -- so everything declared here is available everywhere, and a
+   later file re-declaring one of these names is a copy that will drift.
+
+   Two files used to carry their own copies of part of this list: page.css
+   repeated the colour, radius and font tokens verbatim, and dashboard.css
+   restated the two shadow tokens. Those copies are gone; the names below are
+   what all three files now resolve against.
+
+   THE REFERENCE IS design.png. The navy, the gold and the near-white surface
+   are read off it, and the type scale and spacing steps are sized to the
+   compositions it shows. Nothing here is a per-page value: a colour or a
+   duration that only one page needs belongs in that page's own rules, not in
+   this list.
+   --------------------------------------------------------------------------- */
+
 :root {
+  /* --- brand ----------------------------------------------------------- */
   --primary-color: #002045;
   --primary-container: #1a365d;
   --secondary-color: #fed65b;
   --secondary-dark: #735c00;
+  /* Gold is a light colour, so it cannot carry white text. Anything sitting
+     ON the accent uses this instead of --text-color. */
+  --on-secondary: #002045;
+  /* White as a FOREGROUND -- text or an icon sitting on the navy. */
+  --on-primary: #ffffff;
+
+  /* --- surfaces -------------------------------------------------------- */
   --surface: #f8f9ff;
   --surface-container: #e6eeff;
   --surface-dim: #ccdbf3;
+  --surface-raised: #ffffff;
+  /* A section tint (the feedback band) and the recess behind an avatar
+     placeholder: both were raw hex in the rules that used them, and both
+     are surfaces, so they belong on the same scale as the rest. */
+  --surface-tint: #f6f9ff;
+  --surface-sunken: #f1f4fa;
+  --bg-color: #f8f9ff;
+
+  /* --- text ------------------------------------------------------------ */
   --on-surface: #0d1c2e;
   --on-surface-variant: #43474e;
-  --bg-color: #f8f9ff;
   --text-color: #0d1c2e;
   --muted-color: #74777f;
+
+  /* --- status ----------------------------------------------------------
+     Each status has a foreground (the text and icon colour) and a container
+     (the tint behind it), because a badge and an inline validation message
+     need different weights of the same signal. */
   --success-color: #1a7a4a;
+  --success-on-container: #1b5e20;
+  --success-container: rgba(27, 94, 32, 0.08);
   --danger-color: #ba1a1a;
-  --card-shadow: 0 4px 10px rgba(0, 32, 69, 0.12);
-  --card-shadow-hover: 0 8px 20px rgba(0, 32, 69, 0.18);
+  --danger-container: rgba(186, 26, 26, 0.07);
+
+  /* --- borders --------------------------------------------------------- */
+  --border-color: rgba(116, 119, 127, 0.28);
+  --border-color-subtle: rgba(0, 32, 69, 0.08);
+  /* Lighter still than subtle: the hairline a card draws against its own
+     pale background, where an 8% border reads as a hard edge. */
+  --border-color-faint: rgba(0, 32, 69, 0.06);
+  --border-color-strong: rgba(0, 32, 69, 0.15);
+  --border-width: 1px;
+
+  /* --- elevation -------------------------------------------------------
+     One scale, four steps. --card-shadow and --card-shadow-hover are the
+     historical names and are kept pointing at --shadow and --shadow-md so
+     the many existing rules that use them inherit the scale rather than
+     sitting outside it. */
+  --shadow-sm: 0 1px 2px rgba(0, 32, 69, 0.06);
+  --shadow: 0 4px 10px rgba(0, 32, 69, 0.12);
+  --shadow-md: 0 8px 20px rgba(0, 32, 69, 0.18);
+  --shadow-lg: 0 18px 38px rgba(0, 32, 69, 0.22);
+  --card-shadow: var(--shadow);
+  --card-shadow-hover: var(--shadow-md);
+
+  /* --- radii ----------------------------------------------------------- */
   --radius-sm: 0.25rem;
   --radius: 0.5rem;
   --radius-md: 0.75rem;
   --radius-lg: 1rem;
   --radius-xl: 1.5rem;
   --radius-full: 9999px;
+
+  /* --- typography ------------------------------------------------------
+     Two families, as the reference uses: Montserrat for headings and
+     anything that is a label, Inter for prose and form text. The dashboard
+     layout used to request Nunito and Lora, which no rule in any stylesheet
+     ever named -- it has been brought onto these two. */
   --font-heading: "Montserrat", "Segoe UI", sans-serif;
   --font-body: "Inter", "Segoe UI", sans-serif;
+
+  --text-xs: 0.72rem;
+  --text-sm: 0.82rem;
+  --text-base: 0.98rem;
+  --text-md: 1.05rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.6rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.6rem;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-black: 800;
+
+  --leading-tight: 1.2;
+  --leading-snug: 1.4;
+  --leading-normal: 1.6;
+
+  /* --- spacing ---------------------------------------------------------
+     A 4px-based scale. A page picks a step rather than inventing a pixel
+     value, which is what keeps the rhythm the same across the marketing
+     pages and the dashboards. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+
+  /* --- layout ---------------------------------------------------------- */
+  --container-max: 1200px;
+  --container-gutter: 32px;
+  --header-h: 84px;
+  /* The hero's own bottom padding. It was referenced in two places in
+     page.css before it was ever defined -- both reads carried a `56px`
+     fallback, so the page looked right and the omission was invisible. It
+     is named here so the two reads are reading a decision rather than each
+     other's spelling of one. */
+  --hero-pad-bottom: 56px;
+
+  /* --- layering --------------------------------------------------------
+     Named rather than numbered at each use, so the header, a dropdown, a
+     modal and a toast cannot be ordered against each other by accident. */
+  --z-base: 1;
+  --z-header: 20;
+  --z-drawer: 1200;
+  --z-modal: 2500;
+  --z-toast: 3000;
+
+  /* --- focus -----------------------------------------------------------
+     One ring for the whole application, and it is a token rather than a
+     literal because the colour has to flip with the surface behind it. The
+     default is the brand navy, which is what the near-white pages need; the
+     navy header, the sidebar and the footer re-declare it to the gold accent
+     further down this file, and every focusable element inside them inherits
+     the swap. Custom properties inherit, so that one declaration covers the
+     whole dark region without a second focus rule. */
+  --focus-ring-color: var(--primary-color);
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
+
+  /* --- motion ----------------------------------------------------------
+     THE SHARED ANIMATION LANGUAGE. Durations step with how much the change
+     is worth noticing: a pressed button answers in a sixth of a second, a
+     modal arrives in a fifth, a card's entrance takes just under half. The
+     easing curves are shared for the same reason -- an entrance decelerates
+     (--ease-entrance), an exit accelerates (--ease-exit), and anything the
+     user is driving directly moves at a constant --ease-standard.
+
+     These are consumed by the rules throughout the stylesheets instead of
+     literal seconds, and by the entrance layer at the foot of this file. */
+  --motion-instant: 120ms;
+  --motion-fast: 180ms;
+  --motion-base: 200ms;
+  --motion-slow: 300ms;
+  --motion-entrance: 460ms;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0.2, 1);
+  --ease-entrance: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* How far an entering element travels, and the gap between two elements
+     entering as a group. Both are small on purpose: this is a school
+     management system, and a page that slides should still read instantly. */
+  --rise-distance: 10px;
+  --stagger: 45ms;
 }
+
 
 * {
   box-sizing: border-box;
@@ -110,7 +274,7 @@ label {
   background: rgba(255, 255, 255, 0.92);
   border-radius: 24px;
   box-shadow: var(--card-shadow-hover);
-  border: 1px solid rgba(0, 32, 69, 0.08);
+  border: 1px solid var(--border-color-subtle);
   padding: 32px 28px 24px;
 }
 
@@ -127,7 +291,7 @@ label {
   border: 4px solid rgba(255, 255, 255, 0.9);
   box-shadow: var(--card-shadow);
   margin: 0 auto 12px;
-  background: #fff;
+  background: var(--surface-raised);
 }
 
 .login-school-name {
@@ -157,7 +321,7 @@ label {
 
 .login-tabs button,
 .login-role {
-  border: 1px solid rgba(0, 32, 69, 0.15);
+  border: 1px solid var(--border-color-strong);
   background: #f2f6ff;
   color: var(--primary-color);
   font-family: var(--font-heading);
@@ -168,13 +332,13 @@ label {
   padding: 10px 12px;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-base) var(--ease-standard);
 }
 
 .login-tabs button.active,
 .login-role.active {
   background: var(--primary-color);
-  color: #fff;
+  color: var(--on-primary);
   border-color: var(--primary-color);
   box-shadow: 0 8px 18px rgba(0, 32, 69, 0.2);
 }
@@ -198,7 +362,7 @@ label {
 .login-error {
   display: none;
   margin: 0 0 14px;
-  color: #ba1a1a;
+  color: var(--danger-color);
   font-weight: 600;
   font-size: 0.85rem;
   line-height: 1.45;
@@ -220,14 +384,14 @@ label {
 
 .field-wrap input {
   width: 100%;
-  border: 1px solid rgba(116, 119, 127, 0.28);
+  border: 1px solid var(--border-color);
   border-radius: 12px;
   padding: 14px 44px 14px 16px;
   background: #fdfdff;
   color: var(--text-color);
   font-family: var(--font-body);
   font-size: 0.98rem;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .field-wrap input:focus {
@@ -275,12 +439,12 @@ label {
   border: 0;
   border-radius: 12px;
   background: var(--primary-color);
-  color: #fff;
+  color: var(--on-primary);
   font-family: var(--font-heading);
   font-weight: 700;
   padding: 14px 18px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-base) var(--ease-standard);
 }
 
 .login-btn:hover,
@@ -379,7 +543,7 @@ label {
 
 .field-icon-btn {
   cursor: pointer;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 
 .field-icon-btn:hover,
@@ -400,7 +564,7 @@ label {
   height: 13px;
   vertical-align: -2px;
   border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #fff;
+  border-top-color: var(--on-primary);
   border-radius: 50%;
   animation: btn-spin 0.7s linear infinite;
 }
@@ -454,14 +618,14 @@ label {
 
 .register-select {
   width: 100%;
-  border: 1px solid rgba(116, 119, 127, 0.28);
+  border: 1px solid var(--border-color);
   border-radius: 12px;
   padding: 14px 16px;
   background: #fdfdff;
   color: var(--text-color);
   font-family: var(--font-body);
   font-size: 0.98rem;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .register-select:focus {
@@ -510,18 +674,18 @@ label {
 }
 
 .register-alert {
-  color: #ba1a1a;
-  background: rgba(186, 26, 26, 0.07);
+  color: var(--danger-color);
+  background: var(--danger-container);
 }
 
 .register-success {
-  color: #1b5e20;
-  background: rgba(27, 94, 32, 0.08);
+  color: var(--success-on-container);
+  background: var(--success-container);
 }
 
 .register-closed {
-  border-left-color: rgba(186, 26, 26, 0.55);
-  color: #ba1a1a;
+  border-left-color: var(--danger-color);
+  color: var(--danger-color);
 }
 
 /* "We could not check" is NOT the same message as "the school closed
@@ -560,7 +724,7 @@ label {
   height: 56px;
   margin-bottom: 6px;
   border-radius: 50%;
-  color: #ba1a1a;
+  color: var(--danger-color);
   background: rgba(186, 26, 26, 0.08);
 }
 
@@ -612,14 +776,14 @@ label {
   height: 72px;
   border-radius: 12px;
   object-fit: cover;
-  border: 1px solid rgba(0, 32, 69, 0.15);
+  border: 1px solid var(--border-color-strong);
   background: #f2f6ff;
 }
 
 /* Scoped to the preview rather than a shared .small-btn, because this page
    does not load dashboard.css where that class lives. */
 .register-preview button {
-  border: 1px solid rgba(0, 32, 69, 0.15);
+  border: 1px solid var(--border-color-strong);
   background: #f2f6ff;
   color: var(--primary-color);
   font-family: var(--font-heading);
@@ -645,11 +809,11 @@ label {
 }
 
 .register-match.ok {
-  color: #1b5e20;
+  color: var(--success-on-container);
 }
 
 .register-match.bad {
-  color: #ba1a1a;
+  color: var(--danger-color);
 }
 
 /* Explains, in place of the removed password fields, how an applicant
@@ -683,7 +847,7 @@ label {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: rgba(0, 32, 69, 0.08);
+  background: var(--border-color-subtle);
   color: var(--primary-color);
 }
 
@@ -717,6 +881,171 @@ label {
   .field-wrap textarea,
   .register-select {
     font-size: max(1rem, 16px);
+  }
+}
+
+/* ===========================================================================
+   THE SHARED INTERACTION LAYER
+
+   Everything below loads on every page -- public, authentication and
+   dashboard alike -- because global.css is the one stylesheet all three
+   layouts link. It carries the two decisions that used to be made page by
+   page: how focus looks, and how content arrives.
+
+   THE FOOTER'S DRAWING HAND IS NOT HERE, and must not be moved here. It is a
+   single decorative component belonging to the footer doodle, driven by its
+   own script; see static/js/footer-doodles.js. Nothing in this section
+   touches it, and nothing here runs anywhere near an SVG path.
+   --------------------------------------------------------------------------- */
+
+/* --- focus ----------------------------------------------------------------
+   ONE RING, EVERYWHERE. A keyboard user should be able to see where they are
+   on the marketing site, on the login form and inside the result-entry grid
+   without each page inventing its own highlight.
+
+   :focus-visible rather than :focus, so a mouse click on a button does not
+   leave a ring behind -- the ring is for people navigating by keyboard, which
+   is what :focus-visible detects.
+
+   This is deliberately the least specific rule that can work. The inputs in
+   this file and in dashboard.css set outline: none and draw a softer
+   box-shadow ring instead; those selectors are more specific, so they keep
+   their own treatment. There is a real focus indicator either way -- this
+   only supplies one where a page had none. */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* On a dark surface the navy ring would be invisible, so it flips to gold.
+   Setting the token on the container is what does it: custom properties
+   inherit, so every focusable element inside inherits the swapped value and
+   the navy header, the sidebar and the footer need one declaration each
+   rather than one focus rule each. */
+.site-footer,
+.sidebar,
+.home-hero-page .main-header {
+  --focus-ring-color: var(--secondary-color);
+}
+
+/* --- entrance --------------------------------------------------------------
+   THE SHARED ARRIVAL. Content lifts a short distance and fades in as its
+   container appears. It is applied to the recurring CONTAINERS -- the cards,
+   panels and grids every page is built from -- rather than to each heading or
+   table row, so a page reads as one thing arriving rather than as a dozen
+   unrelated elements competing for attention.
+
+   THREE PROPERTIES MAKE THIS SAFE:
+
+     transform and opacity only. Neither takes part in layout, so nothing
+     reflows while it runs and no scrollbar appears and disappears because
+     of it. That is the whole reason this is not a height or margin animation.
+
+     `backwards` fill, never `forwards`. The element's resting state is the
+     page's own styling and the animation only describes the first half
+     second. If it never runs -- an old browser, a stylesheet that 404s, a
+     container already on screen -- the content is simply there, visible,
+     because nothing sets opacity permanently.
+
+     prefers-reduced-motion removes it outright rather than shortening it.
+     See the block at the foot of this file.
+
+   The distance and the timing are the motion tokens, so the marketing pages
+   and the dashboards move at the same speed. */
+@keyframes rccu-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise-distance));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.card,
+.stat-card,
+.summary-card,
+.action-card,
+.student-insight-card,
+.session-card,
+.result-entry-card,
+.empty-state-card,
+.feature-card,
+.about-figure,
+.login-container,
+.registration-form-card {
+  animation: rccu-rise var(--motion-entrance) var(--ease-entrance) backwards;
+}
+
+/* A grid of cards arrives in sequence rather than all at once, so the eye is
+   led across it instead of meeting a wall. The step is capped at six: past
+   that the last card would still be waiting its turn after the reader had
+   started on it, which is the delay the brief rules out. */
+.stats-grid > *,
+.summary-grid > *,
+.feature-grid > * {
+  animation: rccu-rise var(--motion-entrance) var(--ease-entrance) backwards;
+}
+
+.stats-grid > *:nth-child(2),
+.summary-grid > *:nth-child(2),
+.feature-grid > *:nth-child(2) {
+  animation-delay: calc(var(--stagger) * 1);
+}
+
+.stats-grid > *:nth-child(3),
+.summary-grid > *:nth-child(3),
+.feature-grid > *:nth-child(3) {
+  animation-delay: calc(var(--stagger) * 2);
+}
+
+.stats-grid > *:nth-child(4),
+.summary-grid > *:nth-child(4),
+.feature-grid > *:nth-child(4) {
+  animation-delay: calc(var(--stagger) * 3);
+}
+
+.stats-grid > *:nth-child(5),
+.summary-grid > *:nth-child(5),
+.feature-grid > *:nth-child(5) {
+  animation-delay: calc(var(--stagger) * 4);
+}
+
+.stats-grid > *:nth-child(n + 6),
+.summary-grid > *:nth-child(n + 6),
+.feature-grid > *:nth-child(n + 6) {
+  animation-delay: calc(var(--stagger) * 5);
+}
+
+/* --- reduced motion --------------------------------------------------------
+   One switch, at the end, for everything the section above added.
+
+   The entrance is REMOVED rather than sped up: a fade a tenth of a second
+   long is still movement, and someone who has asked the system for calm has
+   asked for the content to simply be there. Removing it leaves every element
+   in its resting state -- visible, positioned, usable -- so nothing in the
+   application depends on an animation having played.
+
+   The focus ring is NOT disabled here. It is not decoration; it is how a
+   keyboard user knows where they are, so it stays at full strength. */
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .stat-card,
+  .summary-card,
+  .action-card,
+  .student-insight-card,
+  .session-card,
+  .result-entry-card,
+  .empty-state-card,
+  .feature-card,
+  .about-figure,
+  .login-container,
+  .registration-form-card,
+  .stats-grid > *,
+  .summary-grid > *,
+  .feature-grid > * {
+    animation: none;
   }
 }
 

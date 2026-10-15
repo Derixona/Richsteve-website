@@ -11,6 +11,7 @@ import (
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
+	"school-backend/sms"
 	"strconv"
 	"strings"
 	"time"
@@ -20,14 +21,16 @@ import (
 
 // StudentRegistrationHandler serves the PUBLIC self-registration flow.
 //
-// It is deliberately separate from StudentHandler.RegisterStudent, which is
-// the admin/staff-created path and remains unchanged. The two differ in one
-// important way: an admin-created student is immediately active, while a
-// self-registered student lands in the 'pending' state and cannot log in until
-// the school office approves them (see AuthHandler.Login).
+// It is now the ONLY way a student account is created. The admin/staff-created
+// path it used to sit beside -- StudentHandler.RegisterStudent, reached from
+// the /admin-staff/add-student page -- was retired: it made an immediately
+// active account with an office-chosen password, so the school had two intake
+// processes with different guarantees and a student row that did not say which
+// had produced it. Every student lands in 'pending' now and cannot log in until
+// the school office approves them (see ApproveStudent and AuthHandler.Login).
 //
-// The academic session is NEVER taken from the request. Both paths read the
-// school's currently active session from the database, so a student cannot
+// The academic session is NEVER taken from the request. It is read from the
+// school's currently active session in the database, so an applicant cannot
 // enrol themselves into an arbitrary academic year by editing the form.
 type StudentRegistrationHandler struct {
 	DB *sql.DB
@@ -136,6 +139,19 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	className := strings.TrimSpace(r.FormValue("class"))
 	gender := strings.ToLower(strings.TrimSpace(r.FormValue("gender")))
 	dateOfBirth := strings.TrimSpace(r.FormValue("date_of_birth"))
+
+	// SMS consent is read from the form and NOTHING ELSE decides it. An
+	// unchecked checkbox is not submitted at all, so an absent field is a
+	// refusal rather than a missing answer -- which is exactly the behaviour
+	// wanted: the applicant has to have actively ticked the box for this to be
+	// true, and a truncated or hand-written request that omits the field opts
+	// out.
+	//
+	// It is deliberately not inferred from the phone number. A number on a form
+	// is a contact detail the school may use to reach the family by telephone;
+	// it is not permission to send paid messages to it. See
+	// migrations/023_sms_notifications.sql.
+	smsConsent := parseSMSConsent(r.FormValue("sms_consent"))
 
 	// No password is read from the request, because the public form does not
 	// ask for one. An applicant cannot choose their own credentials: the
@@ -283,14 +299,20 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 		// status is hard-coded to 'pending' and role to 'student': neither is
 		// read from the request, so an applicant cannot approve themselves or
 		// register as another role.
+		//
+		// sms_consent IS read from the request, and that is not an exception to
+		// the rule above: it is the applicant's own answer about how the school
+		// may contact THEM, and nobody else can give it on their behalf. It
+		// cannot be used to reach any other record.
 		insertErr = h.DB.QueryRow(
 			`INSERT INTO students
 			   (full_name, phone_number, email, class, session, reg_number, user_name,
-			    password_hashed, is_first_login, role, status, gender, date_of_birth, created_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'student', $9, $10, $11, NOW())
+			    password_hashed, is_first_login, role, status, gender, date_of_birth,
+			    sms_consent, created_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'student', $9, $10, $11, $12, NOW())
 			 RETURNING id`,
 			fullName, phoneNumber, email, className, sessionName, regNumber, email,
-			hashedPassword, models.StudentStatusPending, nullableString(gender), dob,
+			hashedPassword, models.StudentStatusPending, nullableString(gender), dob, smsConsent,
 		).Scan(&newStudentID)
 		if insertErr == nil {
 			break
@@ -332,6 +354,22 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	}, "Registration received", body); err != nil {
 		log.Printf("Warning: registration notification failed for %s: %v", email, err)
 	}
+
+	// The SMS acknowledgment, queued only after the row above has been written
+	// and only for an applicant who opted in.
+	//
+	// IT IS QUEUED, NOT SENT, and that is what keeps a phone network off this
+	// request's critical path -- an applicant must never wait on Brevo to be
+	// told their application arrived. It is also why a delivery failure can
+	// never fail a registration: by the time anything is attempted, this
+	// function has already returned 201.
+	//
+	// The recipient is the applicant's own number from this form and nobody
+	// else's. There is no parent to notify at this point in the flow -- parent
+	// accounts are created later, by the office, and linked through
+	// parent_children (see handlers/parents.go) -- so nothing here has to guess
+	// at a relationship, and nothing here does.
+	queueRegistrationAcknowledgementSMS(h.DB, newStudentID, fullName, regNumber, phoneNumber, smsConsent)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -596,4 +634,69 @@ func parseStudentIDParam(w http.ResponseWriter, r *http.Request) (int, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// parseSMSConsent reads an opt-in checkbox.
+//
+// An unticked box is not submitted by a browser at all, so the caller passing
+// "" is the ordinary refusal. The explicit truthy list exists because the form
+// is posted both by a script building a FormData and by a plain HTML submit,
+// and those two spell a checked box slightly differently.
+//
+// Anything not on the list is a refusal. That is the deliberate direction for
+// an unrecognised value "-- on" is a yes, "maybe" is a no, and a typo cannot
+// turn into consent for paid messages.
+func parseSMSConsent(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "true", "on", "1", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+// queueRegistrationAcknowledgementSMS records the applicant's own acknowledgment
+// for delivery, if they asked for one.
+//
+// WHAT IT DOES NOT DO is as important as what it does. It does not send; sms's
+// worker does that later, out of band. It does not report an approval, because
+// none has happened -- the application is 'pending' at this point and may yet be
+// rejected. And it carries NO credential of any kind: not the one-time password
+// (which does not exist until ApproveStudent generates it) and not a temporary
+// password. A text message is readable on a lock screen and passes through
+// networks and carriers in the clear, so no password may ever travel over it.
+//
+// Failures are logged and swallowed, always. The registration itself is already
+// committed by the time this runs, and telling an applicant their application
+// failed because a phone network was unreachable would be a falsehood in the one
+// direction they would act on -- by applying again.
+func queueRegistrationAcknowledgementSMS(db *sql.DB, studentID int, fullName, regNumber, phone string, consented bool) {
+	if !consented {
+		// No consent, no message. Not because the number is necessarily
+		// unusable, but because being reachable is not the same as having
+		// agreed.
+		return
+	}
+
+	body := fmt.Sprintf(
+		"Richsteve Academy: Dear %s, we have received your application (Reg No: %s). "+
+			"The school office will review it and contact you. No further action is needed now.",
+		fullName, regNumber,
+	)
+
+	// The dedupe key is the student row and the event, so a resubmitted or
+	// retried request cannot produce a second text. It deliberately excludes
+	// the message body: two acknowledgments for the same application are the
+	// same notification however the wording changes.
+	key := fmt.Sprintf("registration_received:student:%d", studentID)
+
+	if err := sms.Enqueue(db, "registration_received", key, phone, body); err != nil {
+		if errors.Is(err, sms.ErrUnusableRecipient) {
+			// The ordinary case of an empty or local-format phone column.
+			// There is nobody to text and nothing to fix, so this is not a
+			// warning.
+			return
+		}
+		log.Printf("Warning: could not queue the registration acknowledgment SMS for student %d: %v", studentID, err)
+	}
 }

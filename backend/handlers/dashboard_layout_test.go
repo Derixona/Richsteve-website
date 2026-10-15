@@ -30,7 +30,11 @@ func TestDashboardSidebarVisibleByDefault(t *testing.T) {
 		wantLinks []string
 	}{
 		{"admin", map[string]interface{}{"Title": "Admin Dashboard", "Role": "admin", "UserName": "Admin"}, []string{"/admin/dashboard", "/admin/students", "/admin/teachers", "/admin/parents", "/admin/payments", "/admin/results", "/admin/settings"}},
-		{"staff", map[string]interface{}{"Title": "Admin Staff Dashboard", "Role": "staff", "UserName": "Staff"}, []string{"/admin-staff/dashboard", "/admin-staff/add-student", "/admin-staff/add-parent"}},
+		// The staff sidebar points at the approval queue, not at the retired
+		// manual add-student page: the office's intake action is reviewing
+		// applications, and a link to a second, direct way of creating a
+		// student account would be the duplication that removal ended.
+		{"staff", map[string]interface{}{"Title": "Admin Staff Dashboard", "Role": "staff", "UserName": "Staff"}, []string{"/admin-staff/dashboard", "/admin-staff/pending-students", "/admin-staff/add-parent"}},
 		{"student", map[string]interface{}{"Title": "Student Dashboard", "Role": "student", "RegNumber": "RC-001"}, []string{"/student/dashboard", "/student/result", "/student/payment", "/student/timetable", "/student/settings"}},
 		{"teacher", map[string]interface{}{"Title": "Teacher Dashboard", "Role": "teacher", "Teacher": struct{ FullName, AvatarPath string }{"Mr Test", ""}}, []string{"/teacher/dashboard", "/teacher/settings"}},
 		{"parent", map[string]interface{}{"Title": "Parent Dashboard", "Role": "parent", "ParentName": "Parent Test"}, []string{"/parent/dashboard", "/parent/children", "/parent/result", "/parent/news"}},

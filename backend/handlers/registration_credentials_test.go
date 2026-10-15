@@ -190,6 +190,10 @@ func expectRegistrationWrites(mock sqlmock.Sqlmock, sessionName string) {
 			"Ada Okoro", "08030000000", "ada@example.com", "JSS 1A", sessionName,
 			sqlmock.AnyArg(), "ada@example.com", sqlmock.AnyArg(),
 			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			// sms_consent. FALSE because the body posted here carries no consent
+			// field at all, and an absent field must mean "no" -- the box is
+			// unticked unless somebody ticks it.
+			false,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(11))
 }

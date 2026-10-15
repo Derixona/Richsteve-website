@@ -822,6 +822,15 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 		ClassID   int `json:"class_id"`
 		SessionID int `json:"session_id"`
 		TermID    int `json:"term_id"`
+
+		// NotifySMS asks for the families to be TEXTED as well as emailed.
+		//
+		// It is false unless the publisher sets it, and deliberately a separate
+		// field rather than something inferred from the request having arrived
+		// from a staff account: publishing is not consent to spend money on
+		// messaging every family in the class. A caller that does not know about
+		// this field -- including every existing one -- sends email only.
+		NotifySMS bool `json:"notify_sms"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -853,8 +862,12 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Send notifications to students and parents
-	if err := h.NotificationService.NotifyResultPublication(req.ClassID, req.SessionID, req.TermID); err != nil {
+	// Send notifications to students and parents. SMS is off unless the
+	// publisher asked for it in the request; see req.NotifySMS. The results are
+	// already published and committed at this point, so a notification failure
+	// is logged and the caller is still told the publication succeeded -- the
+	// opposite would invite a second publication of the same results.
+	if err := h.NotificationService.NotifyResultPublication(req.ClassID, req.SessionID, req.TermID, req.NotifySMS); err != nil {
 		log.Printf("Warning: Failed to send notifications: %v", err)
 	}
 

@@ -14,4 +14,12 @@ type Parent struct {
 	Role           string    `json:"role" db:"role"`
 	ChildRegNumber string    `json:"child_reg_number" db:"child_reg_number"`
 	CreatedAt      time.Time `json:"created_at" db:"created_at"`
+
+	// SMSConsent records whether this guardian agreed to receive
+	// transactional SMS. It defaults to FALSE in the database and is set only
+	// by the registration form the office submits on their behalf -- see
+	// migrations/023_sms_notifications.sql. Nothing may text a parent whose
+	// value is false, and there is no code path that infers consent from the
+	// mere presence of a phone number.
+	SMSConsent bool `json:"sms_consent" db:"sms_consent"`
 }
