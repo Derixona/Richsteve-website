@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -514,8 +515,231 @@ func countPaymentsAwaitingApproval(db *sql.DB) (int, error) {
 	return count, nil
 }
 
+// ---------------------------------------------------------------------------
+// The admin dashboard's charts
+//
+// Both are built on the SERVER and handed to the template as rows that already
+// carry the label they are drawn under, the value in the same format the rest of
+// the site writes it in, and the row's share of the tallest bar. Nothing is
+// computed in the browser: the figures on the page are the figures the database
+// returned, the page is complete before any script runs, and there is no second
+// implementation of a total that could disagree with the first.
+// ---------------------------------------------------------------------------
+
+// feeCollectionMonthQuery is the twelve-month receipt trend, one row per
+// calendar month.
+//
+// IT IS A generate_series LEFT JOIN RATHER THAN A GROUP BY OVER payments, and
+// that is the point of the query rather than a stylistic choice. Grouping the
+// payments alone returns only the months in which money arrived, so a month in
+// which the school collected nothing vanishes from the axis instead of reading
+// as a zero -- and a trend that silently drops its lowest points is worse than
+// no trend at all. The series fixes the axis at twelve months; the LEFT JOIN
+// leaves the empty ones standing at 0.
+//
+// THE PREDICATE IS THE ONE services.TotalAmountPaid USES, and it sits on the
+// JOIN rather than in a WHERE clause for the other half of the same reason: a
+// WHERE over the joined table would discard the unmatched months and turn the
+// outer join back into an inner one. payment_status = 'success' is Paystack
+// having taken the money, approval_status = 'approved' is the office having
+// accepted it, and BOTH are required -- a checkout still in flight and a settled
+// payment nobody has reviewed yet contribute nothing, exactly as they contribute
+// nothing to the Total Amount Paid card. So these twelve months sum to the same
+// money that card shows.
+const feeCollectionMonthQuery = `
+	SELECT to_char(m, 'Mon YYYY'), to_char(m, 'Mon'), COALESCE(SUM(p.amount_paid), 0)
+	FROM generate_series(
+		date_trunc('month', NOW()) - INTERVAL '11 months',
+		date_trunc('month', NOW()),
+		INTERVAL '1 month'
+	) AS m
+	LEFT JOIN payments p
+		ON date_trunc('month', p.date_paid) = m
+		AND p.payment_status = 'success'
+		AND p.approval_status = 'approved'
+	GROUP BY m
+	ORDER BY m`
+
+// feeCollectionMonth is one month of that trend, ready to render.
+type feeCollectionMonth struct {
+	// FullLabel is "Sep 2026", the label the accessible table uses.
+	FullLabel string
+	// ShortLabel is "Sep", which is what fits under a bar twelve across.
+	ShortLabel string
+	// Amount is the month's approved receipts, already in the naira format every
+	// other page writes money in -- helpers.FormatNaira, not a second formatter.
+	Amount string
+	// Percent is the bar's height as a share of the tallest month, so the plot
+	// fills its height whatever the school's scale happens to be. Rounded to one
+	// decimal: an unrounded float64 prints as sixteen digits.
+	Percent float64
+	// raw is the figure Percent was derived from. Kept so a second pass can find
+	// the peak without the template, or the caller, having to re-parse Amount.
+	raw float64
+}
+
+// classPopulationQuery is the school's active roll, one row per class. The
+// active-students predicate is the same one the Total Students card counts with,
+// so the bars sum to that card.
+const classPopulationQuery = `
+	SELECT COALESCE(NULLIF(TRIM(class), ''), 'Not assigned') AS class_name, COUNT(*)
+	FROM students
+	WHERE role = 'student' AND status = 'active'
+	GROUP BY class_name
+	ORDER BY COUNT(*) DESC, class_name`
+
+// classPopulation is one bar of the roll.
+type classPopulation struct {
+	ClassName string
+	Count     int
+	// Percent is the row's share of the largest class, for the bar's width.
+	Percent float64
+}
+
+// feeCollectionTrend is the twelve-month series plus the two facts its axis has
+// to state: the total across the window, and the month the tallest bar belongs
+// to.
+//
+// The peak is kept here rather than recovered from the rows by the template,
+// because a label saying "the best month was ₦X" and a bar drawn to that same
+// height are two statements about one figure, and deriving them twice is how
+// they come to disagree.
+type feeCollectionTrend struct {
+	Months    []feeCollectionMonth
+	Total     float64
+	Peak      float64
+	PeakMonth string
+}
+
+// dashboardReceiptsQuery reads the two money figures the fee-status panel shows,
+// in one round trip.
+//
+// ONE STATEMENT FOR TWO ANSWERS, because each round trip to Neon carries real
+// latency and the two figures are drawn side by side on one panel.
+//
+//	amount_this_month  approved receipts dated in the current calendar month
+//	awaiting_amount    settled receipts the office has not decided on yet
+//
+// payment_status = 'success' is in the WHERE and the school's own decision is in
+// the two FILTERs, which is what keeps the pair honest: a checkout the student
+// never finished is excluded from both, because Paystack never took the money
+// and there is nothing for the office to review. The first figure is therefore
+// money the school HAS, and the second is money at the gateway that it does not
+// yet have -- two different things, labelled as such where they are shown.
+const dashboardReceiptsQuery = `
+	SELECT
+		COALESCE(SUM(amount_paid) FILTER (
+			WHERE approval_status = 'approved'
+			AND date_trunc('month', date_paid) = date_trunc('month', NOW())
+		), 0),
+		COALESCE(SUM(amount_paid) FILTER (WHERE approval_status = 'pending'), 0)
+	FROM payments
+	WHERE payment_status = 'success'`
+
+// barPercent is a value as a percentage of the largest value in its set,
+// rounded to one decimal so the template can write it straight into a style
+// attribute.
+//
+// It is a SHARE OF THE PEAK and never a share of a total: a bar in a chart
+// compares one row against the tallest row, so its full height means "the
+// largest", not "all of it". A peak of zero returns zero rather than dividing by
+// it.
+func barPercent(value, peak float64) float64 {
+	if peak <= 0 {
+		return 0
+	}
+	return math.Round(value/peak*1000) / 10
+}
+
+// loadFeeCollection reads the twelve-month trend, ready to render.
+//
+// It returns no months at all on a read failure, rather than taking the whole
+// dashboard down or painting twelve zeros: the chart is one panel on a page
+// whose job is to report the school's state, and the rest of that report is
+// still true when the trend cannot be read. The template renders an explicit
+// "could not be read" line for that case, so a failed read never appears as a
+// year in which the school took nothing -- which is exactly what an empty or
+// all-zero chart says. A school that genuinely collected nothing in twelve
+// months still gets twelve bars at zero, because that is a fact about the
+// school and not a fact about the query.
+func loadFeeCollection(db *sql.DB) feeCollectionTrend {
+	rows, err := db.Query(feeCollectionMonthQuery)
+	if err != nil {
+		log.Printf("Database error: failed to load the fee collection trend: %v", err)
+		return feeCollectionTrend{}
+	}
+	defer rows.Close()
+
+	months := make([]feeCollectionMonth, 0, 12)
+	trend := feeCollectionTrend{}
+	for rows.Next() {
+		var month feeCollectionMonth
+		if err := rows.Scan(&month.FullLabel, &month.ShortLabel, &month.raw); err != nil {
+			log.Printf("Database error: failed to read the fee collection trend: %v", err)
+			return feeCollectionTrend{}
+		}
+		if month.raw > trend.Peak {
+			trend.Peak, trend.PeakMonth = month.raw, month.FullLabel
+		}
+		trend.Total += month.raw
+		month.Amount = helpers.FormatNaira(month.raw)
+		months = append(months, month)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("Database error: failed to read the fee collection trend: %v", err)
+		return feeCollectionTrend{}
+	}
+
+	// The shares are a second pass because a bar's height is its share of the
+	// TALLEST month, and which month that is is not known until every row has
+	// been read.
+	for i := range months {
+		months[i].Percent = barPercent(months[i].raw, trend.Peak)
+	}
+	trend.Months = months
+	return trend
+}
+
+// loadClassPopulation reads the active roll, one row per class.
+//
+// Like loadFeeCollection it degrades to an empty slice on failure rather than
+// failing the page, and the template distinguishes "no students" from "could not
+// be read" by whether there was a read error at all -- which is why a failure
+// returns nil and an empty roll returns an empty, non-nil slice.
+func loadClassPopulation(db *sql.DB) []classPopulation {
+	rows, err := db.Query(classPopulationQuery)
+	if err != nil {
+		log.Printf("Database error: failed to load the roll by class: %v", err)
+		return nil
+	}
+	defer rows.Close()
+
+	classes := make([]classPopulation, 0)
+	largest := 0
+	for rows.Next() {
+		var class classPopulation
+		if err := rows.Scan(&class.ClassName, &class.Count); err != nil {
+			log.Printf("Database error: failed to read the roll by class: %v", err)
+			return nil
+		}
+		if class.Count > largest {
+			largest = class.Count
+		}
+		classes = append(classes, class)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("Database error: failed to read the roll by class: %v", err)
+		return nil
+	}
+
+	for i := range classes {
+		classes[i].Percent = barPercent(float64(classes[i].Count), float64(largest))
+	}
+	return classes
+}
+
 func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
-	var totalStudents, totalTeachers, totalParents, teachersPresent, newRegistrations, pendingPayments int
+	var totalStudents, totalTeachers, totalParents, teachersPresent, newRegistrations, pendingPayments, pendingApplications int
 	queries := []struct {
 		query  string
 		target *int
@@ -525,6 +749,13 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 		{"SELECT COUNT(*) FROM parents", &totalParents},
 		{"SELECT COUNT(*) FROM teachers WHERE is_present = true", &teachersPresent},
 		{"SELECT COUNT(*) FROM students WHERE role = 'student' AND created_at >= NOW() - INTERVAL '7 days'", &newRegistrations},
+		// Applications still waiting on a decision. The predicate is the one
+		// ListPendingStudents lists by (registration.go) and the one
+		// rejectStudent and approveStudent are both scoped to, so this is the
+		// size of the queue /admin/pending-students opens -- not a count of
+		// students who happen to have no class yet, and not every account that
+		// ever applied.
+		{"SELECT COUNT(*) FROM students WHERE status = 'pending'", &pendingApplications},
 		// The pending-payments figure is deliberately NOT in this list. It is the
 		// one number on this page that has to agree with another page, so it comes
 		// from the shared helper below rather than from a query written out here.
@@ -630,6 +861,28 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating teachers", err)
 		return
 	}
+
+	// The two charts and the fee-status panel. All three are read here, in the
+	// handler, for the same reason the figures above are: the server already
+	// knows the difference between a settled payment and an approved one, and a
+	// chart drawn from a browser-side sum would only be rediscovering it from
+	// whatever rows the page happened to be handed.
+	trend := loadFeeCollection(h.DB)
+	classRoll := loadClassPopulation(h.DB)
+
+	// The panel's two figures, read together. A failed read leaves both empty
+	// strings and the panel says so, rather than rendering "₦0.00" for money the
+	// school may well have taken: an unreadable figure and a zero figure are
+	// different statements, and only one of them is true here.
+	monthReceipts, awaitingAmount := "", ""
+	var receiptsThisMonth, receiptsAwaiting float64
+	if err := h.DB.QueryRow(dashboardReceiptsQuery).Scan(&receiptsThisMonth, &receiptsAwaiting); err != nil {
+		log.Printf("Database error: failed to read the receipt summary: %v", err)
+	} else {
+		monthReceipts = helpers.FormatNaira(receiptsThisMonth)
+		awaitingAmount = helpers.FormatNaira(receiptsAwaiting)
+	}
+
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/dashboard.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Admin Dashboard", "Role": "admin",
 		"TotalStudents": totalStudents, "TotalTeachers": totalTeachers, "TotalParents": totalParents,
@@ -637,6 +890,26 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 		"TotalAmountPaid": helpers.FormatNaira(totalPaid),
 		"RecentStudents":  recent, "Teachers": teachers,
 		"CurrentSession": currentSessionName(h.DB), "CurrentTerm": currentTermName(h.DB),
+
+		// Applications awaiting a decision, and the page that decides them.
+		"PendingApplications": pendingApplications,
+		// Teachers who have not been marked present yet today. A derived figure
+		// rather than a query, and an honest one: both counts come from the same
+		// teachers table, so this can only be the teachers that are not in the
+		// TeachersPresent count above.
+		"TeachersNotMarked": totalTeachers - teachersPresent,
+
+		// School-wide receipts, so the month in progress has a number beside the
+		// trend rather than only a bar.
+		"CollectionThisMonth": monthReceipts,
+		"AwaitingApprovalAmt": awaitingAmount,
+		"ReceiptsAvailable":   monthReceipts != "" || awaitingAmount != "",
+
+		"FeeCollectionMonths":    trend.Months,
+		"FeeCollectionPeak":      helpers.FormatNaira(trend.Peak),
+		"FeeCollectionPeakMonth": trend.PeakMonth,
+		"CollectedLast12":        helpers.FormatNaira(trend.Total),
+		"ClassPopulation":        classRoll,
 	})
 }
 
@@ -1124,6 +1397,99 @@ func (h *PageHandler) StudentDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = h.DB.QueryRow("SELECT COUNT(*), COALESCE(AVG(total_score), 0) FROM results WHERE student_id = $1 AND is_published = TRUE", student.ID).Scan(&publishedCount, &averageScore)
 
+	// Session and term, resolved once. They label the page, and they scope the
+	// two charts below to the term the student is actually in -- so the places
+	// that name the term cannot disagree with each other, and the two lookups
+	// are not run twice for one page.
+	sessionName := currentSessionName(h.DB)
+	termName := currentTermName(h.DB)
+
+	// The student's published marks for that session and term, one row per
+	// subject: the rows both charts are drawn from.
+	//
+	// THREE THINGS THIS QUERY WILL NOT DO.
+	//
+	// It is scoped to student.ID, and student.ID came from
+	// middleware.UserIDFromContext inside currentStudent -- the identity the
+	// auth middleware put on the request, never a value the browser supplied.
+	// There is no student parameter on this page for anyone to tamper with, so
+	// there is no way to point it at another student's marks.
+	//
+	// It is scoped to is_published = TRUE. Unpublished marks are the teacher's
+	// working copy: a chart drawn from them would show the student a mark the
+	// school has not released, and the result page -- which the same student can
+	// open -- would then disagree with this one about the same subject.
+	//
+	// It is scoped to the ACTIVE session and term rather than to everything ever
+	// recorded, so the continuous-assessment-versus-examination split belongs to
+	// the term named at the top of the page. Averaging two terms into one pair of
+	// bars would compare work the student never had marked together.
+	type subjectScoreRow struct {
+		Subject string
+		CA      float64
+		Exam    float64
+		Total   float64
+		Grade   string
+		// Percent is the total as a share of the FULL MARK of 100 -- not of the
+		// best subject. Scaling to the best subject would make the student's
+		// strongest result a full bar every time, which reads as a perfect score
+		// and is how a 62 can look like a 100.
+		Percent float64
+	}
+	subjectScores := make([]subjectScoreRow, 0)
+	var caTotal, examTotal float64
+	scoreRows, err := h.DB.Query("SELECT subject, ca_score, exam_score, total_score, grade FROM results WHERE student_id = $1 AND is_published = TRUE AND session = $2 AND term = $3 ORDER BY subject", student.ID, sessionName, termName)
+	if err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to query the student's subject scores", err)
+		return
+	}
+	defer scoreRows.Close()
+	for scoreRows.Next() {
+		var row subjectScoreRow
+		if err := scoreRows.Scan(&row.Subject, &row.CA, &row.Exam, &row.Total, &row.Grade); err != nil {
+			writePageError(w, http.StatusInternalServerError, "Database error: failed to read the student's subject scores", err)
+			return
+		}
+		row.Percent = math.Round(math.Min(math.Max(row.Total, 0), 100)*10) / 10
+		caTotal += row.CA
+		examTotal += row.Exam
+		subjectScores = append(subjectScores, row)
+	}
+	if err := scoreRows.Err(); err != nil {
+		writePageError(w, http.StatusInternalServerError, "Database error: failed to read the student's subject scores", err)
+		return
+	}
+
+	// The two component averages, each measured against ITS OWN maximum.
+	//
+	// The school marks continuous assessment out of 30 and the examination out
+	// of 70 -- the result page's sheet says so, and the CHECK constraints on
+	// results enforce it. Drawing both on one axis would make a full-mark
+	// examination bar shorter than a full-mark CA bar, which is not a fact about
+	// the student's work. So each bar is a share of what that component can be,
+	// and each label states the maximum it is measured against.
+	//
+	// Nothing is computed when there are no rows: an average of no subjects is
+	// not zero, it is absent, and the template says so.
+	var caAverage, examAverage, caPercent, examPercent, termAverage float64
+	subjectCount := len(subjectScores)
+	if subjectCount > 0 {
+		caAverage = math.Round(caTotal/float64(subjectCount)*10) / 10
+		examAverage = math.Round(examTotal/float64(subjectCount)*10) / 10
+		caPercent = barPercent(caAverage, 30)
+		examPercent = barPercent(examAverage, 70)
+
+		// This term's average, over the same published rows as the charts.
+		// Deliberately NOT the all-time AverageScore above: a KPI on a page
+		// headed "this term" must describe this term, and the two figures
+		// are labelled separately so neither can be mistaken for the other.
+		var termTotal float64
+		for _, row := range subjectScores {
+			termTotal += row.Total
+		}
+		termAverage = math.Round(termTotal/float64(subjectCount)*10) / 10
+	}
+
 	// Payment status from the student's actual outstanding balance, not from
 	// the existence of a payment record. A student who has paid part of their
 	// fees has a successful payment row and still owes money; the old
@@ -1131,22 +1497,107 @@ func (h *PageHandler) StudentDashboard(w http.ResponseWriter, r *http.Request) {
 	//
 	// A failure here degrades the badge to "Not available" and is logged, not
 	// propagated: the dashboard's job is to show the student their term, and a
-	// single unreadable figure must not cost them the page.
+	// single unreadable figure must not cost them the page. It also must not be
+	// printed as ₦0.00, which is why what the template draws the money from is
+	// feesAvailable rather than the zero value this leaves behind.
 	paymentStatus := "Not available"
+	feesAvailable := false
 	var feeBalance services.FeeBalance
 	if balance, err := services.OutstandingForStudent(h.DB, student.ID); err != nil {
 		log.Printf("Database error: failed to compute the fee balance for student %d: %v", student.ID, err)
 	} else {
 		feeBalance = balance
 		paymentStatus = services.FeeStatusLabel(balance.Status)
+		feesAvailable = true
+	}
+
+	// The four fee states as booleans, and each one's wording, worked out here
+	// rather than compared as strings in the template.
+	//
+	// Partly so the page's prose about a fee state lives with the rest of the
+	// page's prose, and partly because `{{ if eq .Status "PAID" }}` fails the
+	// WHOLE render -- not just the branch -- when the key it compares is absent,
+	// which is exactly what a template test that renders this page with a
+	// partial data map does.
+	//
+	// Note that "no fee structure configured" and "the balance could not be
+	// read" are separate from "there is nothing to pay": the service returns
+	// FeeStatusNoFees rather than FeeStatusPaid precisely so an unconfigured
+	// term is not reported as a settled one, and that distinction is worth
+	// keeping on the page the student reads.
+	feePaid := feeBalance.Status == services.FeeStatusPaid
+	feeUnpaid := feeBalance.Status == services.FeeStatusUnpaid
+	feeNoStructure := feeBalance.Status == services.FeeStatusNoFees
+
+	// What the Outstanding Fees card prints. Only a computed balance is printed
+	// as money: FeeStatusNoFees and FeeStatusUnknown both leave Outstanding at
+	// zero internally, and rendering either of them as "₦0.00" would tell a
+	// student they owe nothing on the strength of a figure the school never
+	// calculated.
+	feeOutstandingCard := "Not available"
+	switch {
+	case feePaid, feeUnpaid:
+		feeOutstandingCard = helpers.FormatNaira(feeBalance.Outstanding)
+	case feeNoStructure:
+		feeOutstandingCard = "No fee set"
+	}
+
+	// The chip beside the title, in exactly the words the refresh script writes
+	// into it: the balance when there is one, the service's own label when there
+	// is not. The two had to agree, or the chip would change wording the moment
+	// a successful refresh landed.
+	feeChipText := paymentStatus
+	if feeUnpaid {
+		feeChipText = "Outstanding: " + helpers.FormatNaira(feeBalance.Outstanding)
+	}
+
+	subjectWord := "subjects"
+	if subjectCount == 1 {
+		subjectWord = "subject"
 	}
 
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/student/dashboard.html"}, "dashboard-layout", map[string]interface{}{
 		"Title": "Student Dashboard", "Role": "student", "UserName": student.FullName, "StudentName": student.FullName,
-		"RegNumber": student.RegNumber, "Class": student.Class, "Session": currentSessionName(h.DB), "Term": currentTermName(h.DB),
+		"RegNumber": student.RegNumber, "Class": student.Class, "Session": sessionName, "Term": termName,
 		"RecentResults": recentResults, "PublishedCount": publishedCount, "AverageScore": fmt.Sprintf("%.1f", averageScore),
 		"PaymentStatus": paymentStatus, "FeeTotalDue": feeBalance.TotalDue, "FeeTotalPaid": feeBalance.TotalPaid,
 		"FeeOutstanding": feeBalance.Outstanding, "FeeStatus": string(feeBalance.Status),
+
+		// The money as the rest of the site writes it. The raw figures above
+		// stay in the map for the pages that already read them, and these are
+		// what this page draws: a balance printed "15000" beside a payment page
+		// printing "₦15,000.00" reads as two different amounts, and the page's
+		// own fee refresh writes the second form, so the number would change
+		// shape under the student the moment they reloaded.
+		"FeesAvailable":      feesAvailable,
+		"FeeTotalDueText":    helpers.FormatNaira(feeBalance.TotalDue),
+		"FeeTotalPaidText":   helpers.FormatNaira(feeBalance.TotalPaid),
+		"FeeOutstandingText": helpers.FormatNaira(feeBalance.Outstanding),
+		"FeeOutstandingCard": feeOutstandingCard,
+		"FeeChipText":        feeChipText,
+		"FeePaid":            feePaid,
+		"FeeUnpaid":          feeUnpaid,
+		"FeeNoStructure":     feeNoStructure,
+		"FeeUnknown":         !feePaid && !feeUnpaid && !feeNoStructure,
+		"SubjectWord":        subjectWord,
+
+		// This term's marks, and the split between the two things they are made
+		// of. All three come from the one query above, so the chart, the
+		// averages and the count of subjects cannot describe different sets of
+		// rows.
+		"SubjectScores":  subjectScores,
+		"SubjectCount":   subjectCount,
+		"ScoreTermLabel": sessionName + " · " + termName,
+		"CAAverage":      fmt.Sprintf("%.1f", caAverage),
+		"ExamAverage":    fmt.Sprintf("%.1f", examAverage),
+		"CAPercent":      caPercent,
+		"ExamPercent":    examPercent,
+		// HasTermAverage is a separate flag rather than comparing the number to
+		// zero: a genuine average of 0.0 is a real (if unhappy) result, while
+		// no published marks at all is an absent one, and the card must not
+		// print 0.0 for the second.
+		"HasTermAverage": subjectCount > 0,
+		"TermAverage":    fmt.Sprintf("%.1f", termAverage),
 	})
 }
 

@@ -25,10 +25,10 @@
     "Content-Type": "application/json",
   };
 </script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Parent Dashboard</div>
+    <h1 class="topbar-title">Parent Dashboard</h1>
     <div class="topbar-date">{{ .ParentName }} | {{ .CurrentSession }} - {{ .CurrentTerm }}</div>
   </div>
 
@@ -84,7 +84,7 @@
           </tr>
           {{ else }}
           <tr>
-            <td colspan="3" style="text-align:center">No child is linked to your account yet. Contact the school office if this looks wrong.</td>
+            <td colspan="3" class="empty-table">No child is linked to your account yet. Contact the school office if this looks wrong.</td>
           </tr>
           {{ end }}
         </tbody>
@@ -107,14 +107,14 @@
              zero is Unpaid. A parent who has paid part of the term's fees sees
              Unpaid AND the amount still owed, rather than a green "Paid" on the
              strength of a single successful transaction. -->
-        <div class="stat-number" style="font-size:1.1rem;">{{ .PaymentStatus }}</div>
+        <div class="stat-number value-text">{{ .PaymentStatus }}</div>
         {{ if .FeeOutstanding }}
         <div class="stat-sub">&#8358;{{ .FeeOutstanding }} outstanding</div>
         {{ end }}
       </div>
       <div class="stat-card red">
         <div class="stat-label">Current Session</div>
-        <div class="stat-number" style="font-size:1.1rem;">{{ .CurrentSession }}</div>
+        <div class="stat-number value-text">{{ .CurrentSession }}</div>
       </div>
     </div>
 
@@ -151,7 +151,7 @@
             </tr>
             {{ else }}
             <tr>
-              <td colspan="3" style="text-align:center">No published results yet.</td>
+              <td colspan="3" class="empty-table">No published results yet.</td>
             </tr>
             {{ end }}
           </tbody>

@@ -8,10 +8,10 @@
     }
   })();
 </script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Class Management</div>
+    <h1 class="topbar-title">Class Management</h1>
     <div class="topbar-date">School classes</div>
   </div>
 
@@ -69,7 +69,7 @@
         const classes = await response.json();
         if (!Array.isArray(classes)) return;
         classGrid.innerHTML = classes.map(function (cls) {
-          return '<button type="button" class="stat-card navy" style="cursor:pointer; text-align:left; border:none;" onclick="window.__loadClassStudents(' + cls.id + ', ' + JSON.stringify(cls.name) + ')">' +
+          return '<button type="button" class="stat-card navy stat-card-button" onclick="window.__loadClassStudents(' + cls.id + ', ' + JSON.stringify(cls.name) + ')">' +
             '<div class="stat-label">' + cls.name + '</div>' +
             '<div class="stat-number">' + cls.student_count + '</div>' +
             '<div class="stat-sub">active students</div>' +

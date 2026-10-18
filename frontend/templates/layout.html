@@ -84,7 +84,24 @@
             </a>
           </li>
           <li class="nav-apply">
-            <a class="nav-cta" href="/register">
+            <!-- #apply, NOT /register. The header is on every public page, and
+                 two of those pages (the gallery and the feedback form) have no
+                 form on them -- so this is the one "Apply" affordance that has
+                 to leave the page it is on.
+
+                 It goes to the home page's application panel rather than to
+                 the standalone /register page so that "Apply" means exactly
+                 one thing everywhere on the site: the hero button, this link
+                 and the admissions section's button all arrive at the same
+                 form. /register is still served -- the login page's "New
+                 student? Register" uses it, and the admissions section offers
+                 it as "the form on its own page" -- but it is no longer a
+                 second, differently-located answer to "where do I apply?".
+
+                 It is a plain anchor. No script, so it works with JavaScript
+                 disabled, and html{scroll-behavior} is already switched to
+                 auto under prefers-reduced-motion. -->
+            <a class="nav-cta" href="/#apply">
               <span class="nav-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.8" stroke-linecap="round"

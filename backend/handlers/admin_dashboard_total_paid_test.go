@@ -46,22 +46,33 @@ var errTotalUnavailable = errors.New("connection reset by peer")
 // order is part of the handler's behaviour: sqlmock matches in sequence, so a
 // reordering fails here loudly instead of silently shifting which canned answer
 // goes to which question.
+//
+// FeeCollection, ClassPopulation and Receipts belong to the two charts and the
+// fee-status panel added beside the cards. They are queued here rather than left
+// to each test because sqlmock answers an unexpected statement with an error,
+// and that error takes the page down -- so a test that queued only the cards
+// would fail on the first chart query instead of on what it was checking.
 var dashboardQueries = struct {
-	TotalStudents, TotalTeachers, TotalParents, TeachersPresent, NewRegistrations string
-	PendingApproval, TotalAmountPaid, RecentStudents, Teachers                    string
-	CurrentTerm, CurrentSession                                                   string
+	TotalStudents, TotalTeachers, TotalParents, TeachersPresent, NewRegistrations   string
+	PendingApplications, PendingApproval, TotalAmountPaid, RecentStudents, Teachers string
+	FeeCollection, ClassPopulation, Receipts                                        string
+	CurrentTerm, CurrentSession                                                     string
 }{
-	TotalStudents:    `SELECT COUNT(*) FROM students WHERE role = 'student' AND status = 'active'`,
-	TotalTeachers:    `SELECT COUNT(*) FROM teachers`,
-	TotalParents:     `SELECT COUNT(*) FROM parents`,
-	TeachersPresent:  `SELECT COUNT(*) FROM teachers WHERE is_present = true`,
-	NewRegistrations: `SELECT COUNT(*) FROM students WHERE role = 'student' AND created_at >= NOW() - INTERVAL '7 days'`,
-	PendingApproval:  pendingApprovalCountQuery,
-	TotalAmountPaid:  totalAmountPaidSQL,
-	RecentStudents:   `SELECT full_name, reg_number, COALESCE(class, ''), created_at FROM students WHERE role = 'student' ORDER BY created_at DESC LIMIT 5`,
-	Teachers:         `SELECT id, full_name, subject, COALESCE(avatar_path, ''), is_present FROM teachers`,
-	CurrentTerm:      `SELECT name FROM terms WHERE status = 'active' ORDER BY id DESC LIMIT 1`,
-	CurrentSession:   `SELECT name FROM academic_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1`,
+	TotalStudents:       `SELECT COUNT(*) FROM students WHERE role = 'student' AND status = 'active'`,
+	TotalTeachers:       `SELECT COUNT(*) FROM teachers`,
+	TotalParents:        `SELECT COUNT(*) FROM parents`,
+	TeachersPresent:     `SELECT COUNT(*) FROM teachers WHERE is_present = true`,
+	NewRegistrations:    `SELECT COUNT(*) FROM students WHERE role = 'student' AND created_at >= NOW() - INTERVAL '7 days'`,
+	PendingApplications: `SELECT COUNT(*) FROM students WHERE status = 'pending'`,
+	PendingApproval:     pendingApprovalCountQuery,
+	TotalAmountPaid:     totalAmountPaidSQL,
+	RecentStudents:      `SELECT full_name, reg_number, COALESCE(class, ''), created_at FROM students WHERE role = 'student' ORDER BY created_at DESC LIMIT 5`,
+	Teachers:            `SELECT id, full_name, subject, COALESCE(avatar_path, ''), is_present FROM teachers`,
+	FeeCollection:       feeCollectionMonthQuery,
+	ClassPopulation:     classPopulationQuery,
+	Receipts:            dashboardReceiptsQuery,
+	CurrentTerm:         `SELECT name FROM terms WHERE status = 'active' ORDER BY id DESC LIMIT 1`,
+	CurrentSession:      `SELECT name FROM academic_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1`,
 }
 
 // newDashboardHandler builds the real PageHandler over a sqlmock database with
@@ -83,7 +94,7 @@ func newDashboardHandler(t *testing.T) (*PageHandler, sqlmock.Sqlmock) {
 	return handler, mock
 }
 
-// expectDashboardCounts queues the five card counts and the review-queue count,
+// expectDashboardCounts queues the six card counts and the review-queue count,
 // which every test here needs and none of them is about.
 func expectDashboardCounts(mock sqlmock.Sqlmock) {
 	for _, q := range []string{
@@ -92,6 +103,7 @@ func expectDashboardCounts(mock sqlmock.Sqlmock) {
 		dashboardQueries.TotalParents,
 		dashboardQueries.TeachersPresent,
 		dashboardQueries.NewRegistrations,
+		dashboardQueries.PendingApplications,
 	} {
 		mock.ExpectQuery(regexp.QuoteMeta(q)).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
@@ -102,12 +114,34 @@ func expectDashboardCounts(mock sqlmock.Sqlmock) {
 
 // expectDashboardTail queues everything the handler reads after the money, so
 // the tests that are not about those reads do not have to name them.
+//
+// The three chart and panel reads get rows rather than empty result sets. An
+// empty answer would leave the charts in their empty branch and would mean the
+// bars were never rendered by any test -- and the bars are the part of the page
+// whose markup is worth pinning, because they are the only place on the site a
+// computed value is written into a style attribute.
 func expectDashboardTail(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.RecentStudents)).
 		WillReturnRows(sqlmock.NewRows([]string{"full_name", "reg_number", "class", "created_at"}))
 
 	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.Teachers)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "subject", "avatar_path", "is_present"}))
+
+	// Two months, the second of them half the first, so the bars have one at
+	// full height and one at exactly 50% -- a share that is neither 0 nor 100
+	// and so proves the height is a computed ratio rather than a constant.
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.FeeCollection)).
+		WillReturnRows(sqlmock.NewRows([]string{"full_label", "short_label", "amount"}).
+			AddRow("Sep 2026", "Sep", 25000.0).
+			AddRow("Oct 2026", "Oct", 12500.0))
+
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.ClassPopulation)).
+		WillReturnRows(sqlmock.NewRows([]string{"class_name", "count"}).
+			AddRow("JSS 1", 3).
+			AddRow("JSS 2", 1))
+
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.Receipts)).
+		WillReturnRows(sqlmock.NewRows([]string{"this_month", "awaiting"}).AddRow(12500.0, 4000.0))
 
 	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.CurrentTerm)).
 		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("First Term"))
@@ -173,7 +207,14 @@ func TestAdminDashboardShowsTheApprovedTotalTheDatabaseReported(t *testing.T) {
 	html := renderAdminDashboard(t, 37500.00)
 	card := totalAmountPaidCard(t, html)
 
-	if want := `<div class="stat-number" style="font-size: clamp(1.15rem, 1.6vw, 1.55rem);">₦37,500.00</div>`; !strings.Contains(card, want) {
+	// The card carries its size as a class, not as a style attribute. It used
+	// to be <div class="stat-number" style="font-size: clamp(...)">, which was
+	// one of eight places in the templates sizing a stat figure inline with a
+	// hand-written value; .money is that declaration named, declared once in
+	// dashboard.css beside .value-text, its short-text sibling. What this test
+	// is for is unchanged -- the figure is the formatted total -- and it now
+	// says so without pinning a style attribute that no longer exists.
+	if want := `<div class="stat-number money">₦37,500.00</div>`; !strings.Contains(card, want) {
 		t.Errorf("the Total Amount Paid card does not show the formatted total.\nwant to contain: %s\ngot card:\n%s", want, card)
 	}
 
@@ -202,8 +243,10 @@ func TestAdminDashboardMoneyFormatMatchesThePaymentPages(t *testing.T) {
 	for _, amount := range []float64{0, 500.5, 37500.00, 1234567.89} {
 		card := totalAmountPaidCard(t, renderAdminDashboard(t, amount))
 
-		// Pull the figure out of the card's markup.
-		m := regexp.MustCompile(`<div class="stat-number"[^>]*>([^<]*)</div>`).FindStringSubmatch(card)
+		// Pull the figure out of the card's markup. The class attribute is
+		// matched loosely because the card carries a variant class beside
+		// stat-number; what matters is the text inside the div.
+		m := regexp.MustCompile(`<div class="stat-number[^"]*"[^>]*>([^<]*)</div>`).FindStringSubmatch(card)
 		if m == nil {
 			t.Fatalf("no stat-number in the Total Amount Paid card for %v:\n%s", amount, card)
 		}
@@ -303,5 +346,108 @@ func TestAdminDashboardMoneyCardSitsWithTheOtherSchoolWideFigures(t *testing.T) 
 	}
 	if strings.Contains(secondGrid, "New Registrations") || strings.Contains(secondGrid, "Pending Payments") {
 		t.Errorf("the second stats grid contains an operational card, which means the first grid's contents moved:\n%s", secondGrid)
+	}
+}
+
+// TestAdminDashboardChartBarsCarryTheShareTheServerComputed is the chart's own
+// version of the money-card assertion, and it exists for a narrower reason than
+// it looks.
+//
+// The bars are the only place in this application where a COMPUTED value is
+// written into a style attribute, and html/template does not render a style
+// attribute the way it renders ordinary text: a value that its CSS-context
+// escaper does not recognise comes out as the literal string "ZgotmplZ" rather
+// than as a number. A chart drawn that way is not an error and does not fail to
+// render -- every bar is simply the same height, which on a page of real
+// figures looks exactly like data.
+//
+// So this drives the real handler with two months whose ratio is exact and
+// reads the shares back off the markup: 25,000 and 12,500 must be a full bar
+// and a half bar, and no ZgotmplZ may appear anywhere on the page.
+func TestAdminDashboardChartBarsCarryTheShareTheServerComputed(t *testing.T) {
+	html := renderAdminDashboard(t, 37500.00)
+
+	for _, want := range []string{
+		`class="trend-chart-bar" style="height:100%"`,
+		`class="trend-chart-bar" style="height:50%"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("the rendered dashboard does not contain %s.\nThe month the query returned "+
+				"25,000 for is the tallest and must be a full bar, and the one it returned 12,500 "+
+				"for is half of it.", want)
+		}
+	}
+
+	// The class breakdown is the same ratio drawn the other way: three students
+	// and one, so a full bar and a third of one.
+	for _, want := range []string{
+		`class="score-chart-bar" style="width:100%"`,
+		`class="score-chart-bar" style="width:33.3%"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("the rendered dashboard does not contain %s, so the class bars are not "+
+				"drawn as shares of the largest class", want)
+		}
+	}
+
+	if strings.Contains(html, "ZgotmplZ") {
+		t.Errorf("the page contains ZgotmplZ, which is html/template refusing a value it will " +
+			"not put in a style attribute. Every bar sharing one height is what that looks " +
+			"like on screen.")
+	}
+}
+
+// TestAdminDashboardSaysWhenTheTrendCouldNotBeRead is the honesty case for the
+// chart, and it is the one the money card already guards in its own way.
+//
+// A trend query that fails is not a year in which the school took nothing. If
+// the failing read renders as an empty plot, or as twelve bars of no height, the
+// page states that no money came in -- which is a fact about the school, and
+// false. The card has to say the figures are missing instead.
+func TestAdminDashboardSaysWhenTheTrendCouldNotBeRead(t *testing.T) {
+	t.Chdir("..")
+
+	handler, mock := newDashboardHandler(t)
+
+	expectDashboardCounts(mock)
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.TotalAmountPaid)).
+		WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(37500.00))
+
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.RecentStudents)).
+		WillReturnRows(sqlmock.NewRows([]string{"full_name", "reg_number", "class", "created_at"}))
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.Teachers)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "subject", "avatar_path", "is_present"}))
+
+	// The read fails. Note this must not take the page down: the rest of the
+	// dashboard is still true, and the card says what is missing.
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.FeeCollection)).
+		WillReturnError(errTotalUnavailable)
+
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.ClassPopulation)).
+		WillReturnRows(sqlmock.NewRows([]string{"class_name", "count"}).AddRow("JSS 1", 3))
+
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.Receipts)).
+		WillReturnRows(sqlmock.NewRows([]string{"this_month", "awaiting"}).AddRow(12500.0, 4000.0))
+
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.CurrentTerm)).
+		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("First Term"))
+	mock.ExpectQuery(regexp.QuoteMeta(dashboardQueries.CurrentSession)).
+		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("2026/2027"))
+
+	rec := httptest.NewRecorder()
+	handler.AdminDashboard(rec, httptest.NewRequest(http.MethodGet, "/admin/dashboard", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("an unreadable trend took the whole dashboard down with %d; the chart is one "+
+			"panel on a page whose other figures are still true.\nbody: %s", rec.Code, rec.Body.String())
+	}
+
+	html := rec.Body.String()
+	if !strings.Contains(html, "could not be read") {
+		t.Errorf("with the trend unreadable the page shows no indication of it, so the empty "+
+			"chart reads as a year in which the school collected nothing:\n%s", html)
+	}
+	if strings.Contains(html, `class="trend-chart-bar"`) {
+		t.Errorf("the page drew bars for a trend it could not read:\n%s", html)
 	}
 }

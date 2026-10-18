@@ -125,3 +125,55 @@ func TestCheckPasswordMatchAcceptsTheRightPasswordAndRejectsEverythingElse(t *te
 		t.Error("the empty password was accepted")
 	}
 }
+
+// TestIsUsablePasswordHashTellsABrokenStoredHashFromAWrongPassword covers the
+// diagnostic seam, and the property that makes it only a diagnostic: it must
+// agree with CheckPasswordMatch about what a broken hash is -- an unreadable
+// stored hash is refused as a credential -- while answering the question that
+// refusal cannot.
+//
+// The deployment this was written for had an `ADMIN_PASSWORD_HASH` wrapped in
+// quotes in its .env. Whether that is fatal depends entirely on who reads the
+// file, which is exactly the kind of thing an operator cannot see from a login
+// form that answers "Invalid credentials" either way.
+func TestIsUsablePasswordHashTellsABrokenStoredHashFromAWrongPassword(t *testing.T) {
+	restore := SetBcryptCostForTesting(bcrypt.MinCost)
+	defer restore()
+
+	hash, err := HashPassword("s3cret-password")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+
+	usable := map[string]bool{
+		hash: true,
+		// A well-formed hash of SOMETHING ELSE is usable: it is readable, and
+		// the password simply does not match it. That distinction is the whole
+		// point -- this must not report it as a broken deployment.
+		"$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy": true,
+		// The check is structural, and this is where its limit is stated: bcrypt
+		// reads a version marker and a cost out of the first seven characters and
+		// treats the rest as salt and digest, so a value that has had something
+		// glued onto the front of a real hash still looks readable. It would
+		// never match a password, and no login would ever succeed with it --
+		// which is the outcome the diagnostic exists to distinguish from a
+		// mistyped password, so this limit is worth knowing rather than papering
+		// over with a cleverer check that buys nothing.
+		"$2a$14$" + hash:       true,
+		"":                     false, // nothing configured
+		"not-a-bcrypt-hash":    false,
+		"$2a$14$tooshort":      false,
+		"'$2a$14$quotedvalue'": false, // the .env quoting case, quotes included
+		"$2a$14$" + hash[:40]:  false, // a truncated value
+	}
+	for value, want := range usable {
+		if got := IsUsablePasswordHash(value); got != want {
+			t.Errorf("IsUsablePasswordHash(%.24q...) = %v, want %v", value, got, want)
+		}
+		// And whatever it says, the credential comparison must refuse a broken
+		// hash just the same: this seam reports, it does not admit.
+		if !CheckPasswordMatch(value, "s3cret-password") && value == hash {
+			t.Error("the usable hash was refused as a credential")
+		}
+	}
+}

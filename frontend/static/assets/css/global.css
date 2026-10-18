@@ -25,6 +25,9 @@
   --primary-container: #1a365d;
   --secondary-color: #fed65b;
   --secondary-dark: #735c00;
+  /* The gold as a wash rather than a fill -- the chip that marks an account as
+     active is tinted with it. Declared here so the gold is written once. */
+  --secondary-container: rgba(254, 214, 91, 0.2);
   /* Gold is a light colour, so it cannot carry white text. Anything sitting
      ON the accent uses this instead of --text-color. */
   --on-secondary: #002045;
@@ -43,6 +46,22 @@
   --surface-sunken: #f1f4fa;
   --bg-color: #f8f9ff;
 
+  /* The pale gradient a stat card is filled with. These are SURFACES, not
+     statuses: the card reporting the money collected is tinted green whatever
+     number it is showing, so the colour is part of the card's identity rather
+     than a signal about its contents -- which is why they are a from/to pair
+     on the surface scale and not one of the status names below. */
+  --tint-neutral-from: #f9fbff;
+  --tint-neutral-to: #eef4ff;
+  --tint-success-from: #ecfdf5;
+  --tint-success-to: #d1fae5;
+  --tint-danger-from: #fff1f2;
+  --tint-danger-to: #ffe4e6;
+  /* The deeper red of the two: a payment the school declined is a heavier
+     thing than one the gateway could not take. */
+  --tint-danger-deep-from: #fee2e2;
+  --tint-danger-deep-to: #fecaca;
+
   /* --- text ------------------------------------------------------------ */
   --on-surface: #0d1c2e;
   --on-surface-variant: #43474e;
@@ -50,14 +69,56 @@
   --muted-color: #74777f;
 
   /* --- status ----------------------------------------------------------
-     Each status has a foreground (the text and icon colour) and a container
-     (the tint behind it), because a badge and an inline validation message
-     need different weights of the same signal. */
+     A signal is drawn at up to four weights around the application, because
+     the same signal is not always the same shape:
+
+       --*-color        text and icons on a light page background
+       --*-container    a translucent wash behind that text (inline messages,
+                        validation notes, the body of an alert)
+       --*-surface      the solid fill of a badge or pill, which sits on a card
+                        and has to read as a filled shape
+       --*-on-surface   the text on that fill, chosen to clear contrast
+                        against the fill rather than against the page
+
+     These are the weights that are actually consumed, and no others. The
+     block this replaces carried two greens for one signal -- --success-color
+     and --success-on-container, #1a7a4a and #1b5e20 -- and each was the text
+     colour of a success message somewhere, so the same good news was printed
+     in two greens depending on which page it happened on. One scale means one
+     green. There is deliberately no --info-*: the application has no
+     informational status, and inventing a blue for one would be introducing a
+     sixth colour the design does not have.
+
+     "neutral" is the absence of a signal -- reviewed, archived, not
+     applicable -- rather than another colour.
+
+     --danger-strong is the pressed weight of a destructive BUTTON, which is a
+     heavier thing than a badge and darkens rather than lightens. Only danger
+     has one, because danger is the only status the application paints a
+     button in. */
   --success-color: #1a7a4a;
-  --success-on-container: #1b5e20;
   --success-container: rgba(27, 94, 32, 0.08);
+  --success-surface: #dcfce7;
+  --success-on-surface: #166534;
+
+  /* Amber rather than yellow for the text: #fef9c3 carries black at 15:1 but
+     a yellow foreground on white does not read at all. */
+  --warning-surface: #fef9c3;
+  --warning-on-surface: #854d0e;
+
   --danger-color: #ba1a1a;
   --danger-container: rgba(186, 26, 26, 0.07);
+  --danger-surface: #ffdad6;
+  --danger-on-surface: #ba1a1a;
+  --danger-strong: #8c1212;
+  /* The 2px halo an invalid field draws outside its own border. A separate
+     name from --danger-container because the wash behind a message and the
+     ring around a control are seen against different backgrounds and want
+     different alphas: 7% is legible as a panel, invisible as a ring. */
+  --danger-ring: rgba(186, 26, 26, 0.18);
+
+  --neutral-surface: #eef2f7;
+  --neutral-on-surface: #475569;
 
   /* --- borders --------------------------------------------------------- */
   --border-color: rgba(116, 119, 127, 0.28);
@@ -186,6 +247,24 @@
      management system, and a page that slides should still read instantly. */
   --rise-distance: 10px;
   --stagger: 45ms;
+
+  /* --- charts ----------------------------------------------------------
+     One definition of the marks a chart is drawn with, so the admin trend,
+     the class roll and a student's subject profile are the same kind of
+     object rather than three shades of navy that were chosen separately.
+
+     --chart-bar is the single-series fill. --chart-bar-emphasis is the same
+     hue one step lighter, for the second component of a split bar (CA versus
+     examination on the student dashboard). --chart-track is the recess behind
+     a bar: a surface, not a signal. --chart-grid is the hairline a plot may
+     rule against. There is deliberately no categorical set: no chart here has
+     more than two series, and the two are always direct-labelled. */
+  --chart-bar: #1d3f6e;
+  --chart-bar-emphasis: #c99a1e;
+  --chart-track: #e6eeff;
+  --chart-grid: rgba(0, 32, 69, 0.1);
+  --chart-success: #1a7a4a;
+  --chart-warning: #a16207;
 }
 
 
@@ -193,6 +272,12 @@
   box-sizing: border-box;
 }
 
+/* Anchor links (the public header's "Register", the footer's jump links) glide
+   down the page here. Smooth scrolling is motion the reader did not ask for
+   and cannot opt out of per-link, so it is switched off wholesale for anyone
+   who has asked the system for reduced motion -- see the reduced-motion switch
+   at the foot of this file. Nothing depends on it: without it the jump is
+   simply instant. */
 html {
   scroll-behavior: smooth;
 }
@@ -319,8 +404,7 @@ label {
   margin-bottom: 22px;
 }
 
-.login-tabs button,
-.login-role {
+.login-tabs button {
   border: 1px solid var(--border-color-strong);
   background: #f2f6ff;
   color: var(--primary-color);
@@ -335,25 +419,17 @@ label {
   transition: all var(--motion-base) var(--ease-standard);
 }
 
-.login-tabs button.active,
-.login-role.active {
+.login-tabs button.active {
   background: var(--primary-color);
   color: var(--on-primary);
   border-color: var(--primary-color);
   box-shadow: 0 8px 18px rgba(0, 32, 69, 0.2);
 }
 
-/* The role picker. auto-fit divides the row evenly however many roles are
-   offered, and minmax(0, 1fr) lets each button shrink below its content width
-   instead of overflowing on a narrow screen.
-   This replaces an inline style that hard-coded five equal columns for four
-   buttons, reserving an empty fifth of the row and squeezing the rest. */
-.login-role-group {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 20px;
-}
+/* There is deliberately no rule for the role picker that used to sit between
+   the tabs and the identifier field: the control is gone from the login page,
+   because which account is signing in is decided by the server from the
+   credentials (see AuthHandler.Login and helpers.DashboardPathForRole). */
 
 /* The login form's own error line. The element is emptied and hidden by
    default; the page's script sets display:block when it has something to say.
@@ -398,6 +474,19 @@ label {
   outline: none;
   border-color: rgba(254, 214, 91, 0.9);
   box-shadow: 0 0 0 4px rgba(254, 214, 91, 0.16);
+}
+
+/* A consent checkbox is not a text field. The width:100% above stretches
+   its BOX to the whole column -- measured at 932px on the add-parent form
+   and 662px on the public registration form, for a 13px control -- which
+   pushes the label text onto a second line and leaves the checkbox
+   floating above it. It also makes the whole row a hit area for a control
+   that is not drawn there. Give it back its own size so the label sits
+   beside it, as a checkbox and its label are meant to. */
+.field-wrap input[type="checkbox"] {
+  width: auto;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 
 .options-row {
@@ -469,7 +558,7 @@ label {
   content: "";
   flex: 1;
   height: 1px;
-  background: rgba(116, 119, 127, 0.25);
+  background: var(--border-color);
 }
 
 .institutional-btn {
@@ -679,7 +768,7 @@ label {
 }
 
 .register-success {
-  color: var(--success-on-container);
+  color: var(--success-on-surface);
   background: var(--success-container);
 }
 
@@ -809,7 +898,7 @@ label {
 }
 
 .register-match.ok {
-  color: var(--success-on-container);
+  color: var(--success-on-surface);
 }
 
 .register-match.bad {
@@ -1029,7 +1118,53 @@ label {
 
    The focus ring is NOT disabled here. It is not decoration; it is how a
    keyboard user knows where they are, so it stays at full strength. */
+/* ---------------------------------------------------------------------
+   THE ONE SWITCH THAT TURNS MOTION OFF.
+
+   Every transition in every stylesheet here is written against the motion
+   tokens declared at the top of this file, so re-declaring those tokens to
+   nothing disables all of them at once -- and keeps them disabled for any
+   rule added later, which a list of selectors would not.
+
+   It lives in THIS file, and not in dashboard.css, because this is the one
+   stylesheet every page loads. The public pages -- the home page, the login
+   and registration forms -- never see dashboard.css, so a switch declared
+   there left their buttons, fields and cards still animating at full speed
+   for a reader who had asked for reduced motion. The switch has to be where
+   the pages are.
+
+   0.01ms and not 0s: a zero-length transition is not a transition, so
+   `transitionend` never fires, and the scripts in notify.js that wait for a
+   toast to finish sliding would wait forever. At 0.01ms the change is
+   instant to the eye and the event still arrives.
+
+   What is deliberately NOT switched off: colour, background and border
+   changes are not movement, and they are how focus, hover, validity and
+   success are shown. Zeroing a transition's duration does not remove the
+   change itself -- the button still turns navy under the pointer, the field
+   still shows its error colour -- it only removes the time it took to get
+   there.
+
+   Nor is every animation covered by it, because not every animation is
+   tokenised. The ones written as literal keyframe animations -- the spinner,
+   the hero decorations, the footer doodle's hand -- are switched off (or, for
+   the spinner, slowed) by the rules further down this file and in page.css,
+   beside the keyframes they belong to.
+   --------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-instant: 0.01ms;
+    --motion-fast: 0.01ms;
+    --motion-base: 0.01ms;
+    --motion-slow: 0.01ms;
+    --motion-entrance: 0.01ms;
+    --stagger: 0ms;
+  }
+
+  /* The entrance below is the one movement on a public page big enough to
+     be worth naming: rccu-rise lifts every card on the page together. The
+     token above already reduces it to nothing; this says so outright rather
+     than leaving it as the arithmetic of a 0.01ms duration. */
   .card,
   .stat-card,
   .summary-card,
@@ -1046,6 +1181,13 @@ label {
   .summary-grid > *,
   .feature-grid > * {
     animation: none;
+  }
+
+  /* Gliding to an anchor is exactly the kind of large movement the brief
+     rules out; the jump happens instantly instead. This is the only place the
+     `html` rule near the top of this file is undone. */
+  html {
+    scroll-behavior: auto;
   }
 }
 

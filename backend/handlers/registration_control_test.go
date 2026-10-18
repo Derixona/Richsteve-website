@@ -157,6 +157,83 @@ func TestAdminSessionPanelCannotOpenANonActiveSession(t *testing.T) {
 	}
 }
 
+// TestAdminSessionPanelDoesNotClaimAdmissionWorksWithoutClasses is the
+// regression test for the second half of the reported fault.
+//
+// The admin opened admission, this panel said "Open", and the public page
+// refused every applicant -- because the classes table was empty and the public
+// form has no class to offer without it. The window flag was set correctly the
+// whole time. What was wrong was that the screen the admin trusted to tell them
+// the truth reported the flag alone, so the one fact that made admission
+// impossible was invisible on the page that controls admission, and the fault
+// had to be found in the server log.
+//
+// Two things are pinned, because either alone would leave the false "Open" on
+// screen: the panel must read the class availability the API now reports, and
+// it must not render the green Open badge while applications cannot be
+// submitted.
+func TestAdminSessionPanelDoesNotClaimAdmissionWorksWithoutClasses(t *testing.T) {
+	panel, err := os.ReadFile(filepath.Join("..", "..", "frontend", "templates", "admin", "academic-sessions.html"))
+	if err != nil {
+		t.Fatalf("read admin academic-sessions panel: %v", err)
+	}
+	body := string(panel)
+
+	if !strings.Contains(body, "classes_available") {
+		t.Error("the academic-sessions panel does not read classes_available, so it reports an " +
+			"admission window as Open even when the school has no classes and the public form " +
+			"is refusing every applicant")
+	}
+	if !strings.Contains(body, "classesAvailable") {
+		t.Error("the panel never branches on class availability, so the fact is fetched and " +
+			"then ignored")
+	}
+
+	// The badge must be decided by the pair, not by registration_open alone.
+	// Asserted as source shape rather than by rendering, because the panel is
+	// client-rendered from an API response and has no server-side state to
+	// render here -- the handler test above covers the data the API actually
+	// sends.
+	openBranch := body[strings.Index(body, "const regOpen = active && active.registration_open === true;"):]
+	if cut := strings.Index(openBranch, "academicState.innerHTML = html;"); cut > 0 {
+		openBranch = openBranch[:cut]
+	}
+	if !strings.Contains(openBranch, "!classesAvailable") {
+		t.Error("the admission badge does not consider whether classes exist, so an " +
+			"unusable window is still shown as Open")
+	}
+	if !strings.Contains(openBranch, "Class Management") {
+		t.Error("the panel does not tell the admin where to fix a missing class list, which " +
+			"is the only action that makes admission work again")
+	}
+}
+
+// TestSessionsAPIContractStaysAnArray guards the response shape the panel fix
+// depends on.
+//
+// The pre-existing consumers of GET /academic/sessions parse a bare JSON array
+// (fees.html:101 checks Array.isArray before reading it). Adding the
+// class-availability fact to each row rather than hoisting it into an envelope
+// is what keeps that true; this test exists so a later "tidier" response shape
+// cannot silently blank the session dropdown on the fee page.
+func TestSessionsAPIContractStaysAnArray(t *testing.T) {
+	source, err := os.ReadFile("academic_session.go")
+	if err != nil {
+		t.Fatalf("read academic_session.go: %v", err)
+	}
+	body := string(source)
+
+	if !strings.Contains(body, "json.NewEncoder(w).Encode(sessions)") {
+		t.Error("ListSessions no longer encodes a bare slice. /admin/fees guards its parse " +
+			"with Array.isArray, so wrapping the list in an object silently empties the " +
+			"session dropdown on the fee page instead of failing loudly")
+	}
+	if !strings.Contains(body, `json:"classes_available"`) {
+		t.Error("the session rows no longer carry classes_available, which the admin panel " +
+			"needs in order to stop reporting an unusable admission window as Open")
+	}
+}
+
 // TestRegisterPageClosedStateComesFromTheHandler checks that the public page
 // does not decide for itself why registration is closed.
 //
@@ -293,6 +370,48 @@ func TestRegisterPageRendersBothStates(t *testing.T) {
 
 		if !strings.Contains(html, "between academic sessions") {
 			t.Error("the between-sessions state does not explain itself")
+		}
+		if strings.Contains(html, "<no value>") {
+			t.Error("a template field the handler does not set rendered as <no value>")
+		}
+	})
+
+	// The third state, and the one that actually reached parents: the window
+	// cannot be read, or the classes table is empty, so the school genuinely
+	// cannot take an application whatever registration_open says. It gets its
+	// own panel because the reason is not "the school is not admitting anyone"
+	// -- the school IS admitting, and the page cannot tell the applicant so.
+	//
+	// This case was missing, which is why the live fault was diagnosed from a
+	// screenshot of the public page rather than from this suite: the handler and
+	// the two closed branches were all pinned, and the branch that was breaking
+	// had no test at all.
+	t.Run("unavailable", func(t *testing.T) {
+		html := renderRegisterPage(t, map[string]interface{}{
+			"Title":                   "Student Registration",
+			"Classes":                 []string{},
+			"ActiveSession":           "2026/2027",
+			"RegistrationOpen":        false,
+			"RegistrationUnavailable": true,
+			"ClosedMessage":           "We are unable to check whether registration is open at the moment, so the application form is not available. Please try again shortly. " + contactOfficeTail,
+		})
+
+		if !strings.Contains(html, "Registration Unavailable") {
+			t.Error("the unavailable state does not announce itself, so it is indistinguishable " +
+				"from an ordinary closed intake -- which is how an administrator who had just " +
+				"opened admission was told registration was closed")
+		}
+		if !strings.Contains(html, "unable to check") {
+			t.Error("the unavailable state does not carry the handler's explanation")
+		}
+		// The applicant must not be able to apply, exactly as when genuinely
+		// closed: "we cannot tell whether we are admitting" is not a reason to
+		// hand out the form.
+		if strings.Contains(html, `type="submit"`) {
+			t.Error("the unavailable page renders a submit button")
+		}
+		if strings.Contains(html, "<input") {
+			t.Error("the unavailable page renders input fields")
 		}
 		if strings.Contains(html, "<no value>") {
 			t.Error("a template field the handler does not set rendered as <no value>")

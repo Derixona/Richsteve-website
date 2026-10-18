@@ -26,24 +26,44 @@ import (
 // does the same job for 016_registration_window.sql.
 
 // repairMigrationPath is the migration under test.
-const repairMigrationPath = "../migrations/021_restore_official_class_list.sql"
+//
+// It has moved twice, and how it moves is the point of the first test below:
+// 017_restore_official_classes.sql repaired the class list, then
+// 021_restore_official_class_list.sql repeated that repair when 017 had already
+// been applied, and now 024_restore_official_class_list.sql -- this file's
+// subject -- repeats it again, because 021 is applied too and the class rows
+// have been removed a second time. Each repair is spent the moment it runs, so
+// the newest one is always the one that has to be guarded: it is the only one
+// that can still take effect, and the earlier two are kept on disk as the
+// record of what was done rather than as things that will run again.
+const repairMigrationPath = "../migrations/024_restore_official_class_list.sql"
 
-// appliedRestoreMigrationPath is the earlier restore it repeats. It is read
-// only to compare version numbers, never as a source of SQL.
-const appliedRestoreMigrationPath = "../migrations/017_restore_official_classes.sql"
+// appliedRestoreMigrationPath is the earlier restore this one repeats. It is
+// read only to compare, never as a source of SQL.
+const appliedRestoreMigrationPath = "../migrations/021_restore_official_class_list.sql"
 
 // TestClassListRepairMigrationIsANewVersion is the reason this migration exists
 // at all, and it is the one property that cannot be seen by reading the SQL.
 //
-// 017_restore_official_classes.sql restores exactly the same class list. It has
-// already been applied on the database that needs the repair, and 017 is
-// recorded in schema_migrations, so database/migrate.go skips it on every
-// subsequent start and always will -- an applied migration is immutable here,
-// and the documented remedy is a NEW migration rather than an edit to the old
-// one.
+// 021_restore_official_class_list.sql restores exactly the same class list as
+// 024 does, statement for statement. It has already been applied on the database
+// that needs the repair -- schema_migrations records it, and the class-id and
+// class_subject-id sequences still carry the 12 and 270 values its inserts
+// consumed -- so database/migrate.go skips it on every subsequent start and
+// always will: an applied migration is immutable here, and the documented remedy
+// is a NEW migration rather than an edit to the old one.
+//
+// THIS IS THE SECOND TIME THIS REPAIR HAS HAD TO BE RE-ISSUED. 017 restored the
+// list, 021 restored it again after the rows were removed, and this file is the
+// third attempt for the same twelve rows. That sequence is the reason the test
+// asserts a version number rather than trusting the SQL to be right: the SQL has
+// been right every time, and the repair still stopped working, because a repair
+// that has already run is spent. A future removal will need another new version
+// in the same way, and this test is what would fail if someone instead edited an
+// applied file or reused its number.
 //
 // So the repair only takes effect if it is carried by a version the runner has
-// not seen. A file numbered at or below 017's would either never run or sort
+// not seen. A file numbered at or below 021's would either never run or sort
 // into the wrong order; either way the classes would stay missing and public
 // registration would stay down while looking, from the outside, like a setting
 // that would not save.
@@ -187,5 +207,51 @@ func TestClassListRepairMigrationRelinksSubjects(t *testing.T) {
 	if !strings.Contains(sql, "FROM classes c") || !strings.Contains(sql, "JOIN subjects s") {
 		t.Error("the subject links are not derived by joining classes to subjects, so they " +
 			"would not follow the ids the repair actually created")
+	}
+}
+
+// TestClassListRepairMigrationRepeatsTheAppliedOne holds this repair to being the
+// SAME repair as the one it replaces, which is the only thing that makes it
+// reasonable to have three migrations restoring one class list.
+//
+// What the affected database needs is specific. Its classes table is empty and
+// its class_subjects table is empty, and result entry, promotion and the public
+// class picker all read those two tables. A repair that restored a slightly
+// different list -- a class added, a subject link dropped -- would leave the
+// school running on a class list no other part of the system was built against,
+// and nothing would report it: the classes table would be non-empty, so the
+// public page would offer the form again and look fixed.
+//
+// The comparison is of executable statements with comments removed, so the files
+// are free to explain themselves differently -- and they do, because each records
+// the incident it was written for. If a future repair genuinely needs to do
+// something other than repeat this one, this test should be rewritten
+// deliberately, not left to fail.
+func TestClassListRepairMigrationRepeatsTheAppliedOne(t *testing.T) {
+	statements := func(path string) string {
+		t.Helper()
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		var kept []string
+		for _, line := range strings.Split(string(body), "\n") {
+			code, _, _ := strings.Cut(line, "--")
+			if strings.TrimSpace(code) != "" {
+				kept = append(kept, strings.TrimRight(code, " \t"))
+			}
+		}
+		return strings.Join(kept, "\n")
+	}
+
+	repair := statements(repairMigrationPath)
+	applied := statements(appliedRestoreMigrationPath)
+	if repair != applied {
+		t.Errorf("the class-list repair in %s is not the repair that %s carries, although it "+
+			"replaces it. The database it is written for needs exactly the same twelve classes "+
+			"and exactly the same subject links:\n--- %s ---\n%s\n--- %s ---\n%s",
+			filepath.Base(repairMigrationPath), filepath.Base(appliedRestoreMigrationPath),
+			filepath.Base(appliedRestoreMigrationPath), applied,
+			filepath.Base(repairMigrationPath), repair)
 	}
 }

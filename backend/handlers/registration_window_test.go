@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"school-backend/models"
 
@@ -39,7 +40,15 @@ import (
 const registrationWindowSQL = `SELECT id, name, registration_open FROM academic_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1`
 
 // setRegistrationSQL is the statement that opens or closes the window.
-const setRegistrationSQL = `UPDATE academic_sessions SET registration_open = $1 WHERE id = $2 AND ($1 = FALSE OR status = 'active') RETURNING id`
+//
+// sqlmock's regexp matcher collapses whitespace, so this may stay on one line
+// while the handler's copy spans several.
+const setRegistrationSQL = `UPDATE academic_sessions SET registration_open = $1 WHERE id = $2 AND ($1 = FALSE OR (status = 'active' AND EXISTS (SELECT 1 FROM classes))) RETURNING id`
+
+// sessionLookupSQL is the failure-path lookup in SetRegistration. It reads the
+// session's status and whether the school has any classes in a single query,
+// because either can be the reason the UPDATE matched nothing.
+const sessionLookupSQL = `SELECT status, EXISTS (SELECT 1 FROM classes) FROM academic_sessions WHERE id = $1`
 
 // newMockedRegistrationHandler builds the real handler over a sqlmock database.
 //
@@ -477,9 +486,9 @@ func TestSetRegistrationRefusesToOpenANonActiveSession(t *testing.T) {
 		WithArgs(true, 9).
 		WillReturnError(sql.ErrNoRows)
 	// The handler then looks the session up to explain itself.
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM academic_sessions WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(sessionLookupSQL)).
 		WithArgs(9).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("inactive"))
+		WillReturnRows(sqlmock.NewRows([]string{"status", "classes_exist"}).AddRow("inactive", true))
 
 	rec := putRegistration(handler, "9", `{"open": true}`)
 
@@ -494,6 +503,110 @@ func TestSetRegistrationRefusesToOpenANonActiveSession(t *testing.T) {
 	}
 }
 
+// TestSetRegistrationRefusesToOpenAdmissionWithNoClasses is the regression test
+// for the reported fault: the administrator opened admission and the public
+// registration page still refused applicants.
+//
+// The public form's class picker is built from the classes table, so with that
+// table empty the page has nothing to offer and withholds the form however the
+// window is set. The window flag is then a lie with real consequences: the
+// admin's own panel said "Open", so nobody had any reason to look further, and
+// the fault was only visible in the server log. This pins the refusal, so the
+// admin is told at the moment they try, in their own terms, what is wrong.
+func TestSetRegistrationRefusesToOpenAdmissionWithNoClasses(t *testing.T) {
+	handler, mock := newMockedSessionHandler(t)
+	// The UPDATE matches no row: the session is active, but the classes table
+	// is empty, so `EXISTS (SELECT 1 FROM classes)` is false.
+	mock.ExpectQuery(regexp.QuoteMeta(setRegistrationSQL)).
+		WithArgs(true, 5).
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(regexp.QuoteMeta(sessionLookupSQL)).
+		WithArgs(5).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "classes_exist"}).AddRow("active", false))
+
+	rec := putRegistration(handler, "5", `{"open": true}`)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("opening admission for a school with no classes returned %d, want %d -- "+
+			"it must be refused, because the public form would reject every applicant.\nbody: %s",
+			rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(strings.ToLower(body), "class") {
+		t.Errorf("the refusal does not mention the missing classes, which is the only thing "+
+			"the admin can act on:\n\t%s", body)
+	}
+	// The other 409 on this route blames the session's status, which is not the
+	// problem here and would send the admin to the wrong control.
+	if strings.Contains(body, "Make this session the current one first") {
+		t.Errorf("an active session was told to make itself the current one -- the refusal "+
+			"misdiagnoses an empty class list as an inactive session:\n\t%s", body)
+	}
+}
+
+// TestSetRegistrationStillClosesAdmissionWithNoClasses guards the escape hatch
+// in the same statement.
+//
+// The classes precondition is attached to OPENING only. Closing must stay
+// possible in every state, including this one: an admin who cannot switch a
+// broken window off is stuck advertising an intake that refuses everyone, and
+// the fix for the class list is elsewhere.
+func TestSetRegistrationStillClosesAdmissionWithNoClasses(t *testing.T) {
+	handler, mock := newMockedSessionHandler(t)
+	mock.ExpectQuery(regexp.QuoteMeta(setRegistrationSQL)).
+		WithArgs(false, 5).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(5))
+
+	rec := putRegistration(handler, "5", `{"open": false}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("closing admission returned %d, want %d -- closing must never be blocked, "+
+			"or a school cannot shut an intake it has lost control of.\nbody: %s",
+			rec.Code, http.StatusOK, rec.Body.String())
+	}
+}
+
+// TestSessionsResponseReportsWhetherClassesExist checks the fact the admin
+// panel needs to stop reporting an admission window that cannot work.
+//
+// It is asserted through the real handler over sqlmock rather than by reading
+// the struct, because the field only helps if it survives JSON encoding on the
+// response the browser actually parses.
+func TestSessionsResponseReportsWhetherClassesExist(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		exists   bool
+		expected string
+	}{
+		{"classes exist", true, `"classes_available":true`},
+		{"classes missing", false, `"classes_available":false`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, mock := newMockedSessionHandler(t)
+			mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS (SELECT 1 FROM classes)`)).
+				WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(tc.exists))
+			mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, status, registration_open, created_at FROM academic_sessions ORDER BY id DESC`)).
+				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "status", "registration_open", "created_at"}).
+					AddRow(2, "2026/2027", "active", true, time.Now()))
+			mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, session_id, status, created_at FROM terms WHERE session_id = $1 ORDER BY id`)).
+				WithArgs(2).
+				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "session_id", "status", "created_at"}))
+
+			rec := httptest.NewRecorder()
+			handler.ListSessions(rec, httptest.NewRequest(http.MethodGet, "/academic/sessions", nil))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET /academic/sessions returned %d.\nbody: %s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), tc.expected) {
+				t.Errorf("the session list does not report %s, so the admin panel cannot tell "+
+					"an admission window that works from one that silently refuses everyone:\n\t%s",
+					tc.expected, rec.Body.String())
+			}
+		})
+	}
+}
+
 // TestSetRegistrationReportsAnUnknownSession checks that a session id which
 // exists nowhere is a 404 rather than a confusing 409 about activeness.
 func TestSetRegistrationReportsAnUnknownSession(t *testing.T) {
@@ -501,7 +614,7 @@ func TestSetRegistrationReportsAnUnknownSession(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(setRegistrationSQL)).
 		WithArgs(true, 404).
 		WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM academic_sessions WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(sessionLookupSQL)).
 		WithArgs(404).
 		WillReturnError(sql.ErrNoRows)
 

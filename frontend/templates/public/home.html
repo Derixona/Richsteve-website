@@ -69,10 +69,44 @@
           in Utonkon and beyond.
         </p>
 
+        <!-- THE LEVELS THE SCHOOL ACTUALLY RUNS.
+
+             These three are the three parts of the school's own name, which the
+             logo already carries in full: "Richsteve Academy Nur/Pri &
+             Comprehensive College, Utonkon". Nothing is asserted here about the
+             ages admitted to each stage, the subjects taught or how long a
+             stage lasts -- the school's curriculum documents are not in this
+             repository, and guessing at them is exactly the kind of invented
+             detail the brief rules out. What IS true, and checkable, is that a
+             child can enter at any of the three and stay on one campus; the
+             classes open for admission in the current session are read from the
+             school's own records and listed on the application form below. -->
+        <p class="hero-levels">
+          <span>Nursery</span>
+          <span class="hero-levels-dot" aria-hidden="true"></span>
+          <span>Primary</span>
+          <span class="hero-levels-dot" aria-hidden="true"></span>
+          <span>Comprehensive College</span>
+        </p>
+
         <div class="hero-actions">
-          <!-- The public application. /register is the route that renders the
-               full form; the panel beside this button is that same form. -->
-          <a class="cta-btn hero-cta" href="/register">
+          <!-- THE APPLICATION IS THE FORM BESIDE THIS BUTTON, not a page away
+               from it.
+
+               The panel on the right renders the same fields
+               (partials/register-fields.html), is submitted by the same script
+               (static/js/register.js) and posts to the same endpoint
+               (/register) as the standalone page -- so there is one
+               application here, not two. This button therefore points at the
+               panel itself rather than sending a visitor to a second copy of a
+               form that is already on screen. It is a plain in-page anchor: no
+               script, so it works with JavaScript off, and
+               html{scroll-behavior} already respects reduced-motion.
+
+               /register is still served and is still the right destination
+               from any page that has no form on it -- see the header's own
+               Apply Now link and the login page's "New student? Register". -->
+          <a class="cta-btn hero-cta" href="#apply">
             <span class="hero-cta-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                    stroke-width="1.7" stroke-linecap="round"
@@ -81,7 +115,7 @@
                 <path d="M6 12v4.5c0 1.7 2.7 3 6 3s6-1.3 6-3V12" />
               </svg>
             </span>
-            Apply Now
+            Apply for Admission
             <span class="hero-cta-arrow" aria-hidden="true">&rarr;</span>
           </a>
           <!-- THERE IS DELIBERATELY NO "Watch Our Story" BUTTON.
@@ -91,7 +125,15 @@
                opened nothing would be a promise the page cannot keep, so the
                second action is a real one to a real section instead. -->
           <a class="secondary-btn hero-cta-secondary" href="#about">
-            Explore Our School
+            Learn About the School
+          </a>
+          <!-- The school's own published contact details, one tap away. The
+               footer is where they LIVE and is the canonical copy of them --
+               id="contact" is that footer, the same one the header's Contact
+               link resolves to. This button is a shortcut to it, not a second
+               place the details are written down. -->
+          <a class="secondary-btn hero-cta-secondary" href="#contact">
+            Contact the School
           </a>
         </div>
       </div>
@@ -146,8 +188,17 @@
            this panel in posts to /register, creates the same 'pending' row and
            is subject to the same office review. There is no duplicate
            endpoint behind it.
-           ================================================================= -->
-      <aside class="hero-panel" id="admissions" aria-labelledby="heroPanelTitle">
+
+           id="apply" and NOT id="admissions". Every "Apply" affordance on the
+           site -- the hero button, the header's Apply Now and the admissions
+           section's button -- points here, so "Apply" has exactly one
+           destination. #admissions now names the section that EXPLAINS the
+           admissions process, which is what a navigation item called
+           "Admissions" should lead to; that section's own button comes back
+           here. Before this change the panel held #admissions, so the
+           navigation's Admissions link and the Apply button were the same
+           target and "Admissions" meant "the form". -->
+      <aside class="hero-panel" id="apply" aria-labelledby="heroPanelTitle">
         <div class="hero-panel-head">
           <span class="hero-panel-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -209,11 +260,17 @@
 
        These describe what the school already says about itself in its About
        section and its motto; no figure, ranking or testimonial is invented
-       here. The whole section is id="academics" because that is the section
-       the header's Academics link has always pointed at -- until now the link
-       resolved to an id no page defined.
+       here.
+
+       This section used to carry id="academics", because that was the nearest
+       thing the page had to the header's Academics link -- until then the link
+       resolved to an id no page defined at all. There is now a section that is
+       actually about what the school teaches, so #academics has moved to it
+       and this one is named for what it is. The heading below is deliberately
+       still visually hidden: the four cards ARE the heading, and the reference
+       design has no visible title here.
        ===================================================================== -->
-  <section class="features" id="academics">
+  <section class="features" id="why-rccu">
     <h2 class="visually-hidden">What Richsteve Academy offers</h2>
     <div class="container">
       <ul class="feature-grid">
@@ -319,9 +376,18 @@
             </li>
           </ul>
 
+          <!-- This button used to read "About Us" and point at href="#about"
+               -- from INSIDE the section whose id is "about". Clicking it did
+               nothing at all, because the browser was already there.
+
+               There is no standalone About page to send it to: the router
+               serves /, /gallery, /login, /register and /feedback on the
+               public side, and nothing else. Rather than invent a page and the
+               content for it, the button now goes to the one real public page
+               the school has to show itself -- the gallery -- and says so. -->
           <div class="about-actions">
-            <a class="cta-btn about-cta" href="#about">
-              About Us
+            <a class="cta-btn about-cta" href="/gallery">
+              Explore Our Gallery
               <span class="hero-cta-arrow" aria-hidden="true">&rarr;</span>
             </a>
           </div>
@@ -337,6 +403,356 @@
           />
         </figure>
       </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       THE PROPRIETOR'S WELCOME
+
+       THE PHOTOGRAPH IS THE SCHOOL'S OWN, AND IT IS A REAL ONE.
+       /static/assets/img/proprietor.jpg has been in this repository since the
+       4ea971c backup. It is a photograph of a real person in a real room --
+       not AI-generated, not a stock image, not a picture of somebody else.
+       The project already says so in its own words:
+       handlers/frontend_conventions_test.go carries the comment
+       "proprietor.jpg is a real portrait used on the public site", inside the
+       test that exists to stop it being reused as anyone's dashboard avatar.
+
+       It was on this page until the 3a5f20b redesign removed this section.
+       This restores it. Nothing here needs a placeholder container, because
+       the picture the school would want is already in the repository.
+
+       THE WORDS ARE THE SCHOOL'S OWN TOO. They are the welcome address this
+       page carried before the redesign, recovered from the repository's own
+       history (git show 7ff32a3:school-backend/frontend/templates/public/
+       home.html) rather than written for this task. Exactly two deliberate
+       edits were made:
+
+         - The sentence that gave the school's motto as "To Enhance Human
+           Dignity" is GONE. It contradicts the motto the school publishes
+           everywhere else, including the header, the hero and the footer of
+           this very page: "Train up a child | Enhancing human Divinity".
+           Two conflicting mottos on one site is an error either way, and only
+           the school can say which wording it wants -- so neither is
+           asserted here.
+
+         - No name, qualification, biography or personal belief has been added.
+           The attribution below names an OFFICE, not a person: the
+           proprietor's name appears nowhere in this repository, and inventing
+           one is the single thing the brief forbids most clearly.
+
+       THIS IS THEREFORE DRAFT COPY AWAITING THE PROPRIETOR'S APPROVAL. The
+       brief is explicit that the supplied message is proposed wording rather
+       than a verified quotation, so it is presented as the school's welcome
+       address and not signed as a personal statement.
+       ===================================================================== -->
+  <section class="welcome" id="welcome">
+    <div class="container">
+      <div class="about-grid welcome-grid">
+        <figure class="about-figure welcome-figure">
+          <img
+            class="about-img welcome-photo"
+            src="/static/assets/img/proprietor.jpg"
+            alt="The proprietor of Richsteve Academy Nur/Pri &amp; Comprehensive College, Utonkon"
+            width="1024"
+            height="1270"
+            loading="lazy"
+            decoding="async"
+          />
+        </figure>
+
+        <div class="about-text">
+          <p class="eyebrow">From the proprietor</p>
+          <h2 class="section-title">
+            A Welcome<br />
+            <span class="about-title-accent">From Our Proprietor</span>
+          </h2>
+          <p class="welcome-copy">
+            On behalf of the management, staff and students of
+            <strong
+              >Richsteve Academy Nur/Pri &amp; Comprehensive College,
+              Utonkon</strong
+            >, I warmly welcome you to our official website.
+          </p>
+          <p class="welcome-copy">
+            We are committed to the academic, social and psychological
+            development of every child, preparing them to become responsible
+            and impact-driven members of society.
+          </p>
+          <p class="welcome-signature">
+            Proprietor,<br />
+            Richsteve Academy Nur/Pri &amp; Comprehensive College, Utonkon
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       ACADEMIC PROGRAMMES
+
+       THE THREE STAGES ARE THE SCHOOL'S OWN, taken from the three parts of the
+       name the logo already carries in full -- "Richsteve Academy Nur/Pri &
+       Comprehensive College, Utonkon" -- which is also how the header and the
+       footer state the school. They are not a course catalogue.
+
+       NOTHING IS INVENTED ABOUT THEM. There is no age range, no subject list,
+       no curriculum description, no duration and no examination body named
+       here, because none of that is recorded anywhere in this repository and a
+       plausible-looking guess is exactly what the brief rules out. The one
+       thing that IS checkable -- which classes are actually open to apply for
+       -- is read live from the school's own classes table and shown on the
+       application form, so the note at the foot of this section points there
+       instead of restating it and letting the two drift apart.
+       ===================================================================== -->
+  <section class="programmes" id="academics">
+    <div class="container">
+      <p class="eyebrow">Academics</p>
+      <h2 class="section-title">The Levels We Teach</h2>
+      <p class="section-copy">
+        Three stages on one campus in Utonkon, so a child can begin in the
+        nursery and continue through the school without changing schools.
+      </p>
+
+      <!-- .feature-grid and .feature-card, deliberately: these cards are the
+           same object as the four above, so they inherit the same surface,
+           the same hover, the same rccu-rise entrance and the same staggered
+           delay -- without a second copy of any of it. .programme-grid only
+           changes how many of them sit on a row. -->
+      <ul class="feature-grid programme-grid">
+        <li class="feature-card feature-card-blue">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <path d="M4 20h4L18 10a2.8 2.8 0 0 0-4-4L4 16v4Z" />
+              <path d="M13.5 6.5 17.5 10.5" />
+            </svg>
+          </span>
+          <h3>Nursery</h3>
+          <p>Where our youngest pupils begin their school life.</p>
+        </li>
+        <li class="feature-card feature-card-green">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <path d="M12 6.5C10.5 5 8.6 4.3 6 4.3H4v14h2.6c2.6 0 4.4.7 5.4 2.2" />
+              <path d="M12 6.5C13.5 5 15.4 4.3 18 4.3h2v14h-2.6c-2.6 0-4.4.7-5.4 2.2" />
+              <path d="M12 6.5v13.5" />
+            </svg>
+          </span>
+          <h3>Primary</h3>
+          <p>The primary years, building on the nursery foundation.</p>
+        </li>
+        <li class="feature-card feature-card-gold">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <path d="M22 9.5 12 4.5 2 9.5l10 5 10-5Z" />
+              <path d="M6 12v4.5c0 1.7 2.7 3 6 3s6-1.3 6-3V12" />
+            </svg>
+          </span>
+          <h3>Comprehensive College</h3>
+          <p>Our secondary stage, completing the school's progression.</p>
+        </li>
+      </ul>
+
+      <p class="programme-note">
+        The classes open for admission this session are listed on the
+        <a href="#apply">application form</a>, which reads them from the
+        school's own records &mdash; so every class you can choose is one the
+        school actually runs. You can also
+        <a href="/register">open the form on its own page</a>.
+      </p>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       ADMISSIONS
+
+       WHAT THIS SECTION MAY AND MAY NOT SAY is drawn tightly from what the
+       code actually does, because an admissions section is where a school is
+       most tempted to promise things it has not decided:
+
+         - "pending" and "the office reviews it" are the real behaviour:
+           PublicRegisterStudent hard-codes status='pending' and role='student'
+           (handlers/registration.go), and ApproveStudent is the only thing
+           that can make the account sign in.
+         - the one-time password is real, and is EMAILED, and only on
+           approval (ApproveStudent generates it and emails it BEFORE
+           activating, returning 502 if the mail cannot be sent).
+         - the registration number is real: it is in the 201 response body and
+           register.js prints it to the applicant.
+         - "no public status page" is real. There is no application-status
+           route in the router, so rather than describe a lookup that does not
+           exist, this says plainly that the office is who you ask.
+         - NO timetable is given -- no "within 5 working days", no deadline, no
+           fee. None of that is in the system, and a made-up waiting period is
+           the kind of specific the brief warns against.
+       ===================================================================== -->
+  <section class="admissions" id="admissions">
+    <div class="container">
+      <p class="eyebrow">Admissions</p>
+      <h2 class="section-title">How to Apply</h2>
+      <p class="section-copy">
+        Every application follows the same route: you apply, the school office
+        reviews it, and only then does an account exist that can sign in.
+      </p>
+
+      <div class="admissions-grid">
+        <div class="card admissions-card">
+          <h3 class="admissions-heading">What happens, step by step</h3>
+          <ol class="admissions-steps">
+            <li>
+              <strong>Fill in the application form.</strong> It is on this page
+              (<a href="#apply">jump to it</a>) and on its own page at
+              <a href="/register">/register</a> &mdash; the same fields, the
+              same form, either way.
+            </li>
+            <li>
+              <strong>Submit it.</strong> You will be shown a registration
+              number. Keep it: it identifies your application.
+            </li>
+            <li>
+              <strong>Your application is recorded as pending.</strong> A
+              pending application cannot sign in. This is deliberate &mdash; no
+              account is usable until the school has seen it.
+            </li>
+            <li>
+              <strong>The school office reviews it</strong> and either approves
+              it or rejects it. Only authorised school staff can do this.
+            </li>
+            <li>
+              <strong>If it is approved,</strong> a one-time password is
+              emailed to the address you gave. Use it to sign in at
+              <a href="/login">the login page</a>, where you will be asked to
+              choose your own password.
+            </li>
+          </ol>
+        </div>
+
+        <div class="card admissions-card">
+          <h3 class="admissions-heading">What to have ready</h3>
+          <ul class="admissions-list">
+            <li>Your child's full name</li>
+            <li>
+              An email address &mdash; this is where the login details are sent,
+              so it must be one you can read
+            </li>
+            <li>A phone number</li>
+            <li>The class being applied for</li>
+            <li>
+              Date of birth and gender (both optional)
+            </li>
+            <li>
+              A photograph of your child (optional) &mdash; a JPG, PNG or GIF no
+              larger than 5&nbsp;MB
+            </li>
+          </ul>
+
+          <h3 class="admissions-heading">Following up</h3>
+          <p class="admissions-note">
+            There is no public page for checking an application's status. The
+            registration number confirms your submission, and the next message
+            you receive is the email carrying your login details once the
+            office has approved it. If you need to ask about an application
+            before then, contact the school office.
+          </p>
+
+          <h3 class="admissions-heading">Questions?</h3>
+          <!-- The school's own published contact details, which the footer
+               below also carries. Repeated here by design: a parent deciding
+               whether to apply should not have to scroll to the bottom of the
+               page to find a telephone number. Both copies are the same two
+               values and both are real links, so they are tappable on a
+               phone. -->
+          <p class="admissions-contact">
+            <a href="tel:+2348065599250">+234-806-559-9250</a>
+            <span class="admissions-contact-sep" aria-hidden="true"></span>
+            <a href="mailto:richsteve503@gmail.com">richsteve503@gmail.com</a>
+          </p>
+
+          <p class="admissions-note">
+            Applications are accepted only while the school's registration
+            window is open. If it is closed, the form says so &mdash; and the
+            office refuses the submission as well, so you will never fill in a
+            form that cannot succeed.
+          </p>
+
+          <div class="admissions-actions">
+            <a class="cta-btn" href="#apply">Apply for admission</a>
+            <a class="secondary-btn" href="/register">
+              Open the form on its own page
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PARENT AND STUDENT ACCESS
+
+       The route to the portal, for families who are already with the school.
+       There are TWO cards and ONE destination: /login serves every role, and
+       the login page decides where to send each one (student -> /student/
+       dashboard, parent -> /parent/dashboard, teacher, admin and staff to
+       theirs). Splitting this into separate sign-in pages would be inventing
+       an authentication surface that does not exist, and a route a visitor
+       could be phished onto.
+
+       NO PRIVATE DATA IS SHOWN HERE, and none could be: these are two static
+       links. The counts in the About section above are the only figures the
+       public page reads from the database, and they are aggregate counts with
+       nothing that identifies a child.
+       ===================================================================== -->
+  <section class="access" id="access">
+    <div class="container">
+      <p class="eyebrow">Already with us</p>
+      <h2 class="section-title">Parent and Student Access</h2>
+      <p class="section-copy">
+        Students and parents sign in at the same page. The school office issues
+        your details &mdash; a student account is created by an application and
+        can sign in only once that application has been approved.
+      </p>
+
+      <ul class="feature-grid access-grid">
+        <li class="feature-card feature-card-blue">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <circle cx="12" cy="8" r="3.6" />
+              <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+            </svg>
+          </span>
+          <h3>Students</h3>
+          <p>See your results, timetable and payment records.</p>
+          <a class="cta-btn access-btn" href="/login">Student sign in</a>
+        </li>
+        <li class="feature-card feature-card-purple">
+          <span class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round"
+                 stroke-linejoin="round" focusable="false">
+              <circle cx="9" cy="8.5" r="3.2" />
+              <path d="M3 19.5a6 6 0 0 1 12 0" />
+              <path d="M16.2 5.7a3.2 3.2 0 0 1 0 5.6" />
+              <path d="M17.4 14.2A6 6 0 0 1 21 19.5" />
+            </svg>
+          </span>
+          <h3>Parents</h3>
+          <p>Follow your child or children on one account.</p>
+          <a class="cta-btn access-btn" href="/login">Parent sign in</a>
+        </li>
+      </ul>
+
+      <p class="access-note">
+        Teachers and school staff sign in at
+        <a href="/login">the same page</a>.
+      </p>
     </div>
   </section>
 

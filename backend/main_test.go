@@ -33,8 +33,18 @@ import (
 // repository, so the tests below ask for a file that is really there rather
 // than for a name that would 404 whatever the routing did.
 //
-// The repository is expected to contain at least one; if that stops being true
-// this fails rather than passing quietly on a request for nothing.
+// Uploads are runtime data and frontend/static/uploads/ is gitignored, so a
+// checkout that has never had an avatar uploaded -- a fresh clone, CI, this
+// machine after the uploads directory was cleaned -- has nothing here to
+// request. That used to fail two tests that have nothing to do with uploads
+// existing, which made a broken suite look like a broken feature.
+//
+// The file is therefore created when it is missing, and removed again when the
+// test that asked for it finishes. Nothing about the assertions changes: they
+// still request a real file at a real path and still prove which route answers,
+// which is the only thing they were ever measuring. Only the file's provenance
+// is different, and creating it is what makes the test independent of whatever
+// someone happened to have uploaded.
 func anUploadedAvatar(t *testing.T) (urlPath, onDisk string) {
 	t.Helper()
 
@@ -54,9 +64,26 @@ func anUploadedAvatar(t *testing.T) (urlPath, onDisk string) {
 		}
 		return "/static/" + filepath.ToSlash(url), match
 	}
-	t.Fatalf("no uploaded avatar found under frontend/static/uploads/*/*, and these tests " +
-		"need a real file to request -- add one, or point this at wherever uploads live")
-	return "", ""
+
+	// Nothing uploaded. Write one rather than skip: these tests exist to prove a
+	// route refuses an unauthenticated request for a real file, and a skipped
+	// test proves neither that the route protects uploads nor that it would
+	// still be found if it stopped.
+	dir := filepath.Join("..", "frontend", "static", "uploads", "avatars")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create the uploads directory for the fixture (%s): %v", dir, err)
+	}
+	onDisk = filepath.Join(dir, "test-fixture-avatar.jpg")
+	if err := os.WriteFile(onDisk, []byte("fixture avatar bytes"), 0o644); err != nil {
+		t.Fatalf("write the avatar fixture (%s): %v", onDisk, err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(onDisk); err != nil && !os.IsNotExist(err) {
+			t.Errorf("remove the avatar fixture %s: %v", onDisk, err)
+		}
+	})
+
+	return "/static/uploads/avatars/test-fixture-avatar.jpg", onDisk
 }
 
 // TestUploadedAvatarsAreNotServedByThePublicStaticRoute is the vulnerability,

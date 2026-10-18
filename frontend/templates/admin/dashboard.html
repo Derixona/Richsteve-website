@@ -1,66 +1,92 @@
 {{ define "content" }}
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
-    <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Dashboard Overview</div>
-    <div class="topbar-date">
-      <span id="current-date">Monday, June 2025</span>
-      <span id="current-time"></span>
+    <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
+    <div class="topbar-heading">
+      <h1 class="topbar-title">Dashboard Overview</h1>
+      <span class="topbar-sub">School operations at a glance</span>
+    </div>
+    <div class="topbar-meta">
+      <!-- The academic session and term are read from the database by the
+           handler, not written here, so the chip cannot drift from the session
+           the rest of the page is reporting. -->
+      <span class="topbar-chip">{{ .CurrentSession }} &middot; {{ .CurrentTerm }}</span>
+      <div class="topbar-date">
+        <!-- Left empty rather than filled with a made-up date: the script at
+             the foot of this page writes the real one. A hardcoded "Monday,
+             June 2025" stood here, and it was what the topbar said on any
+             browser where the script did not run. #current-time is empty for
+             the same reason. -->
+        <span id="current-date"></span>
+        <span id="current-time"></span>
+      </div>
     </div>
   </div>
-  <div class="page-body">
-    <section class="page-intro">
-      <div>
+
+  <div class="page-body dashboard-page">
+    <section class="dash-hero">
+      <div class="dash-hero-copy">
         <div class="page-pill">Operations overview</div>
         <h2>Welcome back, admin.</h2>
         <p>
-          Monitor enrollment, attendance, and school communications from one
-          polished dashboard.
+          Enrolment, staffing and fee collection for the current session, drawn
+          from the school's own records.
         </p>
       </div>
-      <div class="page-intro-meta">
-        <span class="page-chip">{{ .CurrentSession }} - {{ .CurrentTerm }}</span>
-        <span class="page-chip accent">Today: {{ .NewRegistrations }} new entries</span>
+      <div class="dash-hero-meta">
+        <!-- "This week", not "today". The figure is students created in the
+             last seven days (see the query in AdminDashboard); a chip claiming
+             today would be the same number under a different and untrue
+             label. -->
+        <span class="page-chip accent">{{ .NewRegistrations }} new registrations this week</span>
+        <a class="dash-hero-link" href="/admin/registration">
+          Open registration
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
       </div>
     </section>
 
     <div class="stats-grid">
-      <div class="stat-card navy">
-        <div class="stat-label">Total Students</div>
+      <div class="stat-card dash-kpi navy">
+        <!-- The icons on these cards are decoration. The label beside each one
+             already names the figure, so an announced icon would only repeat
+             it -- hence aria-hidden. They are inline SVG so they take the
+             card's accent colour through currentColor. -->
+        <div class="stat-label"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="7.5" r="3.5"/><path d="M4 19.5v-1.2A3.8 3.8 0 0 1 7.8 14.5h4.4a3.8 3.8 0 0 1 3.8 3.8v1.2"/><path d="M20 19.5v-1.2a3.8 3.8 0 0 0-2.9-3.7"/></svg></span>Total Students</div>
         <div class="stat-number">{{ .TotalStudents }}</div>
         <div class="stat-sub">Across all classes</div>
       </div>
-      <div class="stat-card green">
-        <div class="stat-label">Teacher Present</div>
+      <div class="stat-card dash-kpi green">
+        <div class="stat-label"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.4 12.2 2.5 2.5 4.7-5.4"/></svg></span>Teacher Present</div>
         <div class="stat-number">{{ .TeachersPresent }}</div>
         <div class="stat-sub">Out of {{ .TotalTeachers }} teachers</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">New Registrations</div>
+      <div class="stat-card dash-kpi">
+        <div class="stat-label"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5H7.5A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V8z"/><path d="M13.5 3.5V8H18"/><path d="M12 11.5v5M9.5 14h5"/></svg></span>New Registrations</div>
         <div class="stat-number">{{ .NewRegistrations }}</div>
         <div class="stat-sub">This Week</div>
       </div>
-      <div class="stat-card red">
-        <div class="stat-label">Pending Payments</div>
+      <div class="stat-card dash-kpi red">
+        <div class="stat-label"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg></span>Pending Payments</div>
         <div class="stat-number">{{ .PendingPayments }}</div>
-        <!-- A count of payments, not a sum of money, so it must not read like a
-             balance. "Student Outstanding" described an amount this card has
-             never shown; the figure is the number of payments Paystack has
-             confirmed that are still waiting for the office to decide on them,
-             which is exactly the queue "Review Payments" opens. -->
+        <!-- A count of payments, not a sum of money, so it must not read like
+             a balance. "Student Outstanding" described an amount this card
+             has never shown; the figure is the number of payments Paystack
+             has confirmed that are still waiting for the office to decide on
+             them, which is exactly the queue "Review Payments" opens. -->
         <div class="stat-sub">Awaiting approval</div>
         <a href="/admin/payments" class="card-link">Review Payments</a>
       </div>
     </div>
 
     <div class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-label">Total Teachers</div>
+      <div class="stat-card dash-kpi">
+        <div class="stat-label"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg></span>Total Teachers</div>
         <div class="stat-number">{{ .TotalTeachers }}</div>
         <div class="stat-sub">Registered staff</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">Total Parents</div>
+      <div class="stat-card dash-kpi">
+        <div class="stat-label"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><path d="M16.2 5.3a3.2 3.2 0 0 1 0 5.9"/><path d="M17.6 14.5a5.5 5.5 0 0 1 2.9 5"/></svg></span>Total Parents</div>
         <div class="stat-number">{{ .TotalParents }}</div>
         <div class="stat-sub">Registered accounts</div>
       </div>
@@ -74,35 +100,337 @@
            approved, across the whole school and every session. It is NOT a
            balance and NOT what was billed: an initialised fee nobody has paid
            contributes nothing, and a payment still awaiting approval
-           contributes nothing yet. See services.TotalAmountPaid.
-
-           Sized down from the default .stat-number. That clamp tops out at
-           2.4rem, which is right for a two- or three-digit count and too wide
-           for "₦1,234,567.00" -- a money string that long would wrap
-           mid-number, which reads as two different amounts. -->
-      <div class="stat-card green">
-        <div class="stat-label">Total Amount Paid</div>
-        <div class="stat-number" style="font-size: clamp(1.15rem, 1.6vw, 1.55rem);">{{ .TotalAmountPaid }}</div>
+           contributes nothing yet. See services.TotalAmountPaid. -->
+      <div class="stat-card dash-kpi green">
+        <div class="stat-label"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2.2"/><circle cx="12" cy="12" r="2.4"/><path d="M6.6 12h.01M17.4 12h.01"/></svg></span>Total Amount Paid</div>
+        <div class="stat-number money">{{ .TotalAmountPaid }}</div>
         <div class="stat-sub">Approved payments received</div>
       </div>
     </div>
 
-    <div class="dashboard-grid">
-      <div class="card">
+    <!-- Quick Actions: every tile is a link to a page that already exists.
+         Nothing here is a button that explains itself only on hover, and no
+         tile is offered for a module the school does not have. -->
+    <section class="card quick-actions-card">
+      <div class="card-header">
+        <div class="card-title">Quick Actions</div>
+        <span class="card-note">Jump to the work that needs the office</span>
+      </div>
+      <div class="quick-action-grid">
+        <a class="quick-action" href="/admin/pending-students">
+          <span class="quick-action-icon tone-amber" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13.5 6 4.5h12l2.5 9"/><path d="M3.5 13.5h4l1.2 2.2h6.6l1.2-2.2h4v5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></span>
+          <span class="quick-action-text">
+            <span class="quick-action-label">Pending Admissions</span>
+            <span class="quick-action-sub">{{ .PendingApplications }} awaiting a decision</span>
+          </span>
+        </a>
+        <a class="quick-action" href="/admin/payments">
+          <span class="quick-action-icon tone-green" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="M3 10h18"/><path d="M7 15h4"/></svg></span>
+          <span class="quick-action-text">
+            <span class="quick-action-label">Review Payments</span>
+            <span class="quick-action-sub">{{ .PendingPayments }} settled by the gateway</span>
+          </span>
+        </a>
+        <a class="quick-action" href="/admin/results">
+          <span class="quick-action-icon tone-navy" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V15m4.7 4.5V9.5M13.3 19.5v-6M18 19.5V5"/></svg></span>
+          <span class="quick-action-text">
+            <span class="quick-action-label">Result Review</span>
+            <span class="quick-action-sub">Check and publish results</span>
+          </span>
+        </a>
+        <a class="quick-action" href="/admin/teachers">
+          <span class="quick-action-icon tone-red" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.4 12.2 2.5 2.5 4.7-5.4"/></svg></span>
+          <span class="quick-action-text">
+            <span class="quick-action-label">Teacher Register</span>
+            <span class="quick-action-sub">Mark staff attendance</span>
+          </span>
+        </a>
+        <a class="quick-action" href="/admin/emails">
+          <span class="quick-action-icon tone-amber" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span>
+          <span class="quick-action-text">
+            <span class="quick-action-label">Send Emails</span>
+            <span class="quick-action-sub">Message students or teachers</span>
+          </span>
+        </a>
+        <a class="quick-action" href="/admin/fees">
+          <span class="quick-action-icon tone-navy" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2.2"/><circle cx="12" cy="12" r="2.4"/><path d="M6.6 12h.01M17.4 12h.01"/></svg></span>
+          <span class="quick-action-text">
+            <span class="quick-action-label">Fee Structures</span>
+            <span class="quick-action-sub">Set what each class is billed</span>
+          </span>
+        </a>
+      </div>
+    </section>
+
+    <!--
+      THE TWO CHARTS.
+
+      Both are drawn entirely in markup and CSS, on the server, from rows the
+      handler read out of the database. There is no charting library on this
+      project and this change does not add one: the bars are elements whose
+      width or height is a percentage of the tallest row in their own set,
+      which is a thing CSS already does well, and the numbers they are drawn
+      from are the numbers written beside them.
+
+      That choice is what makes the rest of the requirements fall out rather
+      than having to be arranged. Nothing is fetched, so there is no loading
+      state to show and no error state to handle in the browser; nothing moves,
+      so prefers-reduced-motion has nothing to suppress; the page is complete
+      before any script runs, so the chart is in the printed copy and in the
+      source. And because the height comes from a value the SERVER formatted,
+      there is exactly one implementation of every figure on this page.
+
+      Each figure is aria-hidden with a table beside it holding the same rows,
+      for the reason the result page's score profile is built that way: the
+      table is the accessible copy of the numbers, and announcing a decorative
+      duplicate of them reads the same month twice.
+    -->
+    <div class="dashboard-grid dash-grid">
+      <div class="card chart-card">
         <div class="card-header">
-          <div class="card-title">Recent Registration</div>
-          <!-- This table lists students, so "View All" belongs on the student
-               list. It previously pointed at the registration form, which is
-               not a list of anything. -->
-          <a href="/admin/students" class="card-link">View All →</a>
+          <div class="card-title">Fee Collection, Last 12 Months</div>
+          <!-- Only when there is a trend to total. A failed read leaves the
+               twelve months empty, and a header reading "₦0.00 received" over
+               a body that says the figures could not be read is two answers
+               to one question -- the one the reader would believe being the
+               wrong one. -->
+          {{ if .FeeCollectionMonths }}<span class="card-note">{{ .CollectedLast12 }} received</span>{{ end }}
         </div>
+
+        {{ if .FeeCollectionMonths }}
+        <figure class="trend-chart" aria-hidden="true">
+          <!-- The axis is labelled with the tallest month's own figure, so
+               the top of the tallest bar is a number someone can read rather
+               than an unstated multiple. -->
+          <figcaption class="trend-chart-axis-max">
+            {{ if .FeeCollectionPeakMonth }}{{ .FeeCollectionPeak }} — {{ .FeeCollectionPeakMonth }}{{ else }}No approved payments in the last twelve months{{ end }}
+          </figcaption>
+          <div class="trend-chart-plot">
+            {{ range .FeeCollectionMonths }}
+            <div class="trend-chart-column">
+              <span class="trend-chart-slot">
+                <span class="trend-chart-bar" style="height:{{ .Percent }}%"></span>
+              </span>
+              <span class="trend-chart-tick">{{ .ShortLabel }}</span>
+            </div>
+            {{ end }}
+          </div>
+          <span class="trend-chart-axis-min">₦0</span>
+        </figure>
+        <div class="sr-only"><table>
+          <caption>Approved fee receipts by month over the last twelve months</caption>
+          <thead>
+            <tr><th scope="col">Month</th><th scope="col">Amount received</th></tr>
+          </thead>
+          <tbody>
+            {{ range .FeeCollectionMonths }}
+            <tr><th scope="row">{{ .FullLabel }}</th><td>{{ .Amount }}</td></tr>
+            {{ end }}
+          </tbody>
+        </table></div>
+        {{ else }}
+        <!-- Not "₦0.00 received". A trend that could not be read and a year in
+             which the school took nothing are different statements about the
+             school, and rendering the first as the second is the sort of
+             figure someone acts on. -->
+        <p class="chart-empty">
+          The fee trend could not be read just now, so no monthly figures are
+          shown. Reload the page to try again.
+        </p>
+        {{ end }}
+      </div>
+
+      <div class="dash-stack">
+        <div class="card chart-card">
+          <div class="card-header">
+            <div class="card-title">Fee Status</div>
+          </div>
+
+          {{ if .ReceiptsAvailable }}
+          <ul class="panel-list">
+            <li class="panel-item">
+              <span class="panel-value">{{ .CollectionThisMonth }}</span>
+              <span class="panel-text">received this calendar month, approved.</span>
+            </li>
+            <li class="panel-item">
+              <span class="panel-value">{{ .AwaitingApprovalAmt }}</span>
+              <!-- Paystack has taken this money and the office has not decided
+                   on it, so it is neither in the school's hands nor gone. It
+                   is deliberately not added to either figure above it. -->
+              <span class="panel-text">
+                settled at the gateway and still waiting for the office to
+                approve or reject it.
+                <a href="/admin/payments">Review it</a>
+              </span>
+            </li>
+          </ul>
+          {{ else }}
+          <p class="chart-empty">
+            The receipt figures could not be read just now. Nothing here is
+            zero — they are simply not shown.
+          </p>
+          {{ end }}
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-header">
+            <div class="card-title">Needs Attention</div>
+          </div>
+
+          <!--
+            There is no notices table, no events table and no staff-leave table
+            in this schema, and this panel is not a place to invent one: a
+            notice board with sample entries is a screenshot of a feature, not
+            a feature. What the school's own records can honestly say is what
+            is waiting on somebody, so that is what this panel lists -- each
+            line is a count from the same query as the card above it, next to
+            the page that acts on it.
+          -->
+          <ul class="attention-list">
+            <li class="attention-item">
+              <span class="attention-icon tone-amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13.5 6 4.5h12l2.5 9"/><path d="M3.5 13.5h4l1.2 2.2h6.6l1.2-2.2h4v5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg>
+              </span>
+              <span class="attention-text">
+                <strong>{{ .PendingApplications }}</strong> in the registration
+                approval queue.
+                <a href="/admin/pending-students">Open the queue</a>
+              </span>
+            </li>
+            <li class="attention-item">
+              <span class="attention-icon tone-red" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg>
+              </span>
+              <span class="attention-text">
+                {{ if .TeachersNotMarked }}<strong>{{ .TeachersNotMarked }}</strong> teacher{{ if ne .TeachersNotMarked 1 }}s{{ end }}{{ else }}<strong>No</strong> teacher{{ end }}
+                not currently marked present.
+                <a href="/admin/teachers">Take the register</a>
+              </span>
+            </li>
+            <li class="attention-item">
+              <span class="attention-icon tone-green" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="M3 10h18"/><path d="M7 15h4"/></svg>
+              </span>
+              <span class="attention-text">
+                {{ if .PendingPayments }}<strong>{{ .PendingPayments }}</strong> payment{{ if ne .PendingPayments 1 }}s{{ end }}{{ else }}<strong>No</strong> payment{{ end }}
+                settled and awaiting the office's decision.
+                <a href="/admin/payments">Review them</a>
+              </span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="dashboard-grid dash-grid">
+      <div class="card chart-card">
+        <div class="card-header">
+          <div class="card-title">Active Students by Class</div>
+          <a href="/admin/students" class="card-link">Student List →</a>
+        </div>
+
+        {{ if .ClassPopulation }}
+        <!--
+          The same bar row the result page draws a subject's mark with: label,
+          bar, figure. Reusing that component rather than growing a second one
+          is why a class of 30 and a mark of 30% are the same kind of object on
+          this site -- and why there is one set of rules to keep legible at
+          375px instead of two.
+
+          The bar is the class's share of the LARGEST class, not of the roll: a
+          bar that filled its track would mean "every student is in this
+          class", which is not what a ranking bar says. The count beside it is
+          the absolute figure, so nothing here has to be inferred from a
+          length.
+        -->
+        <div class="score-chart">
+          {{ range .ClassPopulation }}
+          <div class="score-chart-row">
+            <span class="score-chart-subject">{{ .ClassName }}</span>
+            <span class="score-chart-track">
+              <span class="score-chart-bar" style="width:{{ .Percent }}%"></span>
+            </span>
+            <span class="score-chart-value">{{ .Count }}</span>
+          </div>
+          {{ end }}
+        </div>
+        {{ else }}
+        <p class="chart-empty">
+          No active student has a class recorded yet, so there is nothing to
+          break down. Students appear here once the office approves them and
+          assigns a class.
+        </p>
+        {{ end }}
+      </div>
+
+      <div class="card faculty-card">
+        <div class="card-header">
+          <div class="card-title">Teacher Attendance</div>
+          <a href="/admin/teachers" class="card-link">Full List →</a>
+        </div>
+
+        <p class="chart-note">
+          Each teacher's current marked state. The register is not reset daily,
+          so a teacher stays marked present until they are unmarked.
+        </p>
+
+        <div class="faculty-list">
+          {{ range .Teachers }}
+          <div class="faculty-row" id="teacher-{{ .ID }}">
+            <!-- The teacher's own photograph, from the avatar_path the upload
+                 handler stored on their row. It is served through
+                 /static/uploads/, which checks the viewer's permission before
+                 writing a byte; nothing here is a direct store URL. -->
+            <img
+              class="attendance-avatar"
+              src="{{ if .AvatarPath }}{{ .AvatarPath }}{{ else }}/static/assets/img/default-avatar.svg{{ end }}"
+              alt=""
+              loading="lazy"
+              onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
+            />
+            <div class="faculty-identity">
+              <span class="faculty-name">{{ .FullName }}</span>
+              <span class="faculty-subject">{{ .Subject }}</span>
+            </div>
+            <span class="faculty-state {{ if .IsPresent }}is-present{{ end }}">
+              {{ if .IsPresent }}Present{{ else }}Not marked{{ end }}
+            </span>
+            <label class="toggle">
+              <input type="checkbox" {{ if .IsPresent }}checked{{ end }} data-teacher-id="{{ .ID }}"
+                aria-label="{{ .FullName }} present"
+                onchange="markAttendance(this.dataset.teacherId, this.checked)" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          {{ else }}
+          <p class="chart-empty">No teachers have been added yet.</p>
+          {{ end }}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Recent Registration</div>
+        <!-- This table lists students, so "View All" belongs on the student
+             list. It previously pointed at the registration form, which is
+             not a list of anything. -->
+        <a href="/admin/students" class="card-link">View All →</a>
+      </div>
+      <div class="table-scroll">
         <table class="data-table">
           <thead>
             <tr>
               <th>Reg Number</th>
               <th>Student Name</th>
               <th>Class</th>
-              <th>Payments</th>
+              <!-- This column was headed "Payments" and every row in it read
+                   "Active" -- the same green badge for every student on a page
+                   that had not queried a single payment. It is now the date
+                   the student registered, which is the column a list headed
+                   "Recent Registration" needs, which the query already
+                   returns, and which is true of the row it sits on. -->
+              <th>Registered</th>
             </tr>
           </thead>
           <tbody>
@@ -111,13 +439,11 @@
               <td>{{ .RegNumber }}</td>
               <td>{{ .FullName }}</td>
               <td>{{ .Class }}</td>
-              <td>
-                <span class="badge badge-paid">Active</span>
-              </td>
+              <td>{{ .CreatedAt }}</td>
             </tr>
             {{ else }}
             <tr>
-              <td colspan="4" style="text-align: center">
+              <td colspan="4" class="empty-table">
                 No students registered yet
               </td>
             </tr>
@@ -125,80 +451,6 @@
           </tbody>
         </table>
       </div>
-
-      <div class="card action-card">
-        <div class="card-title">Quick Action</div>
-        <button
-          class="action-btn"
-          onclick="location.href = '/admin/pending-students'"
-        >
-          <span class="action-icon amber"></span>
-          <span>
-            <span class="action-text-label">Pending Registrations</span>
-            <span class="action-text-sub">Approve new students</span>
-          </span>
-        </button>
-        <button class="action-btn" onclick="location.href = '/admin/teachers'">
-          <div class="action-icon green"></div>
-          <span>
-            <span class="action-text-label">Mark Attendance</span>
-            <span class="action-text-sub">Track teachers presence</span>
-          </span>
-        </button>
-        <button class="action-btn" onclick="location.href = '/admin/emails'">
-          <div class="action-icon navy"></div>
-          <span>
-            <span class="action-text-label">Send Emails</span>
-            <span class="action-text-sub">Message students or teachers</span>
-          </span>
-        </button>
-        <button class="action-btn" onclick="location.href = '/admin/students'">
-          <div class="action-icon red"></div>
-          <span>
-            <span class="action-text-label">View by Class</span>
-            <span class="action-text-sub">Student per class</span>
-          </span>
-        </button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-header">
-        <div class="card-title">Today's Teacher Attendance</div>
-        <a href="/admin/teachers" class="card-link">Full List →</a>
-      </div>
-
-      {{ range .Teachers }}
-      <div class="attendance-row" id="teacher-{{ .ID }}">
-        <!--
-          The teacher's own photograph, from the avatar_path the upload handler
-          stored on their row. Identical markup to the roster on /admin/teachers.
-
-          This was an empty <div class="attendance-avatar"></div>, so the
-          dashboard drew a plain gradient circle for every teacher no matter
-          what they had uploaded -- the photograph looked like it had not
-          updated, when in fact this page never asked for it. The image is
-          served through /static/uploads/, which resolves the stored path back
-          to the account and checks the viewer's permission before writing a
-          byte; nothing here is a direct store URL.
-        -->
-        <img
-          class="attendance-avatar"
-          src="{{ if .AvatarPath }}{{ .AvatarPath }}{{ else }}/static/assets/img/default-avatar.svg{{ end }}"
-          alt=""
-          onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
-        />
-        <div class="attendance-name">{{ .FullName }}</div>
-        <div class="attendance-subject">{{ .Subject }}</div>
-        <label class="toggle">
-          <input type="checkbox" {{ if .IsPresent }}checked{{ end }} data-teacher-id="{{ .ID }}"
-            onchange="markAttendance(this.dataset.teacherId, this.checked)" />
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
-      {{ else }}
-      <p>No teachers found</p>
-      {{ end }}
     </div>
   </div>
 </main>
@@ -228,6 +480,8 @@
 
     // Mark teacher attendance
     window.markAttendance = async function (teacherID, isPresent) {
+      const row = document.getElementById("teacher-" + teacherID);
+      const state = row ? row.querySelector(".faculty-state") : null;
       try {
         const response = await fetch(`/teacher/${teacherID}/attendance`, {
           method: "PUT",
@@ -236,13 +490,23 @@
         });
         if (!response.ok) {
           window.showToast("Failed to update attendance.", "error");
-        } else {
-          window.showToast(
-            "Attendance updated.",
-            "success",
-          );
+          // The checkbox has already moved under the user's hand. Put it back,
+          // because the state it now shows is not the state the server holds.
+          const input = row ? row.querySelector("input[data-teacher-id]") : null;
+          if (input) input.checked = !isPresent;
+          return;
         }
+        // The badge is the text half of the same fact the toggle just wrote,
+        // so it is updated in the same place rather than left disagreeing with
+        // the control beside it until the next reload.
+        if (state) {
+          state.textContent = isPresent ? "Present" : "Not marked";
+          state.classList.toggle("is-present", isPresent);
+        }
+        window.showToast("Attendance updated.", "success");
       } catch (error) {
+        const input = row ? row.querySelector("input[data-teacher-id]") : null;
+        if (input) input.checked = !isPresent;
         window.showToast("Error: " + error.message, "error");
       }
     };

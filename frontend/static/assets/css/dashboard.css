@@ -262,30 +262,18 @@ body {
   padding: 28px 28px 40px;
 }
 
-@media (max-width: 768px) {
-  .sidebar {
-    transform: translateX(-100%);
-    z-index: 1000;
-  }
-
-  .sidebar.open {
-    transform: translateX(0);
-  }
-
-  .main-content {
-    margin-left: 0;
-  }
-
-  .hamburger {
-    display: inline-block;
-  }
-
-  /* The drawer needs its own way out, so the card's collapse control appears
-     only at this width. */
-  .profile-card-close {
-    display: flex;
-  }
-}
+/* The drawer's closed state lives in ONE place -- the 980px block further
+   down, which slides it out on `left`. There used to be a second copy here at
+   768px that also pushed it off with `transform: translateX(-100%)`, so below
+   768px the panel was offset twice over: -270px AND a further -100% of its own
+   width, for a total of -540px. Both were undone on open, so the drawer still
+   worked and nothing looked broken -- but the two mechanisms sized their
+   animations differently (the 980px block transitions `left`, this one left
+   `transform` with the inherited --motion-slow), and any future change to one
+   of them would have silently desynced the other. The block was also 100%
+   redundant: `.main-content` and `.hamburger` were re-declared identically
+   twenty lines below. Only the z-index and the drawer's own close control were
+   unique to it, and both belong at the drawer's real breakpoint. */
 
 /* Short viewports (landscape phones, small laptops) -- shrink the identity
    card so the navigation keeps the room it needs. */
@@ -326,6 +314,10 @@ body {
   font-size: 1.4rem;
   font-weight: 700;
   color: var(--primary-color);
+  /* It is an <h1> now, and global.css gives headings a bottom margin;
+     this one sits in a flex row that centres its children, so the
+     margin would push the title off-centre. */
+  margin: 0;
 }
 
 .topbar-date {
@@ -374,8 +366,185 @@ body {
 }
 
 .page-chip.accent {
-  background: rgba(254, 214, 91, 0.2);
+  background: var(--secondary-container);
   color: var(--secondary-dark);
+}
+
+/* --- the account settings shell --------------------------------------------
+   Every settings page -- admin and admin staff (one template, two roles),
+   teacher, student -- is the same page with different fields in it: a narrow
+   column, an identity card, and a stack of forms beside it. The markup for
+   that shell has existed for a while, but the styling had not: every
+   declaration was an inline style repeated in each template, which is how the
+   admin and student pages ended up with a 120px avatar and the teacher page
+   with a 96px one. These rules are that shell, declared once, so a settings
+   page is a page that uses these names rather than six inline blocks a reader
+   has to diff by eye.
+
+   .settings-grid   identity card and forms, side by side while there is room
+   .settings-panel  one panel inside that grid
+   .settings-form   a form that follows the identity card */
+.settings-grid {
+  display: grid;
+  /* min() rather than a bare 260px: below 260px of available width a bare
+     minimum would hold the column wider than its container and push the page
+     sideways. This is the same trap .dashboard-grid fell into. */
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.settings-panel {
+  background: var(--card-bg);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  box-shadow: var(--card-shadow);
+}
+
+/* Inside .settings-grid under a .card shell the panels are columns of one
+   card, so they drop the surface rather than drawing a card on a card. A page
+   that puts .settings-grid straight into .page-body -- the teacher settings
+   page -- gets the card surface back, because there the panels ARE the cards. */
+.card .settings-grid .settings-panel {
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+.profile-avatar-card {
+  text-align: center;
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--border-color-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.profile-avatar-img {
+  display: block;
+  width: 120px;
+  height: 120px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  object-position: center;
+  margin: 0 auto var(--space-5);
+  border: 3px solid var(--border-color-subtle);
+  background: var(--surface-sunken);
+}
+
+/* The teacher settings page puts this straight into a left-aligned
+   .settings-panel, unlike the admin and student pages, which wrap theirs
+   in the centred .profile-avatar-card. The shared size and ring are right
+   there; only the auto centring is wrong, so cancel it for that one case.
+   Scoped with a direct child so the other two keep their centring. */
+.settings-panel > .profile-avatar-img {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.profile-avatar-name {
+  font-weight: var(--weight-bold);
+  color: var(--primary-color);
+}
+
+.profile-avatar-role {
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted-color);
+}
+
+/* 20px, not the nearest token. The three forms this replaced each carried
+   style="margin-top: 20px", and 20px is what the sidebar's group labels use
+   too, so it is the application's de-facto gap after a block. --space-5 is
+   24px and --space-4 is 16px; snapping to either would have moved forms that
+   are meant to be untouched by a refactor from an inline style to a class. */
+.settings-form {
+  margin-top: 20px;
+}
+
+/* A single-form page (Add Parent) reads better in a narrow column than
+   stretched across a desk-width monitor. .card already draws the surface; this
+   only says how wide it should be and where it sits. */
+.card-narrow {
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+/* The class roster draws each class as a .stat-card that is also a button.
+   .stat-card is a surface, not an interactive element, so the button reset
+   lives here rather than in the string the page builds at runtime -- where no
+   stylesheet could reach it and no reader could find it.
+
+   Compound, not a bare .stat-card-button: .stat-card sets its own 1px border
+   further down this file, and with both selectors at one class the later rule
+   would win and draw a hairline round every class card. The inline
+   style="border:none" this replaced never had that problem -- inline always
+   wins -- so the selector has to be specific enough to keep doing the inline
+   style's job. */
+.stat-card.stat-card-button {
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  border: none;
+  font: inherit;
+  color: inherit;
+}
+
+/* Two named sizes for a .stat-number whose figure is not a count. The display
+   size above is for numbers; put a word in it and it wrapped, so each of these
+   carried its own inline font-size to undo it -- 1.1rem in seven places and a
+   clamp in an eighth.
+
+   .value-text  a word or short string in a compact stat card: "Paid", a class
+                name, a session, a registration number.
+   .money       the school-wide total on the admin dashboard, which IS that
+                page's headline figure and stays large. It is clamped rather
+                than fixed because a seven-figure naira string has to fit a
+                phone, and 1.6vw is what did that before -- the numbers here are
+                the ones the inline style used, so the card renders identically
+                at every width.
+
+   1.1rem, not the nearest token: --text-md is 1.05rem and --text-lg is 1.25rem,
+   so neither reproduces what the seven inline styles said. Snapping to one
+   would silently resize the class, session and registration-number cards. */
+.stat-number.value-text {
+  font-size: 1.1rem;
+}
+
+.stat-number.money {
+  font-size: clamp(1.15rem, 1.6vw, 1.55rem);
+}
+
+/* The count that rides in the topbar beside the page title; the payments queue
+   uses it for the approvals waiting. It is a badge, and it is styled as one --
+   the class was in the markup with no rule behind it, so the number fell back
+   to plain body text beside the title. */
+.topbar-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--secondary-container);
+  color: var(--secondary-dark);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* Confirm buttons that follow a block of explanation want more air above them
+   than .form-actions' default 6px. */
+.form-actions.is-spaced {
+  margin-top: var(--space-4);
+}
+
+/* A second group of links in a sidebar -- "Account" under "Main Menu" -- is
+   set apart by the gap above its label rather than by an inline margin-top in
+   the layout. :first-child is the nav's own "Main Menu", so only a later group
+   label matches. 20px is what the inline styles used. */
+.sidebar-nav-label:not(:first-child) {
+  margin-top: 20px;
 }
 
 .card,
@@ -507,9 +676,20 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* Two KPI cards side by side. .summary-grid was added to the shared
+   `display: grid; gap` rule above but never given a track list, so it
+   stayed a one-column grid at every width and the pair read as two
+   full-width bands. auto-fit is the same shape .settings-grid uses: as
+   many columns as fit, never narrower than 240px, and one column once
+   the screen cannot hold two. min() keeps the 240px floor from holding
+   a column wider than its container on a phone. */
+.summary-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+
 .stat-card {
-  background: linear-gradient(135deg, #f9fbff, #eef4ff);
-  border: 1px solid rgba(0, 32, 69, 0.05);
+  background: linear-gradient(135deg, var(--tint-neutral-from), var(--tint-neutral-to));
+  border: 1px solid var(--border-color-faint);
   border-radius: 16px;
   padding: 22px 20px;
   box-shadow: var(--card-shadow);
@@ -521,11 +701,11 @@ body {
 }
 
 .stat-card.green {
-  background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+  background: linear-gradient(135deg, var(--tint-success-from), var(--tint-success-to));
 }
 
 .stat-card.red {
-  background: linear-gradient(135deg, #fff1f2, #ffe4e6);
+  background: linear-gradient(135deg, var(--tint-danger-from), var(--tint-danger-to));
 }
 
 /* A payment the school declined is a heavier thing than one the gateway could
@@ -534,7 +714,7 @@ body {
    card that means "the school sent this back, talk to the bursar" is not the
    same colour as the card that means "the card did not go through". */
 .stat-card.rejected {
-  background: linear-gradient(135deg, #fee2e2, #fecaca);
+  background: linear-gradient(135deg, var(--tint-danger-deep-from), var(--tint-danger-deep-to));
 }
 
 .stat-label {
@@ -560,8 +740,30 @@ body {
   opacity: 0.8;
 }
 
+/* The narrow column is the action panel -- the payment summary, the
+   registration sidecard -- and 260px is the width it needs. It is written
+   min(260px, 100%) rather than a bare 260px because a bare minimum is not a
+   preference: at 1024px of viewport the track demanded 260px of a 224px gap,
+   the grid refused to shrink, and the whole page -- the payments table
+   included -- was pushed 23px past the right edge. min() lets the column have
+   its 260px whenever there is room for it and yield when there is not. */
 .dashboard-grid {
-  grid-template-columns: minmax(0, 1.8fr) minmax(260px, 0.9fr);
+  grid-template-columns: minmax(0, 1.8fr) minmax(min(260px, 100%), 0.9fr);
+}
+
+/* Every grid in the application puts a card in its items, and a card can hold
+   a table. A grid item is a block box with `min-width: auto`, so whatever the
+   track says, the item is floored at its content's min-content width -- which
+   for a card holding a payments table is half again a phone's width. This is
+   what let the admin dashboard run 136px past a 375px viewport. The tracks
+   above are minmax(0, ...) for the same reason; this covers the items. */
+.stats-grid > *,
+.summary-grid > *,
+.dashboard-grid > *,
+.settings-grid > *,
+.registration-shell > *,
+.communication-grid > * {
+  min-width: 0;
 }
 
 .card-header {
@@ -572,11 +774,28 @@ body {
   margin-bottom: 18px;
 }
 
+/* .card-title is written as an <h3> on the five result-entry cards (the ones
+   with a context sentence under the heading) and as a <div> everywhere else --
+   41 divs to 5 h3s. Only the h3s were picking up the global heading margin
+   (0 0 0.75rem), so the same component sat 12px lower on the result and
+   attendance pages than on the rest, and a bare <div class="card-title">
+   outside a .card-header -- the teacher settings page has one -- sat flush
+   against whatever followed it.
+
+   The margin is declared here so both elements agree, and .card-header zeroes
+   it, because inside a header the header's own 18px gap is what separates the
+   title from the card body and a second margin would just add to it. Neither
+   element's rendering changes except the one that was wrong. */
 .card-title {
   font-family: var(--font-heading);
   font-size: 1.15rem;
   font-weight: 700;
   color: var(--primary-color);
+  margin: 0 0 var(--space-3);
+}
+
+.card-header .card-title {
+  margin-bottom: 0;
 }
 
 .card-link {
@@ -589,6 +808,32 @@ body {
   border-collapse: collapse;
   overflow: hidden;
   border-radius: 12px;
+}
+
+/* A table's used width is the greater of its width and the min-content
+   width of its cells, so a table with an email or a list of subjects in it
+   can be wider than the card that holds it -- and .card clips anything past
+   its own edge (overflow: hidden). Below 560px a rule further down made the
+   table scroll sideways; between 561px and 980px nothing did, and at 1024px
+   the Students, Payments and Visitor Feedback tables measured 843px, 990px
+   and 799px inside a 698px content area. Their right-hand columns were cut
+   off with no scrollbar to reach them.
+
+   display: block with overflow-x: auto is the treatment those narrow
+   screens already got, applied at every width: a table that fits does not
+   scroll, and one that does not cannot be silently clipped. The header and
+   the body still line up -- the rows are still laid out as a table, only
+   the box around them changed -- which is what the 375px measurements
+   confirmed before this was extended.
+
+   SCREEN ONLY. In print.css the result sheet is a .data-table too, it is
+   laid out for an A4 page, and a scroll container on paper is a clipped
+   table: it has no way to scroll. */
+@media screen {
+  .data-table {
+    display: block;
+    overflow-x: auto;
+  }
 }
 
 .data-table th {
@@ -622,13 +867,13 @@ body {
 }
 
 .badge-paid {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-surface);
+  color: var(--success-on-surface);
 }
 
 .badge-pending {
-  background: #fef9c3;
-  color: #854d0e;
+  background: var(--warning-surface);
+  color: var(--warning-on-surface);
 }
 
 /* A payment the school declined. It needs its own colour rather than reusing
@@ -637,8 +882,8 @@ body {
    work that is finished. Both were previously rendered as pending, which made a
    decided payment look like one still waiting. */
 .badge-rejected {
-  background: #ffdad6;
-  color: var(--danger-color);
+  background: var(--danger-surface);
+  color: var(--danger-on-surface);
 }
 
 /* And the fifth state, which is not the same event as .badge-rejected. "Failed"
@@ -647,8 +892,8 @@ body {
    cannot share a colour -- and failed is the quieter of the two, because a card
    that was declined leaves the family owing exactly what they owed before. */
 .badge-failed {
-  background: #eef2f7;
-  color: #475569;
+  background: var(--neutral-surface);
+  color: var(--neutral-on-surface);
 }
 
 /* Two more result states. The class review page has to tell apart four
@@ -658,12 +903,25 @@ body {
    has no background at all, which reads as a rendering fault rather than as
    the strongest warning on the page. */
 .badge-muted {
-  background: #e6e8ef;
-  color: #44474e;
+  background: var(--neutral-surface);
+  color: var(--neutral-on-surface);
 }
 
 .badge-danger {
-  background: #ffdad6;
+  background: var(--danger-surface);
+  color: var(--danger-on-surface);
+}
+
+/* Two colour-only utilities, for a value whose colour IS the message -- the
+   payment status on the student and parent dashboards, which is green when the
+   term is paid and red when it is not. They exist so that a server-rendered
+   template and the script that refreshes the same field can agree on the
+   colour without either of them writing a literal into a style attribute. */
+.text-success {
+  color: var(--success-color);
+}
+
+.text-danger {
   color: var(--danger-color);
 }
 
@@ -678,8 +936,8 @@ body {
   gap: 6px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: #fef9c3;
-  color: #854d0e;
+  background: var(--warning-surface);
+  color: var(--warning-on-surface);
   font-size: 0.75rem;
   font-weight: 700;
   white-space: nowrap;
@@ -776,6 +1034,414 @@ body {
   line-height: 1.6;
   color: var(--text-color);
 }
+/* Score profile on the result page: the per-subject totals the table below it
+   already holds, drawn as one bar per subject so the shape of a term reads
+   before its figures do.
+
+   No entrance animation, deliberately. The bars arrive with the data, so an
+   entrance would only be something to sit through before reading them.
+
+   The figure is aria-hidden because the table IS the accessible copy of these
+   numbers; announcing both would read a term out twice. Each term is drawn as
+   its own group for the same reason it gets its own sheet: the bars share one
+   0-100 scale, and two terms on one axis would invite a comparison between them
+   that the data does not support. */
+.score-chart {
+  margin: 0 0 20px;
+}
+
+.score-chart-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  /* --on-surface-variant rather than --muted-color, which measures 4.48:1 on a
+     white card -- just under the 4.5:1 AA floor for text this size. */
+  color: var(--on-surface-variant);
+  margin-bottom: 12px;
+}
+
+.score-chart-group + .score-chart-group {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-color-subtle);
+}
+
+.score-chart-group-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--primary-color);
+  margin-bottom: 10px;
+}
+
+.score-chart-row {
+  display: grid;
+  /* Subject, track, total. The subject column is capped rather than free, so a
+     long name cannot squeeze the track down to nothing; 220px is enough for the
+     longest subject name the school uses, and below 560px the row is rearranged
+     altogether rather than truncated. */
+  grid-template-columns: minmax(0, 220px) minmax(60px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.score-chart-row + .score-chart-row {
+  margin-top: 8px;
+}
+
+.score-chart-subject {
+  font-size: 0.85rem;
+  color: var(--text-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.score-chart-track {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+  overflow: hidden;
+}
+
+.score-chart-bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary-color);
+}
+
+.score-chart-value {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--primary-color);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* The maximum a figure is measured against, printed beside it: "22.4/30".
+
+   The student dashboard's assessment-versus-examination bars are each a share
+   of their own maximum rather than of a common 100, because CA is marked out
+   of 30 and the examination out of 70, so the lengths are NOT comparable and
+   nothing should invite the reader to compare them. Naming the maximum on the
+   label is what makes that legible: without it, a 30 in CA and a 30 in the
+   examination would look like the same result.
+
+   --on-surface-variant rather than --muted-color, which is below the 4.5:1 AA
+   floor at this size on a white card. */
+.score-chart-max {
+  margin-left: 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+}
+
+/* The subject chart's grade, on the same line as the total and to its right.
+   A chip rather than bare text so it cannot be misread as a second number. */
+.score-chart-grade {
+  display: inline-block;
+  min-width: 1.5em;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--primary-color);
+  text-align: center;
+}
+
+/* The second component of a split bar row: same geometry as .score-chart-bar,
+   different fill, so two adjacent rows are told apart by shape as well as by
+   their labels.
+
+   The inset edge is not decoration. Gold #fed65b against the pale blue track
+   measures far below 3:1, which would leave the examination bar's length
+   unreadable against its own track -- so the bar carries a hairline in the
+   navy instead of relying on the fill's contrast. */
+.score-chart-bar-accent {
+  background: var(--secondary-color);
+  box-shadow: inset 0 0 0 1px rgba(0, 32, 69, 0.45);
+}
+
+
+/* ==========================================================================
+   DASHBOARD CHARTS AND PANELS
+
+   The admin dashboard's figures are drawn as markup and CSS, on the server,
+   out of rows the handler read from the database. Nothing here fetches
+   anything, and nothing here is loaded from a charting library.
+
+   That is not a saving, it is the design. A bar whose length is a percentage
+   is a thing CSS already does without help; a chart drawn on the server is in
+   the page before any script runs, so there is no loading state to show and no
+   failed request to handle; and because the height is computed in Go from the
+   value the database returned, there is exactly one implementation of every
+   number on the page rather than one in SQL and a second in JavaScript that
+   can disagree with it.
+
+   Nothing here animates. A bar that grows into place is a bar whose length is
+   unreadable until the animation ends, and prefers-reduced-motion would have
+   to switch it off anyway -- so it is not written.
+
+   THE VERTICAL CHART is the one shape the result page's bar row could not
+   already draw: twelve months across, one bar each. The horizontal rows reuse
+   .score-chart-* above rather than duplicating it, because a class of 30 and a
+   mark of 30% are the same object with a different label.
+   ========================================================================== */
+
+/* The banner icon on a summary card. Decoration: the label beside it already
+   names the figure, so every one of these is aria-hidden, and it inherits the
+   card's colour through currentColor rather than shipping a second set of
+   assets in the navy card's own white. */
+.stat-icon {
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+  margin-right: 7px;
+  /* Sits the icon on the label's baseline rather than below it. The label is
+     uppercase at 0.8rem; -3px is where the icon's optical centre lands. */
+  vertical-align: -3px;
+}
+
+.stat-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* A figure or a period stated at the far end of a card header, where
+   .card-link would be. tabular-nums so a money string does not shift the
+   header's edge as the figure changes length. */
+.card-note {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* A card that holds a chart. It is a column so a chart with little data does
+   not leave the card's last line floating in the middle of it. */
+.chart-card {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The bar row inside a chart card is the card's last content, and .score-chart
+   carries a bottom margin for the result page, where a table follows it. */
+.chart-card .score-chart {
+  margin-bottom: 0;
+}
+
+/* What a chart says when it has no rows. Deliberately a sentence rather than
+   an empty plot: an axis with no bars on it reads as a measured zero, and
+   "nothing here" and "zero" are different claims. */
+.chart-empty {
+  margin: 0;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: var(--surface-container);
+  color: var(--on-surface-variant);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.trend-chart {
+  margin: 0;
+}
+
+/* The axis maximum, labelled with the tallest month's own figure and the name
+   of that month, so the top of the chart is a number the reader has rather
+   than a multiple they have to guess. */
+.trend-chart-axis-max {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+  margin-bottom: 10px;
+}
+
+.trend-chart-plot {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  /* The baseline. Every bar stands on it, including the ones of no height. */
+  border-bottom: 1px solid var(--border-color-subtle);
+}
+
+.trend-chart-column {
+  flex: 1 1 0;
+  /* Without this a flex item is floored at its content's min-content width,
+     and twelve month labels would hold the plot wider than the card. */
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+
+/* The slot is the bar's scale: a definite height, so a percentage height on
+   the bar inside it resolves to a real length rather than to auto. */
+.trend-chart-slot {
+  position: relative;
+  display: block;
+  height: 170px;
+}
+
+/* Absolutely positioned against the slot, so height is a share of the slot and
+   never of the column (which also has to hold the month label).
+
+   Nothing is added for a month of zero. The bar is there, it is 0 tall, and
+   the baseline under it is what says so. */
+.trend-chart-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: block;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, var(--primary-color), var(--primary-container));
+}
+
+.trend-chart-tick {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+
+.trend-chart-axis-min {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.7rem;
+  color: var(--on-surface-variant);
+}
+
+/* The panels beside the charts: one figure, one sentence about what it is, and
+   the page that acts on it. */
+.panel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.panel-item {
+  display: grid;
+  gap: 3px;
+  padding: 14px 16px;
+  /* The gold edge, so a panel that wants a decision is recognisable as one
+     from across the room and does not have to be read to be triaged. */
+  border-left: 3px solid var(--secondary-color);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--surface-container);
+}
+
+.panel-value {
+  font-family: var(--font-heading);
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--primary-color);
+  /* A column of figures that lines up on the digit, not on the glyph. */
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-text {
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--on-surface-variant);
+}
+
+.panel-text a {
+  font-weight: 700;
+  color: var(--primary-color);
+}
+
+/* The sentence under a chart that says what it is measuring. Smaller and
+   quieter than the chart, because it is read once and then skipped -- but
+   present on the page rather than in a tooltip, since it is the difference
+   between a bar being read correctly and being read as a different quantity. */
+.chart-note {
+  margin: 12px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+
+/* The student's own details at the top of the student dashboard: five facts
+   someone reads once, so a definition list laid out as label-over-value rather
+   than a table or a row of cards.
+
+   auto-fit/minmax rather than a fixed column count, so the same rule gives two
+   columns on a phone and five on a laptop without a breakpoint of its own. */
+.student-profile {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+
+.student-profile-item {
+  min-width: 0;
+}
+
+.student-profile dt {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.student-profile dd {
+  margin: 3px 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-color);
+  /* A registration number has no spaces to break at. */
+  overflow-wrap: break-word;
+}
+
+/* What a fee balance is made of: charged, less received, equals outstanding.
+
+   The subtraction is shown rather than only its result, so the figure on the
+   card above is something the student can check against their own receipts
+   instead of a number they have to accept. */
+.fee-summary {
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.fee-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border-color-subtle);
+}
+
+.fee-summary-row dt {
+  font-size: 0.85rem;
+  color: var(--on-surface-variant);
+}
+
+.fee-summary-row dd {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--primary-color);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 
 /* Result entry workspace: the header row stays pinned while the score grid
    scrolls on its own axis, so marks are always entered under the right
@@ -914,8 +1580,8 @@ body {
 /* Marks the individual field that is out of range, so the clerk sees which
    of CA / Exam to correct rather than just that the row is wrong. */
 .result-table input.input-invalid {
-  border-color: #bd3b3b;
-  box-shadow: 0 0 0 2px rgba(189, 59, 59, 0.15);
+  border-color: var(--danger-color);
+  box-shadow: 0 0 0 2px var(--danger-ring);
 }
 
 .result-table td:first-child,
@@ -1055,6 +1721,35 @@ body {
   border: 0;
 }
 
+/* Skip link.
+
+   The sidebar puts fourteen or so links ahead of the page content in the tab
+   order, on every page of the dashboard, before a keyboard user reaches the
+   thing they came for. This is the standard way out of that: the first element
+   in the document, off-screen until it is focused, and a real visible target
+   once it is. It points at #main-content, which is the <main> every page
+   renders and which carries tabindex="-1" so the browser can move focus to it.
+
+   HIDDEN BY POSITION, NOT BY display OR visibility. A skipped-out element is
+   still focusable; a display:none one is not, and would never be reached. */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -64px;
+  z-index: 1200;
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: var(--primary-color);
+  color: var(--on-primary);
+  font-weight: 700;
+  text-decoration: none;
+  transition: top var(--motion-fast) var(--ease-standard);
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
 /* Wraps a wide table so it scrolls sideways inside its card instead of
    pushing the whole page wider on small screens. */
 .table-scroll {
@@ -1080,13 +1775,13 @@ body {
 }
 
 .small-btn.danger {
-  background: #bd3b3b;
+  background: var(--danger-color);
   color: var(--on-primary);
 }
 
 .small-btn.danger:hover,
 .small-btn.danger:focus-visible {
-  background: #a02f2f;
+  background: var(--danger-strong);
 }
 
 /* Table row action buttons. Wrapping (rather than a fixed row) keeps the
@@ -1214,7 +1909,7 @@ body {
 }
 
 .form-status.error {
-  color: #bd3b3b;
+  color: var(--danger-color);
 }
 
 .login-btn:disabled {
@@ -1914,7 +2609,7 @@ body {
 }
 
 .toast-error {
-  background: #bd3b3b;
+  background: var(--danger-color);
 }
 
 .toast-hide {
@@ -2080,7 +2775,7 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--muted-color, rgba(0, 32, 69, 0.55));
+  color: var(--muted-color);
   align-self: center;
 }
 
@@ -2105,7 +2800,7 @@ body {
 .muted-note {
   margin: 0;
   font-size: 0.85rem;
-  color: var(--muted-color, rgba(0, 32, 69, 0.55));
+  color: var(--muted-color);
 }
 
 /* Unadorned list used inside modals (linked guardians, short summaries).
@@ -2197,7 +2892,7 @@ body {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--sidebar-active, var(--secondary-color));
+  background: var(--sidebar-active);
   border: 2px solid #fff;
 }
 
@@ -2208,7 +2903,7 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--muted-color, rgba(0, 32, 69, 0.55));
+  color: var(--muted-color);
 }
 
 .timeline-text {
@@ -2235,11 +2930,11 @@ body {
 }
 
 .login-btn.danger {
-  background: #bd3b3b;
+  background: var(--danger-color);
 }
 
 .login-btn.danger:hover {
-  background: #a02f2f;
+  background: var(--danger-strong);
 }
 
 /* Button busy/loading states (setButtonLoading in notify.js). */
@@ -2248,17 +2943,12 @@ body {
   opacity: 0.75;
 }
 
-.btn-spinner {
-  display: inline-block;
-  width: 13px;
-  height: 13px;
-  vertical-align: -2px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: var(--on-primary);
-  border-radius: 50%;
-  animation: btn-spin 0.7s linear infinite;
-}
-
+/* The base .btn-spinner -- its size, its ring and its spin -- is declared once,
+   in global.css, which every layout links. Only the two colourings the
+   dashboards add are declared here: the white ring for a filled button, and
+   the navy ring for a secondary or link button, where a white ring would be
+   invisible. Re-declaring the base here would be a third copy of the same
+   eight declarations, free to drift from the one the public pages use. */
 .small-btn .btn-spinner,
 .login-btn .btn-spinner {
   border-color: rgba(255, 255, 255, 0.4);
@@ -2304,9 +2994,32 @@ body {
   flex-wrap: wrap;
 }
 
+/* --- the two-column dashboard stops being two columns ----------------------
+   Above 1100px the sidebar is a permanent 270px column, so the content area is
+   the viewport less 270 and its padding. At 1024x768 -- a viewport this
+   application is required to work at -- that leaves 754px, and 754px is not
+   two columns: the card holding the results or payments table could not be
+   made narrower than its own contents, and the page ran off the right edge.
+
+   So the dashboard grid collapses at 1100px and not at the drawer's 980px.
+   Keeping the two thresholds apart is deliberate: the drawer is about how the
+   navigation is reached, this is about how much room the content has, and they
+   are not the same question. Between 1100 and 981 the navigation is a drawer
+   and the content is a single full-width column, which is the arrangement that
+   actually fits.
+   --------------------------------------------------------------------------- */
+@media (max-width: 1100px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 980px) {
   .sidebar {
     left: -270px;
+    /* Above the content, so the drawer and its scrim are not painted under the
+       cards they slide over. */
+    z-index: 1000;
     transition: left var(--motion-base) var(--ease-standard);
   }
 
@@ -2324,26 +3037,29 @@ body {
     display: inline-flex;
   }
 
+  /* The drawer covers the page, so the identity card needs its own way out:
+     the collapse control appears for exactly as long as the drawer can be
+     open, which is this breakpoint and not a narrower one. */
+  .profile-card-close {
+    display: flex;
+  }
+
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dashboard-grid {
-    grid-template-columns: 1fr;
-  }
-
   .registration-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .communication-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 560px) {
   .stats-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .page-intro,
@@ -2354,7 +3070,54 @@ body {
 
   .field-row,
   .filter-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Subject, bar and total cannot share one line at this width without cutting
+     the subject names off: "Christian Religious Studies" needs more room than a
+     375px card can give three columns, and a truncated name is a bar the reader
+     cannot identify. So the name and its total take the first line and the bar
+     takes the full width of the second, which nothing has to be shortened for. */
+  .score-chart-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  /* Stated place by place rather than left to auto-placement: with the bar
+     spanning both columns on the second line, auto-placement gives the total a
+     third line of its own and it reads as belonging to the bar above it. */
+  .score-chart-subject {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .score-chart-value {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .score-chart-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  /* Twelve month labels across a phone card. The gap is what pays for them:
+     at 6px apart the plot has 66px of gap to give and each column is left
+     about 19px, which "Sep" does not fit in at 0.68rem -- and a tick wider
+     than its column either overlaps the next one or pushes the plot past the
+     card, and the card clips. Narrowing the gap and taking the label down by
+     a bracket buys back the difference, and the months stay legible rather
+     than being thinned out to every second one. */
+  .trend-chart-plot {
+    gap: 2px;
+  }
+
+  .trend-chart-tick {
+    font-size: 0.58rem;
+    letter-spacing: -0.01em;
+  }
+
+  .trend-chart-slot {
+    height: 140px;
   }
 
   .card-header {
@@ -2362,11 +3125,8 @@ body {
     flex-direction: column;
   }
 
-  .data-table {
-    display: block;
-    overflow-x: auto;
-  }
-
+  /* The small-screen table rule that used to live here is now the
+     @media screen rule next to .data-table, which covers this width too. */
   .registration-form-card {
     padding: 20px;
   }
@@ -2380,7 +3140,7 @@ body {
   }
 
   .results-toolbar .filter-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2401,12 +3161,11 @@ body {
   display: block;
 }
 
-.pending-empty {
-  text-align: center;
-  color: var(--on-surface-variant);
-  font-size: 0.88rem;
-  padding: 28px 16px;
-}
+/* The approval queue's empty row used to carry its own .pending-empty class,
+   which was the shared empty state with three of its five declarations copied
+   and the padding written a second time without the !important that keeps it
+   winning over .data-table td. The two had already drifted. It uses
+   .empty-table now, like every other table in the application. */
 
 /* Status text sits directly above the table, so drop the extra gap the
    default .form-status carries when it is empty. */
@@ -2510,8 +3269,8 @@ body {
   margin-left: 6px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #e6e8ef;
-  color: #44474e;
+  background: var(--neutral-surface);
+  color: var(--neutral-on-surface);
   font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -2654,11 +3413,653 @@ body {
 
 @media (max-width: 560px) {
   .fb-filters {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .fb-detail-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+  }
+}
+
+/* ===========================================================================
+   DASHBOARD SHELL ADDITIONS -- icons, header, hero, KPIs, quick actions.
+
+   These are the pieces the admin and student dashboards share after their
+   redesign: a sprite of nav icons, a two-line topbar, a short identity band,
+   compact KPI cards, a tile grid of links, and the side stack the fee and
+   attention panels sit in. Every colour is a token from global.css, so the
+   first dark surface or high-contrast theme changes these with everything
+   else.
+   =========================================================================== */
+
+/* The sprite is hidden without `display:none`, so browsers still resolve the
+   symbols inside it. A zero-sized absolutely positioned box is the standard
+   way to do that; display:none has historically broken <use> in some
+   engines. */
+.icon-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.nav-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+/* The nav links carry an icon now. Laid out as a row rather than a block so
+   the icon and its label share a baseline, and scoped so the feedback link's
+   badge keeps its right-hand position instead of being spread by
+   space-between. */
+.sidebar-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sidebar-nav-link.has-badge {
+  justify-content: flex-start;
+}
+
+.sidebar-nav-link.has-badge .sidebar-nav-badge {
+  margin-left: auto;
+}
+
+/* --- topbar ---------------------------------------------------------------- */
+
+.topbar-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.topbar-sub {
+  font-size: 0.82rem;
+  color: var(--on-surface-variant);
+}
+
+.topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* The active session and term, from the database. It is a chip rather than
+   another line of the date field so it reads as a fact about the school
+   rather than about the clock. */
+.topbar-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--border-color-faint);
+  color: var(--primary-color);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.topbar-date {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- the identity band ----------------------------------------------------- */
+
+.dash-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 22px 24px;
+  border-radius: 20px;
+  border: 1px solid var(--border-color-faint);
+  background: linear-gradient(135deg, rgba(0, 32, 69, 0.05), rgba(254, 214, 91, 0.18));
+}
+
+.dash-hero-copy {
+  min-width: 0;
+}
+
+.dash-hero-copy .page-pill {
+  margin-bottom: 10px;
+}
+
+.dash-hero-copy h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-heading);
+  font-size: clamp(1.25rem, 2.2vw, 1.75rem);
+  color: var(--primary-color);
+}
+
+.dash-hero-copy p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--on-surface-variant);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.dash-hero-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  flex: none;
+}
+
+.dash-hero-meta .page-chip {
+  margin-bottom: 0;
+  max-width: 260px;
+  white-space: normal;
+  text-align: right;
+}
+
+.dash-hero-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--primary-color);
+}
+
+.dash-hero-link svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dash-hero-link:hover {
+  text-decoration: underline;
+}
+
+.student-hero-identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.student-hero-avatar {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid #fff;
+  background: var(--surface-container);
+  box-shadow: var(--card-shadow);
+}
+
+/* --- compact KPI cards ----------------------------------------------------- */
+
+/* The base .stat-card is already the right shape; these rules add only the
+   icon chip and keep the card's link on its own line. No new colours are
+   introduced -- the tinted card variants keep their gradients. */
+.dash-kpi .stat-label {
+  display: flex;
+  align-items: center;
+}
+
+.stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 10px;
+  border-radius: 10px;
+  background: rgba(0, 32, 69, 0.07);
+  flex: none;
+}
+
+.stat-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* On the tinted cards the chip is a lighter wash of the card itself rather
+   than the neutral tint, which would disappear into the gradient. */
+.stat-card.navy .stat-icon,
+.stat-card.green .stat-icon,
+.stat-card.red .stat-icon {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.dash-kpi .card-link {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 0.82rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* --- quick actions --------------------------------------------------------- */
+
+.quick-action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.quick-action-grid-vertical {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A whole tile is the link, so the hit target is the card rather than a word
+   inside it. The hover lift is one pixel: enough to acknowledge the pointer
+   without moving the reader's place in the page. */
+.quick-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border-color-faint);
+  background: var(--surface-container);
+  color: var(--text-color);
+  transition: transform var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.quick-action:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-color-subtle);
+  box-shadow: var(--card-shadow-hover);
+}
+
+.quick-action:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.quick-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+}
+
+.quick-action-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tone-amber {
+  background: #fdf0cf;
+  color: #8a6100;
+}
+
+.tone-green {
+  background: #e2f5ea;
+  color: #17663d;
+}
+
+.tone-navy {
+  background: #e4ebf7;
+  color: var(--primary-color);
+}
+
+.tone-red {
+  background: #fde7e7;
+  color: #9b1c1c;
+}
+
+.quick-action-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.quick-action-label {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--primary-color);
+}
+
+.quick-action-sub {
+  font-size: 0.78rem;
+  color: var(--on-surface-variant);
+  overflow-wrap: break-word;
+}
+
+/* --- side stack ------------------------------------------------------------ */
+
+.dash-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* --- needs-attention list -------------------------------------------------- */
+
+.attention-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attention-item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.attention-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.attention-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.attention-text {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+
+.attention-text strong {
+  color: var(--primary-color);
+}
+
+.attention-text a {
+  font-weight: 700;
+  color: var(--primary-color);
+  white-space: nowrap;
+}
+
+/* --- teacher attendance in a narrow panel ---------------------------------- */
+
+.faculty-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Four columns rather than the six the full attendance page's .attendance-row
+   uses: this panel has no date, status text or employee number to place, and
+   inheriting that grid would leave two empty tracks pulling the toggle away
+   from the name. */
+.faculty-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.faculty-row .attendance-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-container);
+}
+
+.faculty-identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.faculty-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--primary-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.faculty-subject {
+  font-size: 0.76rem;
+  color: var(--on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.faculty-state {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--border-color-faint);
+  color: var(--on-surface-variant);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.faculty-state.is-present {
+  background: var(--tint-success-from);
+  color: #17663d;
+}
+
+/* --- the compact details card on the student dashboard --------------------- */
+
+.student-profile-compact {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.student-profile-compact .student-profile-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-color-faint);
+}
+
+.student-profile-compact .student-profile-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.student-profile-compact dd {
+  margin: 0;
+  text-align: right;
+}
+
+/* --- dashboard grid and KPI density --------------------------------------- */
+
+/* The chart and the side stack are two columns of unequal content. Letting
+   them stretch to the taller one left a pool of empty card below the fee
+   chart; starting them at the top lets each card be as tall as its own
+   content, which is what the reference layout does. */
+.dash-grid {
+  align-items: start;
+}
+
+/* The admin's second KPI row carries three cards, not four. Sharing the
+   four-column track list left a fourth of the row empty beside them, so this
+   grid states its own count -- and gives the last card the whole row once
+   the viewport can no longer hold three. */
+.dashboard-page > .stats-grid:nth-of-type(2) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Below 1360px the icon chip has to give some width back to the label: at
+   1280 a four-up row is about 225px per card, and "NEW REGISTRATIONS" in
+   upper case with the chip's 34px does not fit it on one line. The label is
+   still readable at this size; it is the two-line break above the figure
+   that looks accidental. */
+@media (max-width: 1360px) {
+  .dash-kpi .stat-icon {
+    width: 28px;
+    height: 28px;
+    margin-right: 8px;
+  }
+
+  .dash-kpi .stat-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .dash-kpi .stat-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+  }
+}
+
+@media (max-width: 1180px) {
+  .dashboard-page > .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-page > .stats-grid:nth-of-type(2) > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* At 1024px the sidebar is still fixed and the content column is about two
+   thirds of the viewport, so the title and the date compete for one line and
+   the title breaks. The date moves under the title as a unit rather than
+   being squeezed beside it. */
+@media (max-width: 1100px) {
+  .topbar {
+    flex-wrap: wrap;
+  }
+
+  .topbar-meta {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+
+  /* At this width the content column is about 690px, so three tiles are
+     roughly 220px each and a two-word label has to wrap above its figure.
+     Two columns give each tile the 330px it needs to stay on one line. */
+  .quick-action-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- responsive ------------------------------------------------------------ */
+
+@media (max-width: 980px) {
+  .quick-action-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dash-hero-meta {
+    align-items: flex-start;
+  }
+
+  .dash-hero-meta .page-chip {
+    text-align: left;
+  }
+}
+
+@media (max-width: 560px) {
+  .dashboard-page > .stats-grid,
+  .dashboard-page > .stats-grid:nth-of-type(2) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-page > .stats-grid:nth-of-type(2) > :last-child {
+    grid-column: auto;
+  }
+
+  .topbar-meta {
+    justify-content: flex-start;
+  }
+
+  .quick-action-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .student-hero-identity {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .student-hero-avatar {
+    width: 56px;
+    height: 56px;
+  }
+
+  /* The name and the state share the middle column and the toggle spans both
+     rows, so nothing has to be dropped at phone width. */
+  .faculty-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    row-gap: 6px;
+  }
+
+  .faculty-row .attendance-avatar {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .faculty-identity {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .faculty-state {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .faculty-row .toggle {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The tile still changes border and shadow on hover; it simply does not
+     move. Nothing is conveyed by the movement. */
+  .quick-action:hover {
+    transform: none;
+  }
+}
+
+/* ===========================================================================
+   REDUCED MOTION.
+
+   The token switch that disables motion across the application lives in
+   global.css, not here. It used to be here, which was wrong: global.css is
+   the one stylesheet every page loads and this one only ever reaches signed-in
+   pages, so the public home, login and registration pages kept animating at
+   full speed for a reader who had asked for reduced motion. One switch, in the
+   file that every page sees.
+
+   What is left here is the one movement global.css cannot reach by itself.
+   =========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  /* The drawer is the one movement large enough that its destination matters:
+     at full speed it slides the full 270px of the panel. The token switch
+     above already reduces that to nothing, and this says so outright -- the
+     navigation is not hidden, it is simply already there. Nothing depends on
+     the slide having played; `.open` sets the open position directly and the
+     closing rule sets the closed one. */
+  .sidebar {
+    transition: none;
   }
 }

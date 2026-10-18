@@ -83,3 +83,32 @@ func CheckPasswordMatch(hash, password string) bool {
 	return matched == nil
 
 }
+
+// IsUsablePasswordHash reports whether a stored hash is one bcrypt can compare
+// against at all, which is a different question from the one
+// CheckPasswordMatch answers.
+//
+// CheckPasswordMatch gives a wrong password and an unreadable stored hash the
+// same answer on purpose, so the login form cannot be used to discover which
+// accounts exist. That silence is right for the caller and useless for the
+// operator, who is left holding the same "Invalid credentials" whether somebody
+// mistyped their password or the deployment's hash was mangled by whatever
+// pasted it into the environment -- a "$" expanded as a variable reference by a
+// hosting dashboard, or a stray quote left around the value.
+//
+// THIS IS A DIAGNOSTIC. Its answer belongs in a server log and must never reach
+// a response: "this account's stored hash is broken" and "this account exists"
+// are the same sentence to whoever is asking.
+//
+// It is a structural check, not proof the value is the right hash: it reports
+// whether bcrypt can read a version marker and a cost out of the value, so the
+// common ways a hash gets mangled in transit -- dropped entirely, truncated by a
+// variable length limit, left wrapped in the quotes of a .env file, or run
+// through something that expanded its "$" characters -- all read as unusable,
+// while a value that merely happens to be a different well-formed hash reads as
+// usable. That is the distinction an operator needs, because the first group can
+// never authenticate anybody and the second group is a password problem.
+func IsUsablePasswordHash(hash string) bool {
+	_, err := bcrypt.Cost([]byte(hash))
+	return err == nil
+}
