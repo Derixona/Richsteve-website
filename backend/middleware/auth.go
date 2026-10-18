@@ -49,12 +49,21 @@ func RoleFromContext(r *http.Request) (string, bool) {
 	return "", false
 }
 
+// normalizeRole reduces the several spellings of a role to the one the router
+// compares against, so that a guard written as RequireRole("staff") and a token
+// carrying "ADMIN_STAFF" still match.
+//
+// It defers to helpers.NormalizeRole, which is also what turns a role into its
+// post-login landing page (helpers.DashboardPathForRole): one file decides what
+// "staff" means, so a role guard and the redirect a login performs cannot drift
+// apart. The fallback keeps this package's older behaviour for a string it does
+// not recognise -- compare it lowercased, so an unknown role matches only a
+// guard that names that same unknown role and never a guard naming a known one.
 func normalizeRole(role string) string {
-	role = strings.ToLower(strings.TrimSpace(role))
-	if role == "admin_staff" {
-		return "staff"
+	if normalized := helpers.NormalizeRole(role); normalized != "" {
+		return normalized
 	}
-	return role
+	return strings.ToLower(strings.TrimSpace(role))
 }
 
 // RequireRole returns middleware that permits only the supplied roles.

@@ -35,10 +35,10 @@
   only says which reference to ask the server about.
 -->
 <script src="https://js.paystack.co/v2/inline.js"></script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Make Payment</div>
+    <h1 class="topbar-title">Make Payment</h1>
     <div class="topbar-date">Student Portal</div>
   </div>
   <div class="page-body">
@@ -58,19 +58,19 @@
       <div class="stats-grid">
         <div class="stat-card navy">
           <div class="stat-label">Name</div>
-          <div class="stat-number" style="font-size: 1.1rem;">{{ .StudentName }}</div>
+          <div class="stat-number value-text">{{ .StudentName }}</div>
         </div>
         <div class="stat-card green">
           <div class="stat-label">Reg Number</div>
-          <div class="stat-number" style="font-size: 1.1rem;">{{ .RegNumber }}</div>
+          <div class="stat-number value-text">{{ .RegNumber }}</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Class</div>
-          <div class="stat-number" style="font-size: 1.1rem;">{{ .Class }}</div>
+          <div class="stat-number value-text">{{ .Class }}</div>
         </div>
         <div class="stat-card red">
           <div class="stat-label">Session</div>
-          <div class="stat-number" style="font-size: 1.1rem;">{{ .Session }}</div>
+          <div class="stat-number value-text">{{ .Session }}</div>
         </div>
       </div>
     </section>

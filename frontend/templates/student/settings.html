@@ -11,10 +11,10 @@
     }
   })();
 </script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Settings</div>
+    <h1 class="topbar-title">Settings</h1>
     <div class="topbar-date">Account</div>
   </div>
   <div class="page-body">
@@ -29,60 +29,30 @@
       </div>
     </section>
 
-    <section class="card" style="max-width: 980px; margin: 0 auto">
+    <section class="card card-narrow">
       <div class="card-header">
         <div class="card-title">Account Settings</div>
       </div>
 
-      <div
-        class="settings-grid"
-        style="
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-          gap: 24px;
-          align-items: start;
-        "
-      >
+      <div class="settings-grid">
         <div class="settings-panel">
-          <div
-            class="profile-avatar-card"
-            style="
-              text-align: center;
-              padding: 20px;
-              border: 1px solid rgba(0, 32, 69, 0.08);
-              border-radius: 16px;
-              background: #f8f9ff;
-            "
-          >
+          <div class="profile-avatar-card">
             <img
               id="studentAvatarPreview"
+              class="profile-avatar-img"
               src="{{ .ProfileAvatar }}"
               alt="Student avatar"
-              style="
-                width: 120px;
-                height: 120px;
-                border-radius: 50%;
-                object-fit: cover;
-                margin: 0 auto 16px;
-                border: 3px solid rgba(0, 32, 69, 0.08);
-              "
+              onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
             />
-            <div style="font-weight: 700; color: var(--primary-color)">
+            <div class="profile-avatar-name">
               {{ .Student.FullName }}
             </div>
-            <div
-              style="
-                font-size: 0.8rem;
-                text-transform: uppercase;
-                letter-spacing: 0.08em;
-                color: var(--muted-color);
-              "
-            >
+            <div class="profile-avatar-role">
               Student
             </div>
           </div>
 
-          <form id="studentAvatarForm" enctype="multipart/form-data" style="margin-top: 20px">
+          <form id="studentAvatarForm" class="settings-form" enctype="multipart/form-data">
             <div class="field-wrap">
               <label for="studentAvatarFile">Choose new avatar</label>
               <input id="studentAvatarFile" name="avatar" type="file" accept="image/*" />
@@ -95,7 +65,7 @@
             <p id="studentAvatarStatus" class="form-status" role="status" aria-live="polite"></p>
           </form>
 
-          <form id="studentPasswordForm" class="student-form" style="margin-top: 20px">
+          <form id="studentPasswordForm" class="student-form settings-form">
             <div class="form-section-title">Change password</div>
             <div class="field-wrap">
               <label for="currentPassword">Current password</label>

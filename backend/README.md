@@ -111,7 +111,20 @@ go build -o richsteve-server .
 - Passwords are hashed with bcrypt (`helpers.HashPassword` /
   `helpers.CheckPasswordMatch`). Password hashes are never serialized in
   API responses (`json:"-"` on all `PasswordHashed` fields).
-- On login, a random 32-byte token is generated and stored in the
+- **One sign-in page for every account type.** `/login` asks for an
+  identifier — an email, a registration number, an employee number or a
+  username, according to the account — and a password, and nothing else.
+  There is no role selector on the page and no role field the server
+  honours: `AuthHandler.Login` finds the account the credentials belong to
+  by checking the configured admin and admin-staff accounts and the
+  `students`, `teachers` and `parents` tables in a fixed order, and accepts
+  a match only once the password verifies against that row's own hash. The
+  role is then read from the account the server found and turned into a
+  landing page by `helpers.DashboardPathForRole`, the one place a role maps
+  to a dashboard (see `helpers/roles.go`). A role that mapping does not
+  recognise has no destination, and such an account is refused a session
+  rather than defaulted to the admin dashboard.
+- On login, a signed JWT is issued and recorded in the
   `sessions` table **together with the role that was authenticated**
   (`helpers.GenerateToken(userID, role)`). The role is deliberately fixed
   at login time rather than re-derived later by looking up `userID` in the

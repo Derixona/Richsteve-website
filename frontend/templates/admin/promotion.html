@@ -8,10 +8,10 @@
     }
   })();
 </script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Promotion</div>
+    <h1 class="topbar-title">Promotion</h1>
     <div class="topbar-date">End-of-term class progression</div>
   </div>
 
@@ -46,7 +46,7 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th><input type="checkbox" id="selectAllStudents" /></th>
+            <th><input type="checkbox" id="selectAllStudents" aria-label="Select all students" /></th>
             <th>Reg Number</th>
             <th>Name</th>
             <th>Current Class</th>
@@ -54,7 +54,7 @@
         </thead>
         <tbody id="promotionStudentsBody"></tbody>
       </table>
-      <div class="form-actions" style="margin-top:16px;">
+      <div class="form-actions is-spaced">
         <button type="button" class="login-btn" id="confirmActionBtn">Confirm</button>
       </div>
     </section>

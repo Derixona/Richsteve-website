@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"html/template"
 	"os"
 	"path/filepath"
@@ -1063,5 +1064,188 @@ func TestPayNowOnclickIsACompleteJavaScriptExpression(t *testing.T) {
 		t.Errorf("jsArg escapes the apostrophe before the ampersand, which double-escapes "+
 			"the apostrophe's entity into &#amp;#39; and sends the literal text "+
 			"\"&#39;\" as part of the fee type:\n%s", jsArgBody)
+	}
+}
+
+// dashboardPageTemplates returns the templates that render inside the shared
+// dashboard shell -- everything that defines a "content" block for
+// dashboard-layout.html. The public pages are not in this set: they use
+// layout.html and are checked separately.
+func dashboardPageTemplates(t *testing.T) []string {
+	t.Helper()
+	var found []string
+	for _, dir := range []string{"admin", "admin-staff", "parent", "student", "teacher"} {
+		entries, err := os.ReadDir(filepath.Join("../../frontend/templates", dir))
+		if err != nil {
+			t.Fatalf("read templates/%s: %v", dir, err)
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".html") {
+				found = append(found, filepath.Join("../../frontend/templates", dir, entry.Name()))
+			}
+		}
+	}
+	if len(found) < 20 {
+		t.Fatalf("only %d dashboard templates found -- the test is looking in the wrong place", len(found))
+	}
+	return found
+}
+
+// TestEveryDashboardPageHasOneH1AndAFocusableMain guards the heading and
+// landmark shape of every page the shared shell renders.
+//
+// Each dashboard page writes its own name into the topbar, and that name used
+// to be a <div>: the heading outline of a dashboard page started at the <h2>
+// inside the page intro, so the page you were looking at was missing from the
+// headings list a screen-reader user navigates by. It is the page's <h1> now,
+// and there must be exactly one.
+//
+// The id on <main> is the skip link's destination in dashboard-layout.html,
+// and tabindex="-1" is what lets the browser move focus to it at all, so the
+// two are asserted together rather than as two facts that can drift apart.
+func TestEveryDashboardPageHasOneH1AndAFocusableMain(t *testing.T) {
+	for _, path := range dashboardPageTemplates(t) {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		html := string(content)
+		name := filepath.Base(path)
+
+		if got := strings.Count(html, "<h1 "); got != 1 {
+			t.Errorf("%s renders %d <h1> elements; a dashboard page has exactly one, the "+
+				"page name in its topbar", name, got)
+		}
+		if !strings.Contains(html, `<h1 class="topbar-title">`) {
+			t.Errorf("%s does not render its topbar title as an <h1>, so the page has no "+
+				"heading of its own", name)
+		}
+		if strings.Contains(html, `<div class="topbar-title">`) {
+			t.Errorf("%s still renders its topbar title as a <div>", name)
+		}
+		if !strings.Contains(html, `<main class="main-content" id="main-content" tabindex="-1">`) {
+			t.Errorf("%s does not carry the shell's main landmark: the skip link in "+
+				"dashboard-layout.html points at #main-content and cannot move focus into "+
+				"the page without it", name)
+		}
+	}
+}
+
+// TestDashboardShellSkipLinkPrecedesTheSidebar checks the shell's own way past
+// the navigation.
+//
+// The sidebar puts fourteen-odd links ahead of the content in the tab order on
+// every page, so the shell opens with a skip link. It is only worth having if
+// it is the first thing in the tab order -- a skip link rendered after the
+// navigation skips nothing -- and it has to point at an element that exists.
+func TestDashboardShellSkipLinkPrecedesTheSidebar(t *testing.T) {
+	tmpl, err := template.ParseFiles(
+		"../../frontend/templates/dashboard-layout.html",
+		"../../frontend/templates/admin/dashboard.html",
+	)
+	if err != nil {
+		t.Fatalf("failed to parse dashboard-layout templates: %v", err)
+	}
+	var out bytes.Buffer
+	data := map[string]interface{}{"Title": "Dashboard", "Role": "admin", "UserName": "Admin"}
+	if err := tmpl.ExecuteTemplate(&out, "dashboard-layout", data); err != nil {
+		t.Fatalf("ExecuteTemplate failed: %v", err)
+	}
+	html := out.String()
+
+	link := `<a class="skip-link" href="#main-content">Skip to main content</a>`
+	linkAt := strings.Index(html, link)
+	if linkAt < 0 {
+		t.Fatalf("the dashboard shell renders no skip link; every page puts the whole " +
+			"sidebar ahead of its content in the tab order")
+	}
+	asideAt := strings.Index(html, `<aside class="sidebar"`)
+	if asideAt < 0 {
+		t.Fatalf("the rendered shell has no sidebar, so this test is not checking what it thinks")
+	}
+	if linkAt > asideAt {
+		t.Errorf("the skip link is rendered after the sidebar, so tabbing reaches the " +
+			"navigation first and the link skips nothing")
+	}
+	if !strings.Contains(html, `id="main-content"`) {
+		t.Errorf("the skip link points at #main-content, which no element in the rendered " +
+			"page carries")
+	}
+}
+
+// TestSidebarMarksTheCurrentPageForScreenReaders checks the other half of the
+// sidebar's current-page marker. dashboard.js adds .active (a colour) to the
+// link matching the current path; aria-current is the part of that a screen
+// reader can announce, and one without the other is either invisible or
+// silent.
+func TestSidebarMarksTheCurrentPageForScreenReaders(t *testing.T) {
+	content, err := os.ReadFile("../../frontend/static/js/dashboard.js")
+	if err != nil {
+		t.Fatalf("read dashboard.js: %v", err)
+	}
+	code := stripComments(string(content))
+	// The exact set, not the word: the same file also calls removeAttribute
+	// with the same attribute name, so a substring check for "aria-current"
+	// passes even when nothing ever sets it.
+	if !strings.Contains(code, "setAttribute('aria-current', 'page')") {
+		t.Errorf("dashboard.js marks the current sidebar link with a class only; add " +
+			"aria-current='page' so the current page is announced, not just coloured")
+	}
+	if !strings.Contains(code, "classList.add('active')") {
+		t.Errorf("dashboard.js no longer adds .active to the current sidebar link, so the " +
+			"navigation shows nothing for the page you are on")
+	}
+}
+
+// TestStudentResultChartIsBuiltFromTheRowsTheTableShows holds the result page's
+// score-profile chart to the two things that make it honest.
+//
+// It must draw the rows the page already has -- one request, one set of
+// figures, one source of truth -- rather than fetching anything of its own; a
+// chart fed by a second query can disagree with the table beside it, and then
+// neither is trustworthy. And because the table is the accessible copy of those
+// figures, the figure must be aria-hidden and must start hidden: a decorative
+// duplicate that a screen reader announces reads the whole term out twice.
+func TestStudentResultChartIsBuiltFromTheRowsTheTableShows(t *testing.T) {
+	source, err := os.ReadFile("../../frontend/templates/student/result.html")
+	if err != nil {
+		t.Fatalf("read result.html: %v", err)
+	}
+	page := string(source)
+
+	if !strings.Contains(page, `<figure class="score-chart" id="scoreChart" hidden aria-hidden="true">`) {
+		t.Errorf("the score chart is not rendered as a hidden, aria-hidden figure; the table " +
+			"is the accessible copy of its figures, so the chart must not be announced as well")
+	}
+
+	if !strings.Contains(page, "renderScoreChart(termGroups);") {
+		t.Errorf("renderResults does not call renderScoreChart with the term groups it has " +
+			"already grouped, so the chart and the table are no longer drawing the same rows")
+	}
+
+	start := strings.Index(page, "function renderScoreChart(")
+	if start < 0 {
+		t.Fatalf("result.html has no renderScoreChart function")
+	}
+	end := strings.Index(page[start:], "\n    }")
+	if end < 0 {
+		t.Fatalf("could not find the end of renderScoreChart")
+	}
+	body := stripComments(page[start : start+end])
+
+	if strings.Contains(body, "fetch(") {
+		t.Errorf("renderScoreChart issues its own request; it must plot the rows the table " +
+			"already holds, or the two can show different figures for the same term")
+	}
+	if !strings.Contains(body, "row.total_score") {
+		t.Errorf("renderScoreChart does not read the total_score the table's Total column " +
+			"shows, so the bars are not the numbers beside them")
+	}
+	if !strings.Contains(body, "scoreChart.hidden = true") {
+		t.Errorf("the chart is not hidden when there are no rows; an empty chart reads as a " +
+			"term with no results rather than as a term not yet published")
+	}
+	if !strings.Contains(body, "scoreChart.hidden = false") {
+		t.Errorf("the chart is never shown, so it stays hidden however many rows arrive")
 	}
 }

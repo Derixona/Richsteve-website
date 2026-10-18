@@ -8,10 +8,10 @@
     }
   })();
 </script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Academic Sessions</div>
+    <h1 class="topbar-title">Academic Sessions</h1>
     <div class="topbar-date">Session & term control</div>
   </div>
 
@@ -89,6 +89,21 @@
     // The element that states the current session, term and admission status.
     const academicState = document.getElementById("academicState");
 
+    // sessionsAcceptApplications answers the school-wide half of "can this
+    // school take an application right now": does it have anywhere to put an
+    // applicant?
+    //
+    // The server repeats the fact on every session row (see ListSessions)
+    // rather than changing the response away from the array that this page and
+    // /admin/fees both parse, so reading it means reading the rows. It is one
+    // fact, so any row answers it; a missing field counts as available, since
+    // only the current server sends this and guessing "broken" from silence
+    // would put a warning on every screen during a deploy.
+    function sessionsAcceptApplications(sessions) {
+      if (!Array.isArray(sessions) || sessions.length === 0) return true;
+      return sessions.every(function (s) { return s.classes_available !== false; });
+    }
+
     // renderAcademicState fills the summary card from the SAME response that
     // fills the lists below it. It reads nothing else and stores nothing: the
     // active session and active term are whatever the database says they are,
@@ -121,19 +136,48 @@
         ? '<span class="badge badge-paid">' + active.name + "</span>"
         : '<span class="badge badge-pending">None active</span>';
 
-      // Three states, not two: open, closed, and "there is no active session
-      // to admit anyone into" -- which is neither, and would otherwise read as
-      // merely closed.
+      // The other half of "the school can take an application": registration_open
+      // is the window, and classes_available is whether there is anywhere to
+      // put an applicant. The public form's class picker is built from the
+      // classes table, so an empty one makes the form impossible to submit
+      // whatever the window says -- which is exactly the fault the admin
+      // reported: they opened admission, this card said "Open", and the public
+      // page refused everyone. The card must not say "Open" about a window that
+      // cannot work.
+      //
+      // Absent means unknown, not false: a response from a server that predates
+      // this field should not be reported as a broken class list.
+      const classesAvailable = sessionsAcceptApplications(sessions);
+
+      // Four states, not two: open and working; open but unable to enrol
+      // anyone; closed; and "there is no active session to admit anyone
+      // into", which is none of those and would otherwise read as merely
+      // closed.
       const regOpen = active && active.registration_open === true;
       let admissionValue;
       let admissionBtn = "";
       if (!active) {
         admissionValue = '<span class="badge badge-pending">Unavailable</span>';
+      } else if (regOpen && !classesAvailable) {
+        // Deliberately not the green "Open" badge and deliberately not red:
+        // the window is on, which is what the admin intended, and the reason
+        // nothing can be submitted is the class list.
+        admissionValue = '<span class="badge badge-pending">No classes yet</span>';
+        admissionBtn =
+          '<button type="button" class="small-btn secondary" onclick="window.__setRegistration(' +
+          active.id + ', false)">Close admission</button>';
       } else if (regOpen) {
         admissionValue = '<span class="badge badge-paid">Open</span>';
         admissionBtn =
           '<button type="button" class="small-btn secondary" onclick="window.__setRegistration(' +
           active.id + ', false)">Close admission</button>';
+      } else if (!classesAvailable) {
+        // Offering "Open admission" here would only produce the server's 409.
+        // Say what has to happen first instead of offering a button that
+        // cannot work.
+        admissionValue = '<span class="badge badge-pending">Closed</span>';
+        admissionBtn =
+          '<span class="session-hint">Add classes before opening admission</span>';
       } else {
         admissionValue = '<span class="badge badge-pending">Closed</span>';
         admissionBtn =
@@ -161,6 +205,15 @@
           '<p class="small-text academic-state-note">No session is active. Result entry, ' +
           "payments and public registration all depend on the active session, so they are " +
           "unavailable until one is marked current below.</p>";
+      } else if (!classesAvailable) {
+        // The one note that is a warning rather than a description: admission
+        // cannot work at all in this state, and the fix is on another page, so
+        // it is named and linked rather than left for the admin to work out.
+        html +=
+          '<p class="small-text academic-state-note">The school has no classes set up, so the ' +
+          "public application form cannot accept anyone: it has no class to offer an applicant. " +
+          'Add the school\'s classes on the <a href="/admin/classes">Class Management</a> page ' +
+          "before opening admission.</p>";
       } else if (!activeTerm) {
         html +=
           '<p class="small-text academic-state-note">The active session has no active term. ' +
@@ -184,6 +237,7 @@
           return;
         }
         sessionsList.innerHTML = sessions.map(function (session) {
+          const classesAvailable = sessionsAcceptApplications(sessions);
           const terms = (session.terms || []).map(function (term) {
             const activeBadge = term.status === "active"
               ? '<span class="badge badge-paid">Active</span>'
@@ -222,18 +276,27 @@
           // is always permitted -- a school must be able to shut its intake.
           const isActive = session.status === "active";
           const regOpen = session.registration_open === true;
+          // An open window over an empty class list accepts nobody, so it is
+          // not labelled the same as one that works. The flag itself is real
+          // and still shown -- this says what it is worth, not what it is.
           const regBadge = regOpen
-            ? '<span class="badge badge-paid">Registration open</span>'
+            ? (classesAvailable
+              ? '<span class="badge badge-paid">Registration open</span>'
+              : '<span class="badge badge-pending">Registration open, but no classes to admit into</span>')
             : '<span class="badge badge-pending">Registration closed</span>';
           let regBtn = "";
           if (regOpen) {
             regBtn = '<button type="button" class="small-btn secondary" onclick="window.__setRegistration(' + session.id + ', false)">Close registration</button>';
-          } else if (isActive) {
-            regBtn = '<button type="button" class="small-btn" onclick="window.__setRegistration(' + session.id + ', true)">Open registration</button>';
-          } else {
+          } else if (!isActive) {
             // Not the active session, so it cannot be opened. Say why instead of
             // offering a button that the backend would reject with a 409.
             regBtn = '<span class="session-hint">Make this the current session to open registration</span>';
+          } else if (!classesAvailable) {
+            // The active session, but nothing to admit into: opening would be
+            // refused by the backend for that reason, so say so here.
+            regBtn = '<span class="session-hint">Add classes before opening registration</span>';
+          } else {
+            regBtn = '<button type="button" class="small-btn" onclick="window.__setRegistration(' + session.id + ', true)">Open registration</button>';
           }
 
           // Two inline styles were removed from this markup and replaced by

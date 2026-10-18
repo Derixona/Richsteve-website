@@ -1,8 +1,8 @@
 {{ define "content" }}
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu" aria-expanded="false">&#9776;</button>
-    <div class="topbar-title">Admin Staff Dashboard</div>
+    <h1 class="topbar-title">Admin Staff Dashboard</h1>
     <div class="topbar-date">Operations overview</div>
   </div>
 
@@ -51,7 +51,14 @@
           <div class="action-icon navy"></div>
           <span><span class="action-text-label">Result Entry</span></span>
         </button>
-        <button class="action-btn" onclick="location.href='/admin/teachers'">
+        <!-- Attendance is a staff-reachable page at /admin-staff/attendance-history,
+             registered with the same handler. This button pointed at
+             /admin/teachers, which main.go registers behind RequireRole("admin") --
+             so an admin staff account clicking it was refused by the route guard
+             and landed on an error instead of the register it asked for. The
+             label is unchanged because the page behind the staff route is the
+             same teacher attendance history. -->
+        <button class="action-btn" onclick="location.href='/admin-staff/attendance-history'">
           <div class="action-icon red"></div>
           <span><span class="action-text-label">Teacher Attendance</span></span>
         </button>

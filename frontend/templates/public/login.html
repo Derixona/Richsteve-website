@@ -4,7 +4,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Login</title>
+    <title>Sign in | RCCU</title>
+    <meta
+      name="description"
+      content="Sign in to the Richsteve Academy school management portal."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -19,70 +23,92 @@
     <link rel="stylesheet" href="/static/assets/css/global.css" />
     <link rel="stylesheet" href="/static/assets/css/page.css" />
     <link rel="stylesheet" href="/static/assets/css/media.css" />
+    <link rel="stylesheet" href="/static/assets/css/login.css" />
   </head>
 
   <body>
-    <div class="login-page">
-      <div class="login-logo">
-        <a href="/">
-          <img src="/static/assets/img/Rcculogo.png" alt="School logo"
-        /></a>
-        <span class="login-school-name">RCCU</span>
-        <p class="login-school-full">Ado L.G.A Benue State.</p>
+    <div class="login-page login-experience">
+      <!-- Decorative only. aria-hidden keeps the scene out of the reading
+           order; every instruction the page needs is in the form. -->
+      <div class="login-scene" aria-hidden="true">
+        <canvas id="loginScene"></canvas>
+        <img
+          class="login-scene-fallback"
+          src="/static/assets/img/characters/student-boy.png"
+          alt=""
+          width="302"
+          height="408"
+        />
+        <div class="login-scene-shade"></div>
       </div>
 
-      <form id="loginForm">
-        <div class="login-container">
-          <div class="login-tabs" aria-label="Access mode">
-            <button class="active" type="button">Login</button>
+      <header class="login-brand">
+        <img
+          src="/static/assets/img/Rcculogo.png"
+          alt="Richsteve Academy crest"
+          width="48"
+          height="48"
+        />
+        <span class="login-brand-copy">
+          <strong>Richsteve Academy</strong>
+          <small>Nur/Pri &amp; Comprehensive College</small>
+        </span>
+      </header>
+
+      <button class="skip-intro" id="skipAnimation" type="button">
+        Skip intro
+      </button>
+
+      <main class="login-shell">
+        <form
+          id="loginForm"
+          class="login-panel"
+          aria-labelledby="loginHeading"
+        >
+          <div class="login-panel-accent" aria-hidden="true"></div>
+
+          <div class="login-panel-head">
+            <img
+              class="login-crest"
+              src="/static/assets/img/Rcculogo.png"
+              alt=""
+              width="58"
+              height="58"
+            />
+            <div>
+              <p class="login-eyebrow">RCCU Portal</p>
+              <h1 id="loginHeading">Welcome back</h1>
+            </div>
           </div>
 
-          <div class="login-role-group" role="group" aria-label="Access role">
-            <!-- The Admin Staff role is deliberately not offered here. Admin
-                 staff who hold a row in the teachers table sign in with the
-                 Teacher button and are routed to /admin-staff/dashboard by the
-                 backend, which reads their employee_role. -->
-            <button
-              class="login-role active"
-              type="button"
-              data-role="student"
-              aria-pressed="true"
-            >
-              Student
-            </button>
-            <button
-              class="login-role"
-              type="button"
-              data-role="teacher"
-              aria-pressed="false"
-            >
-              Teacher
-            </button>
-            <button
-              class="login-role"
-              type="button"
-              data-role="parent"
-              aria-pressed="false"
-            >
-              Parent
-            </button>
-            <button
-              class="login-role"
-              type="button"
-              data-role="admin"
-              aria-pressed="false"
-            >
-              Admin
-            </button>
-          </div>
+          <p class="login-intro">
+            Sign in with the email, ID or username issued by the school office.
+          </p>
+
+          <!-- There is NO role selector here, and there must not be one.
+               Students, teachers, parents, admin staff and the administrator all
+               sign in with the same two fields. Which account the credentials
+               belong to, and which dashboard it lands on, is decided by the
+               server from the account record it finds -- see AuthHandler.Login
+               and helpers.DashboardPathForRole. A control here could only be
+               decoration at best, and at worst the thing that makes a user
+               believe they chose their own access level. -->
 
           <div class="field-wrap">
-            <label for="reg-number" id="identityLabel">Student ID</label>
+            <!-- One field for every account: a student's registration number or
+                 email, an employee's employee number, username or email, or a
+                 guardian's username or email. The label names all of them
+                 because the form cannot know which one this visitor holds -- and
+                 it does not need to. -->
+            <label for="identifier">Email, ID or username</label>
             <input
               type="text"
-              id="reg-number"
-              name="reg-number"
-              placeholder="RCCU/2026/001"
+              id="identifier"
+              name="identifier"
+              placeholder="Email, ID or username"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
               required
             />
             <span class="field-icon" aria-hidden="true">
@@ -97,6 +123,7 @@
               name="password"
               id="password"
               placeholder="Enter your Password"
+              autocomplete="current-password"
               required
             />
             <button
@@ -131,40 +158,40 @@
           <div class="login-meta">
             <a href="/register">New student? Register</a>
           </div>
-        </div>
-      </form>
+        </form>
+      </main>
     </div>
 
     <script>
+      document.documentElement.classList.add("js");
+
+      // The intro is decorative. If the scene module never arrives -- a
+      // blocked request, an old browser, a WebGL failure -- reveal the form's
+      // finished state instead of leaving it waiting on an animation that
+      // will not happen.
+      window.setTimeout(function () {
+        if (!document.documentElement.classList.contains("scene-ready")) {
+          document.documentElement.classList.add("no-scene", "scene-settled");
+        }
+      }, 2600);
+
       const form = document.getElementById("loginForm");
       const errorBox = document.getElementById("loginError");
+      const identityInput = document.getElementById("identifier");
       const passwordInput = document.getElementById("password");
-      const identityLabel = document.getElementById("identityLabel");
       const loginButton = document.getElementById("loginButton");
       const showToggle = document.getElementById("passwordToggle");
       const rememberMe = document.getElementById("rememberMe");
-      const roleLabels = {
-        student: "Student",
-        teacher: "Teacher",
-        parent: "Parent",
-        admin: "Admin",
-        admin_staff: "Admin Staff",
-      };
-      let selectedRole = "student";
 
-      document.querySelectorAll(".login-role").forEach(function (roleButton) {
-        roleButton.addEventListener("click", function () {
-          selectedRole = roleButton.dataset.role;
-          document.querySelectorAll(".login-role").forEach(function (button) {
-            const isActive = button === roleButton;
-            button.classList.toggle("active", isActive);
-            button.setAttribute("aria-pressed", String(isActive));
-          });
-          identityLabel.textContent = roleLabels[selectedRole] + " ID";
-          document.getElementById("reg-number").placeholder =
-            "Enter your " + roleLabels[selectedRole] + " ID";
-        });
-      });
+      // Focusing the form settles the scene at once. A keyboard user must
+      // never have to wait for a decorative animation to type.
+      form.addEventListener(
+        "focusin",
+        function () {
+          document.documentElement.classList.add("scene-settled");
+        },
+        { once: true },
+      );
 
       showToggle.addEventListener("click", function () {
         const isPassword = passwordInput.type === "password";
@@ -176,18 +203,29 @@
         );
       });
 
+      // A destination returned by the server is followed only if it is a path on
+      // this site. It cannot be anything else -- the server builds it from a
+      // fixed table of dashboard routes -- but this page must not become a way
+      // to send a browser somewhere else, so an absolute URL, a protocol-relative
+      // "//host" or anything not rooted here is refused rather than navigated to.
+      function isInternalPath(path) {
+        return (
+          typeof path === "string" &&
+          path.charAt(0) === "/" &&
+          path.charAt(1) !== "/"
+        );
+      }
+
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
         errorBox.style.display = "none";
 
-        const identity = document.getElementById("reg-number").value.trim();
+        const identity = identityInput.value.trim();
         const password = passwordInput.value;
 
         if (!identity || !password) {
           errorBox.textContent =
-            "Please enter your " +
-            roleLabels[selectedRole] +
-            " ID and password.";
+            "Please enter your email, ID or username and your password.";
           errorBox.style.display = "block";
           return;
         }
@@ -199,13 +237,15 @@
         loginButton.setAttribute("aria-busy", "true");
 
         try {
+          // No role is sent. The form has nothing to say about which account
+          // this is: the server finds the account the credentials belong to and
+          // answers with the role it read from that account's record.
           const response = await fetch("/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               email: identity,
               password: password,
-              role: selectedRole,
             }),
           });
           const responseText = await response.text();
@@ -229,15 +269,9 @@
           const actualRole = String(data.role || "")
             .trim()
             .toLowerCase();
-          const redirectPaths = {
-            student: "/student/dashboard",
-            teacher: "/teacher/dashboard",
-            parent: "/parent/dashboard",
-            admin: "/admin/dashboard",
-            staff: "/admin-staff/dashboard",
-          };
+          const destination = data.redirect;
 
-          if (!token || !redirectPaths[actualRole]) {
+          if (!token || !actualRole || !isInternalPath(destination)) {
             throw new Error(
               "The server returned an incomplete login response.",
             );
@@ -267,7 +301,7 @@
           other.removeItem("role");
           store.setItem("token", token);
           store.setItem("role", actualRole);
-          window.location.href = redirectPaths[actualRole];
+          window.location.href = destination;
         } catch (error) {
           errorBox.textContent =
             error.message ||
@@ -280,6 +314,8 @@
         }
       });
     </script>
+
+    <script type="module" src="/static/assets/js/login-scene.js"></script>
   </body>
 </html>
 {{ end }}

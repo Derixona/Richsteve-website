@@ -7,12 +7,17 @@ document.addEventListener('DOMContentLoaded', function () {
   // template-hardcoded "active" class that always pointed at "Dashboard"
   // regardless of which page was actually open.
   const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  // aria-current is the part of this a screen reader can actually hear: the
+  // class is a colour, and a colour says nothing to someone who cannot see
+  // it. Both are set from the same match so they cannot disagree.
   navLinks.forEach(function (link) {
     const linkPath = link.getAttribute('href');
     if (linkPath && linkPath === currentPath) {
       link.classList.add('active');
+      link.setAttribute('aria-current', 'page');
     } else {
       link.classList.remove('active');
+      link.removeAttribute('aria-current');
     }
   });
 
@@ -24,6 +29,23 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   if (sidebar && hamburger) {
+    // The button's relationship to the drawer, and its initial state, are set
+    // from here rather than written into each page's markup.
+    //
+    // There are nearly forty templates behind this shell, and only one of them
+    // carried aria-expanded -- so the control that opens the navigation
+    // announced its state on one page and nothing on the rest, while
+    // aria-controls was absent everywhere. One page's inconsistency is the
+    // reason this belongs in the one script that already owns the drawer's
+    // behaviour: the attribute cannot drift from the class it describes when
+    // both are written by the same code.
+    //
+    // 'false' is the honest initial value: below 980px the drawer starts
+    // closed (closeSidebar runs at the foot of this file), and at desktop
+    // widths this button is not rendered at all.
+    hamburger.setAttribute('aria-controls', 'sidebar');
+    hamburger.setAttribute('aria-expanded', 'false');
+
     hamburger.addEventListener('click', function () {
       const isOpen = sidebar.classList.toggle('open');
       sidebar.classList.toggle('collapsed', !isOpen);

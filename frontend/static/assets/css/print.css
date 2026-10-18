@@ -5,7 +5,16 @@
    professional A4 sheet: school letterhead, student identity block with
    passport, the CA/Exam/Total results table, summary strip and signatures.
    Removing (not merely hiding) the rest is deliberate -- hidden-but-present
-   dashboard markup is what produces trailing blank pages. */
+   dashboard markup is what produces trailing blank pages.
+
+   COLOUR. The navy, the gold and the muted fore-text resolve to the tokens in
+   global.css like everywhere else -- this file is only ever loaded alongside
+   that one. The one thing that does NOT come from the token scale is the
+   navy used for RULES: the rgba(0, 32, 69, ...) borders below sit at 20-40%
+   where the screen's --border-color-strong stops at 15%. That is not drift.
+   A 15% hairline is legible on a backlit screen and vanishes on paper, and a
+   results table with no visible column rules is unreadable. The screen border
+   scale is a screen scale; these are print weights. */
 
 @page {
   size: A4;
@@ -64,7 +73,7 @@
     margin: 0 0 4px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #002045;
+    color: var(--primary-color);
   }
 
   .report-sheet-note {
@@ -77,7 +86,7 @@
     align-items: center;
     gap: 14px;
     justify-content: space-between;
-    border-bottom: 3px double #002045;
+    border-bottom: 3px double var(--primary-color);
     padding-bottom: 10px;
     margin-bottom: 14px;
   }
@@ -100,13 +109,13 @@
     font-family: Georgia, "Times New Roman", serif;
     font-size: 1.3rem;
     font-weight: 800;
-    color: #002045;
+    color: var(--primary-color);
     letter-spacing: 0.02em;
   }
 
   .report-school-sub {
     font-size: 0.66rem;
-    color: #43474e;
+    color: var(--on-surface-variant);
     letter-spacing: 0.05em;
     text-transform: uppercase;
   }
@@ -114,7 +123,7 @@
   .report-school-motto {
     font-size: 0.68rem;
     font-style: italic;
-    color: #43474e;
+    color: var(--on-surface-variant);
     text-align: right;
   }
 
@@ -133,7 +142,7 @@
   .report-student-name {
     font-size: 1rem;
     font-weight: 800;
-    color: #002045;
+    color: var(--primary-color);
   }
 
   .report-student-meta {
@@ -146,7 +155,7 @@
 
   .report-student-meta dt {
     font-weight: 700;
-    color: #002045;
+    color: var(--primary-color);
   }
 
   .report-student-meta dd {
@@ -177,7 +186,7 @@
   }
 
   .report-sheet .data-table th {
-    background: #002045 !important;
+    background: var(--primary-color) !important;
     color: #fff !important;
     font-size: 0.7rem;
     padding: 7px 9px;
@@ -194,7 +203,7 @@
   }
 
   .report-sheet .data-table tbody tr:nth-child(even) td {
-    background: #f7f9ff !important;
+    background: var(--surface-tint) !important;
   }
 
   .report-sheet .data-table th:nth-child(n + 2),
@@ -220,7 +229,7 @@
 
   .report-summary-box strong {
     display: block;
-    color: #002045;
+    color: var(--primary-color);
     font-size: 0.98rem;
     margin-top: 2px;
   }
@@ -229,8 +238,8 @@
   .report-note {
     margin: 10px 0 0;
     padding: 8px 12px;
-    border-left: 3px solid #fed65b;
-    background: #f7f9ff !important;
+    border-left: 3px solid var(--secondary-color);
+    background: var(--surface-tint) !important;
     font-size: 0.76rem;
   }
 
@@ -259,7 +268,7 @@
     gap: 30px;
     margin-top: 44px;
     font-size: 0.78rem;
-    color: #43474e;
+    color: var(--on-surface-variant);
   }
 
   .report-signature {
@@ -268,18 +277,18 @@
   }
 
   .report-signature-line {
-    border-top: 1.5px solid #002045;
+    border-top: 1.5px solid var(--primary-color);
     margin-top: 38px;
     padding-top: 6px;
     font-weight: 700;
-    color: #002045;
+    color: var(--primary-color);
   }
 
   .report-footer-note {
     margin-top: 20px;
     text-align: center;
     font-size: 0.68rem;
-    color: #43474e;
+    color: var(--on-surface-variant);
     border-top: 1px solid rgba(0, 32, 69, 0.25);
     padding-top: 8px;
   }

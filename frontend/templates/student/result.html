@@ -9,10 +9,10 @@
     }
   })();
 </script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">{{ if eq .Role "parent" }}Child Results{{ else }}My Results{{ end }}</div>
+    <h1 class="topbar-title">{{ if eq .Role "parent" }}Child Results{{ else }}My Results{{ end }}</h1>
     <div class="topbar-date">{{ .UserName }}</div>
   </div>
   <div class="page-body">
@@ -79,6 +79,15 @@
       </div>
 
       <div id="resultsStatus" class="form-status" role="status" aria-live="polite">Loading results...</div>
+      <!-- Score profile for the term below: one bar per subject, drawn from the
+           rows the table already holds. The table is the accessible copy of
+           those numbers, so this figure is marked decorative rather than
+           announced twice, and it stays hidden while there is nothing to plot. -->
+      <figure class="score-chart" id="scoreChart" hidden aria-hidden="true">
+        <figcaption class="score-chart-title">Total score by subject</figcaption>
+        <div class="score-chart-groups" id="scoreChartRows"></div>
+      </figure>
+
       <div class="table-scroll">
       <table class="data-table" id="resultsTable" style="display:none;">
         <thead>
@@ -117,6 +126,9 @@
     const printButton = document.getElementById("printResultsBtn");
     const printTermSelect = document.getElementById("printTermSelect");
     const adminRemarksBox = document.getElementById("adminRemarks");
+    const scoreChart = document.getElementById("scoreChart");
+    const scoreChartRows = document.getElementById("scoreChartRows");
+
 
     // Who the sheet is for. For a student it is themselves; for a parent it
     // is whichever child is selected. Never placeholder text -- these come
@@ -207,11 +219,48 @@
       document.getElementById("statPosition").textContent = "-";
     }
 
+    // renderScoreChart draws each published term's totals as one bar per
+    // subject, so the shape of a term reads before its numbers do.
+    //
+    // It plots the rows the table is already showing -- the same request, the
+    // same figures -- and the table stays the accessible copy of them, which is
+    // why the figure is aria-hidden. Terms are kept in their own groups because
+    // the bars share one 0-100 scale: mixing two terms on one axis would invite
+    // a comparison between them that the data does not support.
+    function renderScoreChart(groups) {
+      if (!groups.length) {
+        scoreChartRows.innerHTML = "";
+        scoreChart.hidden = true;
+        return;
+      }
+      scoreChartRows.innerHTML = groups.map(function (group) {
+        const bars = group.rows.map(function (row) {
+          // total_score is out of 100. Clamped so a bad record cannot paint a
+          // bar outside its track.
+          const score = Math.min(Math.max(Number(row.total_score) || 0, 0), 100);
+          return '<div class="score-chart-row">' +
+            '<span class="score-chart-subject">' + escapeText(row.subject) + "</span>" +
+            '<span class="score-chart-track">' +
+              '<span class="score-chart-bar" style="width:' + score.toFixed(1) + '%"></span>' +
+            "</span>" +
+            '<span class="score-chart-value">' + escapeText(row.total_score) + "</span>" +
+          "</div>";
+        }).join("");
+        return '<div class="score-chart-group">' +
+          '<div class="score-chart-group-label">' +
+            escapeText(group.session + " \u00b7 " + group.term) + "</div>" +
+          bars +
+        "</div>";
+      }).join("");
+      scoreChart.hidden = false;
+    }
+
     function renderResults(results) {
       results = results || [];
       termGroups = groupByTerm(results);
       refreshPrintControls();
       renderAdminRemarks(termGroups);
+      renderScoreChart(termGroups);
 
       if (!results.length) {
         resultsStatus.style.display = "block";

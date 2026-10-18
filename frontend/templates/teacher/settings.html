@@ -1,8 +1,8 @@
 {{ define "content" }}
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Teacher Settings</div>
+    <h1 class="topbar-title">Teacher Settings</h1>
     <div class="topbar-date">{{ .Teacher.EmployeeNumber }}</div>
   </div>
   <div class="page-body">
@@ -13,37 +13,37 @@
         <p>Update your profile picture and password.</p>
       </div>
     </section>
-    <div class="dashboard-grid">
-      <div class="card">
+    <div class="settings-grid">
+      <div class="settings-panel">
         <div class="card-title">Profile picture</div>
         <!-- A teacher without a photo gets the neutral placeholder, never
              another real person's face. -->
         <img
           id="avatarPreview"
+          class="profile-avatar-img"
           src="{{ if .Teacher.AvatarPath }}{{ .Teacher.AvatarPath }}{{ else }}/static/assets/img/default-avatar.svg{{ end }}"
           alt="Profile preview"
           onerror="this.onerror=null;this.src='/static/assets/img/default-avatar.svg';"
-          style="
-            width: 96px;
-            height: 96px;
-            border-radius: 50%;
-            object-fit: cover;
-            margin: 18px 0;
-          "
         />
         <form id="avatarForm" enctype="multipart/form-data">
-          <input
-            id="avatar"
-            name="avatar"
-            type="file"
-            accept="image/jpeg,image/png,image/gif"
-            required
-          />
+          <!-- Wrapped in .field-wrap with a label so this reads the same
+               as the avatar picker on the admin and student settings
+               pages, which are the other two forms that upload one. -->
+          <div class="field-wrap">
+            <label for="avatar">Choose new avatar</label
+            ><input
+              id="avatar"
+              name="avatar"
+              type="file"
+              accept="image/jpeg,image/png,image/gif"
+              required
+            />
+          </div>
           <button class="login-btn" type="submit" id="avatarSubmit">Upload avatar</button>
         </form>
         <p id="avatarStatus" class="form-status" role="status" aria-live="polite"></p>
       </div>
-      <div class="card">
+      <div class="settings-panel">
         <div class="card-title">Change password</div>
         <form id="passwordForm">
           <div class="field-wrap">

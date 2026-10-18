@@ -27,7 +27,7 @@
 
     if (!applicants.length) {
       body.innerHTML =
-        '<tr><td colspan="7" class="pending-empty">No registrations are waiting for approval. ' +
+        '<tr><td colspan="7" class="empty-table">No registrations are waiting for approval. ' +
         "New applications appear here as soon as they are submitted.</td></tr>";
       return;
     }
@@ -127,10 +127,10 @@
     loadPending();
   });
 </script>
-<main class="main-content">
+<main class="main-content" id="main-content" tabindex="-1">
   <div class="topbar">
     <button class="hamburger" aria-label="Toggle Menu">&#9776;</button>
-    <div class="topbar-title">Pending Registrations</div>
+    <h1 class="topbar-title">Pending Registrations</h1>
     <div class="topbar-date">Approval queue</div>
   </div>
 
@@ -189,7 +189,7 @@
           </thead>
           <tbody id="pendingBody">
             <tr>
-              <td colspan="7" class="pending-empty">Loading applications...</td>
+              <td colspan="7" class="empty-table">Loading applications...</td>
             </tr>
           </tbody>
         </table>

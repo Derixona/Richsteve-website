@@ -32,10 +32,45 @@ func NewAcademicSessionHandler(db *sql.DB) *AcademicSessionHandler {
 type sessionWithTerms struct {
 	models.AcademicSession
 	Terms []models.Term `json:"terms"`
+
+	// ClassesAvailable reports whether the school has any class to enrol an
+	// applicant into. It is the second half of "this school can accept an
+	// application right now": registration_open says the intake window is
+	// switched on, and this says there is somewhere for the applicant to go.
+	//
+	// Both are needed, because they can and did disagree. The public form is
+	// built from the classes list (see helpers.OfficialClasses and
+	// registrationPanelData), so an empty classes table makes every
+	// application impossible however the window is set -- and the admin panel
+	// said "Open" throughout, which is what turned a broken class list into a
+	// silent failure that had to be diagnosed from server logs. It has now
+	// happened twice (restored once by migration 021, again by 024), so the
+	// admin screen states the precondition instead of assuming it.
+	//
+	// This is a school-wide fact, not a per-session one, and it is therefore
+	// repeated on every row rather than hoisted out of the array: /admin/fees
+	// already parses this response as an array of sessions (fees.html:101
+	// guards with Array.isArray), so the response stays a bare array and both
+	// existing consumers keep working untouched.
+	ClassesAvailable bool `json:"classes_available"`
 }
 
 // ListSessions returns every academic session with its terms, most recent first.
 func (h *AcademicSessionHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
+	// Asked once for the whole response: it cannot differ between sessions,
+	// and reading it per session would be the same answer at N times the cost.
+	//
+	// A failure here leaves the field false, which is the direction that makes
+	// the admin screen cautious rather than reassuring: the admin is told to
+	// check the class list before trusting an "Open" badge. The public page
+	// reaches its own verdict from its own read of the same table and is the
+	// actual gate; this only stops the panel from asserting something it has
+	// not verified.
+	var classesAvailable bool
+	if err := h.DB.QueryRow("SELECT EXISTS (SELECT 1 FROM classes)").Scan(&classesAvailable); err != nil {
+		log.Printf("could not check whether any classes exist, reporting admission as unavailable: %v", err)
+	}
+
 	rows, err := h.DB.Query("SELECT id, name, status, registration_open, created_at FROM academic_sessions ORDER BY id DESC")
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to fetch sessions")
@@ -51,6 +86,7 @@ func (h *AcademicSessionHandler) ListSessions(w http.ResponseWriter, r *http.Req
 			continue
 		}
 		s.Terms = make([]models.Term, 0)
+		s.ClassesAvailable = classesAvailable
 		sessions = append(sessions, s)
 	}
 	if err := rows.Err(); err != nil {
@@ -240,21 +276,41 @@ func (h *AcademicSessionHandler) SetRegistration(w http.ResponseWriter, r *http.
 	// helpers.RegistrationWindow and handlers/registration.go). Opening any
 	// other would advertise an intake the registration handler would not
 	// honour -- it always enrols into the active session.
+	//
+	// Opening also requires that the school has at least one class, for the
+	// same reason: the public form is built from the classes list, so with an
+	// empty classes table "registration open" stores a flag that refuses every
+	// applicant. That is the bug this precondition exists to stop -- the admin
+	// switched admission on, the panel confirmed "Open", and the public page
+	// told parents registration was unavailable. Folding it into the same
+	// UPDATE keeps the property that the check and the write cannot disagree.
 	var updatedID int
 	err = h.DB.QueryRow(`
 		UPDATE academic_sessions
 		SET registration_open = $1
-		WHERE id = $2 AND ($1 = FALSE OR status = 'active')
+		WHERE id = $2
+		  AND ($1 = FALSE OR (status = 'active' AND EXISTS (SELECT 1 FROM classes)))
 		RETURNING id
 	`, *req.Open, id).Scan(&updatedID)
 
 	if errors.Is(err, sql.ErrNoRows) {
-		// No row updated: either no such session, or an attempt to open one
-		// that is not active. The lookup runs only on this path, so the happy
-		// case stays a single round trip.
+		// No row updated: no such session, an attempt to open one that is not
+		// active, or an attempt to open admission at a school with no classes.
+		// Those need different words, so the lookup runs only on this path and
+		// the happy case stays a single round trip. It reads both facts in one
+		// query because either can be the reason.
 		var status string
-		if lookupErr := h.DB.QueryRow("SELECT status FROM academic_sessions WHERE id = $1", id).Scan(&status); lookupErr != nil {
+		var classesExist bool
+		if lookupErr := h.DB.QueryRow(
+			"SELECT status, EXISTS (SELECT 1 FROM classes) FROM academic_sessions WHERE id = $1", id,
+		).Scan(&status, &classesExist); lookupErr != nil {
 			writeJSONError(w, http.StatusNotFound, "Session not found")
+			return
+		}
+		if status == "active" && !classesExist {
+			writeJSONError(w, http.StatusConflict,
+				"The school has no classes set up, so the public application form would refuse every "+
+					"applicant. Add the school's classes on the Class Management page, then open admission.")
 			return
 		}
 		writeJSONError(w, http.StatusConflict,
