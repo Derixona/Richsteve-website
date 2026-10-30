@@ -22,25 +22,26 @@ export interface Person {
     child_reg_number?: string;
 }
 export function AccountRegistration() {
-    const [kind, setKind] = useState(page.Role === 'staff' || new URLSearchParams(window.location.search).get('category') === 'parent' ? 'parent' : 'teacher'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
+    const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
     async function save(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
         if (busy)
             return;
         const form = e.currentTarget;
         const d = new FormData(form);
-        const payload: Record<string, unknown> = { full_name: d.get('full_name'), email: d.get('email'), phone_number: d.get('phone_number') };
-        if (kind === 'teacher')
-            payload.employee_role = d.get('employee_role');
-        else
-            Object.assign(payload, { password: d.get('password'), child_reg_number: d.get('child_reg_number'), sms_consent: !!d.get('sms_consent') });
+        const payload = {
+            full_name: String(d.get('full_name') || '').trim(),
+            email: String(d.get('email') || '').trim(),
+            phone_number: String(d.get('phone_number') || '').trim(),
+            employee_role: String(d.get('employee_role') || 'Subject Teacher').trim()
+        };
         setBusy(true);
         setMessage('');
         setError('');
         try {
             const result = await request<{
                 message: string;
-            }>(`/${kind}/register`, 'POST', payload);
+            }>('/teacher/register', 'POST', payload);
             setMessage(result.message);
             form.reset();
         }
@@ -51,7 +52,45 @@ export function AccountRegistration() {
             setBusy(false);
         }
     }
-    return <div className="split"><section className="card"><h2>{kind === 'teacher' ? 'Register a teacher' : 'Add a parent'}</h2>{message && <Notice>{message}</Notice>}{error && <Notice error>{error}</Notice>}<form onSubmit={save}><fieldset disabled={busy}><legend className="sr-only">Account registration</legend>{page.Role === 'admin' && <Field label="Account type"><select value={kind} onChange={e => { setKind(e.target.value); setError(''); setMessage(''); }}><option value="teacher">Teacher</option><option value="parent">Parent</option></select></Field>}<Field label="Full name *"><input name="full_name" required autoComplete="off"/></Field><Field label="Email address *"><input name="email" type="email" required autoComplete="off"/></Field><Field label="Phone number *"><input name="phone_number" type="tel" required/></Field>{kind === 'teacher' ? <Field label="Employee role"><select name="employee_role" defaultValue="Subject Teacher"><option>Class Teacher</option><option>Subject Teacher</option><option>Admin Staff</option></select></Field> : <><Field label="Child registration number *"><input name="child_reg_number" required/></Field><Field label="Temporary password *"><input name="password" type="password" minLength={6} required autoComplete="new-password"/></Field><label className="check"><input name="sms_consent" type="checkbox"/> Parent agreed to receive SMS updates</label></>}<button type="submit">{busy ? 'Saving…' : kind === 'teacher' ? 'Register Teacher' : 'Save Parent'}</button></fieldset></form></section><aside className="notice"><h2>Account guidance</h2>{kind === 'teacher' ? <p>A one-time password is generated and emailed by the server. Subject assignments are managed from the Teachers page after registration.</p> : <p>An existing parent email links this child to that account without overwriting its password. Tick SMS consent only if the parent has agreed.</p>}<p>Students apply through the public admissions form and are admitted from Pending Registrations.</p><a href={href(page.Role === 'staff' ? '/admin-staff/pending-students' : '/admin/pending-students')}>Review pending applications →</a></aside></div>;
+    return (
+        <div className="split">
+            <section className="card">
+                <h2>Register a Teacher</h2>
+                {message && <Notice>{message}</Notice>}
+                {error && <Notice error>{error}</Notice>}
+                <form onSubmit={save}>
+                    <fieldset disabled={busy}>
+                        <legend className="sr-only">Teacher onboarding registration</legend>
+                        <Field label="Full name *">
+                            <input name="full_name" required autoComplete="off" placeholder="e.g. David Okon" />
+                        </Field>
+                        <Field label="Email address *">
+                            <input name="email" type="email" required autoComplete="off" placeholder="teacher@rccu.ng" />
+                        </Field>
+                        <Field label="Phone number *">
+                            <input name="phone_number" type="tel" required placeholder="08012345678" />
+                        </Field>
+                        <Field label="Employee role">
+                            <select name="employee_role" defaultValue="Subject Teacher">
+                                <option>Class Teacher</option>
+                                <option>Subject Teacher</option>
+                                <option>Admin Staff</option>
+                            </select>
+                        </Field>
+                        <button type="submit">{busy ? 'Saving…' : 'Register Teacher'}</button>
+                    </fieldset>
+                </form>
+            </section>
+            <aside className="notice">
+                <h2>Account guidance</h2>
+                <p>Teachers are onboarded by the school administrator.</p>
+                <p>Students apply through the public admissions form.</p>
+                <p>Parent/Guardian accounts are created through the student admission process and activated after the required verification.</p>
+                <p>A one-time password is generated and emailed by the server. Subject assignments are managed from the Teachers page after registration.</p>
+                <a href={href(page.Role === 'staff' ? '/admin-staff/pending-students' : '/admin/pending-students')}>Review pending applications →</a>
+            </aside>
+        </div>
+    );
 }
 interface StudentHistoryData {
     student: Person & {
@@ -270,7 +309,7 @@ export function Directory({ kind }: {
     const attendanceControl = (person: Person) => <label className="check"><input aria-label={`Mark ${person.full_name} present`} type="checkbox" checked={!!person.is_present} disabled={busy} onChange={e => attendance(person, e.target.checked)}/>{person.is_present ? 'Present' : 'Not marked'}</label>;
     return <div className="stack">{message && <Notice>{message}</Notice>}{error && !deleting && <Notice error>{error}</Notice>}<section className="card">
         <h2>{kind === 'teacher' ? 'Teaching team' : kind === 'student' ? 'Active student directory' : 'Parent directory'}</h2>
-        <div className="actions"><button className="secondary" disabled={resource.loading || busy} onClick={resource.reload}>Refresh</button>{kind !== 'student' && <a className="button" href={href(`/admin/registration${kind === 'parent' ? '?category=parent' : ''}`)}>Register account</a>}{kind === 'student' && <button className="secondary" disabled={!filtered.length || resource.loading} onClick={exportStudents}>Export CSV</button>}</div>
+        <div className="actions"><button className="secondary" disabled={resource.loading || busy} onClick={resource.reload}>Refresh</button>{kind === 'teacher' && <a className="button" href={href('/admin/onboard')}>Onboard</a>}{kind === 'student' && <button className="secondary" disabled={!filtered.length || resource.loading} onClick={exportStudents}>Export CSV</button>}</div>
         <div className="form-grid"><Field label="Search directory"><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, email or registration number"/></Field>{kind === 'student' && <Field label="Filter by class"><select value={classFilter} onChange={e => setClassFilter(e.target.value)}><option value="">All classes</option>{[...new Set(resource.data?.map(person => person.class).filter(Boolean))].sort().map(name => <option key={name} value={name}>{name}</option>)}</select></Field>}</div>
         <ResourceState resource={resource}/>
         {resource.data && (kind === 'teacher' ? <div className="teacher-list">{filtered.length ? filtered.map(person => <article className="teacher-card" key={person.id}><h3>{person.full_name}</h3><p>{person.employee_number} · {person.employee_role}<br/>{person.subject || 'Subject not assigned'}<br/>{person.email} · {person.phone_number || 'No phone provided'}</p>{attendanceControl(person)}{actions(person)}</article>) : <p>No teachers match your search.</p>}</div> : <Table label={`${kind} directory`} headers={['Name', 'Reference', 'Email / Phone', kind === 'student' ? 'Class / Session' : 'Child reference', 'Actions']} rows={filtered.map(person => [person.full_name, person.reg_number || person.employee_number || '—', <>{person.email}<br />{person.phone_number || '—'}</>, kind === 'student' ? `${person.class} · ${person.session}` : person.child_reg_number || 'See linked children', actions(person)])}/>)}</section>{detail && (kind === 'student' ? <StudentHistory id={detail.id} onClose={() => setDetail(null)}/> : <PersonDetail kind={kind} person={detail} onClose={() => setDetail(null)}/>)}{departing && <Departure student={departing} onClose={() => setDeparting(null)} onSaved={resource.reload}/>} {deleting && <Modal title={kind === 'student' ? 'Remove this student?' : `Delete this ${kind}?`} onClose={() => {

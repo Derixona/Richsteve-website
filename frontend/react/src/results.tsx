@@ -95,14 +95,50 @@ export function Results() {
 
             {loading && <p role="status">Loading published results…</p>}
             {error && (
-                <Notice error>
-                    {error}
-                    <p>
-                        <button className="secondary" onClick={() => setRetry(n => n + 1)}>
-                            Try again
-                        </button>
-                    </p>
-                </Notice>
+                error.includes('unable to view your result') || error.includes('Contact the admin office') ? (
+                    <div className="fee-restriction-result-container">
+                        <div className="fee-restriction-overlay-card">
+                            <div className="lock-icon-badge" aria-hidden="true">🔒</div>
+                            <h3>Fee Clearance Required</h3>
+                            <p className="fee-restriction-message">
+                                You are unable to view your result. Contact the admin office for more details.
+                            </p>
+                            <p className="fee-restriction-sub">
+                                Outstanding school fees must be cleared through the bursary before term results are unlocked.
+                            </p>
+                            <div className="fee-restriction-actions">
+                                <a href="/student/payment" className="pay-fees-btn">
+                                    Make Payment Online →
+                                </a>
+                            </div>
+                        </div>
+
+                        {/* Non-sensitive blurred placeholder skeleton behind the blur (NO real results rendered) */}
+                        <div className="blurred-skeleton-backdrop" aria-hidden="true">
+                            <div className="skeleton-sheet-header">
+                                <div className="skeleton-line title" />
+                                <div className="skeleton-line sub" />
+                            </div>
+                            <div className="skeleton-table">
+                                <div className="skeleton-row header" />
+                                <div className="skeleton-row" />
+                                <div className="skeleton-row" />
+                                <div className="skeleton-row" />
+                                <div className="skeleton-row" />
+                                <div className="skeleton-row" />
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    <Notice error>
+                        {error}
+                        <p>
+                            <button className="secondary" onClick={() => setRetry(n => n + 1)}>
+                                Try again
+                            </button>
+                        </p>
+                    </Notice>
+                )
             )}
 
             {!loading && !error && (child || !parent) && (
@@ -124,7 +160,10 @@ export function Results() {
                     <section className="card results-panel">
                         <h2>Academic results · {name}</h2>
                         {rows.length === 0 ? (
-                            <p>No published results yet. Check back once the school publishes this term’s results.</p>
+                            <div className="unpublished-result-banner">
+                                <p>Your result has not been published yet.</p>
+                                <small>Check back once your assigned class teacher compiles and publishes this term's results.</small>
+                            </div>
                         ) : (
                             <>
                                 <div className="print-controls">

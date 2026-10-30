@@ -10,7 +10,7 @@ import { StickyPaperCard } from './StickyPaper';
 import { CurvedGallery } from './CurvedGallery';
 import { EducationalParticleField } from './EducationalParticleField';
 import { ImageSlideshow, HOMEPAGE_HERO_SLIDES } from './ImageSlideshow';
-import { getStoredTheme } from './theme';
+import { ThemeProvider } from './theme';
 
 function Home() {
     return (
@@ -80,7 +80,7 @@ function Home() {
                             <h2>Rooted in community. Focused on possibility.</h2>
                             <p>Richsteve Academy brings nursery, primary and comprehensive college education together in Utonkon, Ado L.G.A., Benue State.</p>
                             <p>Our purpose is to help learners build knowledge, develop sound character and approach the future with confidence. Families and educators work together in a community that values growth.</p>
-                            
+
                             {/* Official School Mottos Presentation */}
                             <div className="school-mottos-card" aria-label="Official School Mottos">
                                 <div className="motto-block">
@@ -96,7 +96,7 @@ function Home() {
                         </div>
                         <StickyPaperCard rotation={-1.5} pinColor="gold" as="aside" className="notice">
                             <h3>A welcome from the proprietor</h3>
-                            <Photo name="proprietor.jpg" alt="Richsteve Academy proprietor" className="proprietor"/>
+                            <Photo name="proprietor.jpg" alt="Richsteve Academy proprietor" className="proprietor" />
                             <p>Welcome to the Richsteve Academy community. Explore our programmes, learn about admissions and discover how to begin your child’s application.</p>
                         </StickyPaperCard>
                     </section>
@@ -257,11 +257,11 @@ function App() {
     }
     return <Layout>{content}</Layout>;
 }
-if (page.Role) {
-    const earlyTheme = getStoredTheme();
-    document.documentElement.setAttribute('data-theme', earlyTheme);
-} else {
-    document.documentElement.setAttribute('data-theme', 'light');
-}
 document.title = `${page.Title || 'Welcome'} · Richsteve Academy`;
-createRoot(document.getElementById('root')!).render(<Boundary><App /></Boundary>);
+createRoot(document.getElementById('root')!).render(
+    <Boundary>
+        <ThemeProvider>
+            <App />
+        </ThemeProvider>
+    </Boundary>
+);

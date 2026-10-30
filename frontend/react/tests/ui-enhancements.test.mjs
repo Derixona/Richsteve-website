@@ -951,7 +951,7 @@ test('Phase 26.1: Authentication UI Enhancements (Button Text Animation, Registr
     assert.ok(cssSrc.includes('letterStaggerExit'));
 });
 
-test('Phase 27: Universal Dashboard Appearance System (Light/Dark Mode, Theme Persistence, Dropdown Menu)', () => {
+test('Phase 27 & Phase 31.12: Centralized Appearance System (Light/Dark Mode, One-Click Toggle, Device Sync, WCAG AA)', () => {
     const themeSrc = read('frontend/react/src/theme.tsx');
     const portalSrc = read('frontend/react/src/portal.tsx');
     const mainSrc = read('frontend/react/src/main.tsx');
@@ -960,6 +960,7 @@ test('Phase 27: Universal Dashboard Appearance System (Light/Dark Mode, Theme Pe
 
     // 1. Theme Provider and Core Functions
     assert.ok(themeSrc.includes('export type Theme = \'light\' | \'dark\''));
+    assert.ok(themeSrc.includes('export type ThemePreference = \'system\' | \'light\' | \'dark\''));
     assert.ok(themeSrc.includes('export function ThemeProvider'));
     assert.ok(themeSrc.includes('export function useTheme'));
     assert.ok(themeSrc.includes('export function ThemeToggle'));
@@ -969,38 +970,32 @@ test('Phase 27: Universal Dashboard Appearance System (Light/Dark Mode, Theme Pe
     assert.ok(themeSrc.includes('SunIcon'));
     assert.ok(themeSrc.includes('MoonIcon'));
 
-    // 2. User-Specific Theme Persistence & Global Fallback
+    // 2. Storage Keys & Device Preference
+    assert.ok(themeSrc.includes('rccu-theme-preference'));
     assert.ok(themeSrc.includes('rccu-dashboard-theme'));
-    assert.ok(themeSrc.includes('rccu-theme-student-'));
-    assert.ok(themeSrc.includes('rccu-theme-teacher-'));
     assert.ok(themeSrc.includes('localStorage.setItem'));
     assert.ok(themeSrc.includes('localStorage.getItem'));
+    assert.ok(themeSrc.includes('getSystemTheme'));
+    assert.ok(themeSrc.includes('prefers-color-scheme: dark'));
 
     // 3. Early Anti-Flash Theme Application
-    assert.ok(htmlSrc.includes('rccu-dashboard-theme'));
-    assert.ok(htmlSrc.includes('document.documentElement.setAttribute(\'data-theme\',t)'));
-    assert.ok(mainSrc.includes('getStoredTheme'));
-    assert.ok(mainSrc.includes('document.documentElement.setAttribute(\'data-theme\', earlyTheme)'));
+    assert.ok(htmlSrc.includes('rccu-theme-preference'));
+    assert.ok(htmlSrc.includes('document.documentElement.setAttribute(\'data-theme\''));
+    assert.ok(mainSrc.includes('<ThemeProvider>'));
 
     // 4. Portal Dashboard Integration
-    assert.ok(portalSrc.includes('<ThemeProvider>'));
-    assert.ok(portalSrc.includes('<PortalContent />'));
+    assert.ok(portalSrc.includes('<ThemeProvider>') || mainSrc.includes('<ThemeProvider>'));
     assert.ok(portalSrc.includes('data-theme={theme}'));
     assert.ok(portalSrc.includes('<ThemeToggle />'));
     assert.ok(portalSrc.includes('portal-topbar-actions'));
 
-    // 5. Compact Appearance Dropdown Menu & Accessibility
-    assert.ok(themeSrc.includes('APPEARANCE'));
-    assert.ok(themeSrc.includes('Light Mode'));
-    assert.ok(themeSrc.includes('Dark Mode'));
-    assert.ok(themeSrc.includes('role="menu"'));
-    assert.ok(themeSrc.includes('role="menuitemradio"'));
-    assert.ok(themeSrc.includes('aria-checked={theme === \'light\'}'));
-    assert.ok(themeSrc.includes('aria-checked={theme === \'dark\'}'));
-    assert.ok(themeSrc.includes('aria-haspopup="true"'));
-    assert.ok(themeSrc.includes('aria-expanded={isOpen}'));
-    assert.ok(themeSrc.includes('appearance-check'));
-    assert.ok(themeSrc.includes('Escape'));
+    // 5. One-Click Icon Toggle & Settings Device Sync
+    assert.ok(themeSrc.includes('appearance-toggle-btn'));
+    assert.ok(themeSrc.includes('Switch to dark mode'));
+    assert.ok(themeSrc.includes('Switch to light mode'));
+    assert.ok(themeSrc.includes('AppearanceSettings'));
+    assert.ok(themeSrc.includes('Use device appearance'));
+    assert.ok(portalSrc.includes('<AppearanceSettings />'));
 
     // 6. CSS Design Tokens & Palette Specifications
     assert.ok(cssSrc.includes('[data-theme="light"]'));
@@ -1021,7 +1016,6 @@ test('Phase 27: Universal Dashboard Appearance System (Light/Dark Mode, Theme Pe
     assert.ok(cssSrc.includes('.appearance-toggle-btn'));
     assert.ok(cssSrc.includes('min-width: 44px;'));
     assert.ok(cssSrc.includes('min-height: 44px;'));
-    assert.ok(cssSrc.includes('.appearance-dropdown'));
 });
 
 test('Phase 28: Intelligent Student First-Time Login Setup (Scenario A, Scenario B, Square Preview, Server-Side Enforcement)', () => {
@@ -1090,5 +1084,221 @@ test('Phase 28: Intelligent Student First-Time Login Setup (Scenario A, Scenario
     assert.ok(mainSrc.includes('RequireStudentOnboardingComplete'));
 });
 
+test('Phase 29: RCCU Academic Management System (Class Teachers, CA, Result Prep, Fee Restriction, Notices)', () => {
+    const portalSrc = read('frontend/react/src/portal.tsx');
+    const academicSrc = read('frontend/react/src/AcademicManagement.tsx');
+    const resultsSrc = read('frontend/react/src/results.tsx');
+    const resultGoSrc = read('backend/handlers/result.go');
+    const caGoSrc = read('backend/handlers/continuous_assessment.go');
+    const teacherGoSrc = read('backend/handlers/teacher_assignments.go');
+    const noticesGoSrc = read('backend/handlers/notices.go');
+
+    // 1. Menu restructuring: Admin/Staff result editing & standalone parent creation removed
+    assert.ok(!portalSrc.includes("['Registration', 'registration']"));
+    assert.ok(!portalSrc.includes("['Add Parent', 'add-parent']"));
+    assert.ok(!portalSrc.includes("['Result Review', 'results']"));
+    assert.ok(!portalSrc.includes("['Result Review', 'result-entry']"));
+
+    // 2. Teacher academic navigation items added
+    assert.ok(portalSrc.includes("['My Class'"));
+    assert.ok(portalSrc.includes("['Attendance'"));
+    assert.ok(portalSrc.includes("['Continuous Assessment'"));
+    assert.ok(portalSrc.includes("['Class CA Review'"));
+    assert.ok(portalSrc.includes("['Result Preparation'"));
+    assert.ok(portalSrc.includes("['Publish Results'"));
+
+    // 3. AcademicManagement component implementations
+    assert.ok(academicSrc.includes('TeacherMyClass'));
+    assert.ok(academicSrc.includes('TeacherAttendance'));
+    assert.ok(academicSrc.includes('TeacherContinuousAssessment'));
+    assert.ok(academicSrc.includes('TeacherClassCAReview'));
+    assert.ok(academicSrc.includes('TeacherResultPreparation'));
+    assert.ok(academicSrc.includes('TeacherPublishResults'));
+
+    // 4. CA score entry restrictions (only assigned subjects editable, unassigned disabled)
+    assert.ok(academicSrc.includes('sub.is_editable ? \'Editable\' : \'Read Only\''));
+    assert.ok(academicSrc.includes('disabled={!sub.is_editable || isBusy}'));
+    assert.ok(academicSrc.includes('CLASS CA REVIEW'));
+    assert.ok(academicSrc.includes('Send to Result Sheet'));
+
+    // 5. Result publication: strictly Class Teacher responsibility
+    assert.ok(academicSrc.includes('PUBLISH CLASS RESULTS'));
+    assert.ok(academicSrc.includes('Confirm Result Publication'));
+    assert.ok(resultGoSrc.includes('TeacherIsClassTeacher'));
+    assert.ok(resultGoSrc.includes('cannot publish its results'));
+
+    // 6. Outstanding fee restrictions and messaging
+    assert.ok(resultGoSrc.includes('You are unable to view your result. Contact the admin office for more details.'));
+    assert.ok(resultsSrc.includes('You are unable to view your result. Contact the admin office for more details.'));
+    assert.ok(resultsSrc.includes('fee-restriction-result-container'));
+    assert.ok(resultsSrc.includes('blurred-skeleton-backdrop'));
+    assert.ok(resultsSrc.includes('Your result has not been published yet.'));
+
+    // 7. Digital Noticeboard 7-day expiration
+    assert.ok(noticesGoSrc.includes('INTERVAL \'7 days\''));
+    assert.ok(noticesGoSrc.includes('expires_at > NOW()'));
+});
+
+test('Phase 29.1: Student Attendance UI Redesign & Dark Mode Global Correction', () => {
+    const studentAttendanceSrc = read('frontend/react/src/StudentAttendancePage.tsx');
+    const portalSrc = read('frontend/react/src/portal.tsx');
+    const cssSrc = read('frontend/react/src/styles.css');
+
+    // 1. Student portal navigation includes My Attendance
+    assert.ok(portalSrc.includes("['My Attendance'"));
+    assert.ok(portalSrc.includes('StudentAttendancePage'));
+
+    // 2. Reference layout elements (My Attendance header, tooltip, 5 stat cards)
+    assert.ok(studentAttendanceSrc.includes('My Attendance'));
+    assert.ok(studentAttendanceSrc.includes('Track your programme attendance records and streaks'));
+    assert.ok(studentAttendanceSrc.includes('info-tooltip-badge'));
+    assert.ok(studentAttendanceSrc.includes('Overall Rate'));
+    assert.ok(studentAttendanceSrc.includes('Days Present'));
+    assert.ok(studentAttendanceSrc.includes('Days Absent'));
+    assert.ok(studentAttendanceSrc.includes('Current Streak'));
+    assert.ok(studentAttendanceSrc.includes('Best Streak'));
+
+    // 3. Monthly calendar strip and grid
+    assert.ok(studentAttendanceSrc.includes('attendance-calendar-panel'));
+    assert.ok(studentAttendanceSrc.includes('calendar-month-subtext'));
+    assert.ok(studentAttendanceSrc.includes('Present'));
+    assert.ok(studentAttendanceSrc.includes('Absent'));
+    assert.ok(studentAttendanceSrc.includes('streak'));
+    assert.ok(studentAttendanceSrc.includes('Sun'));
+    assert.ok(studentAttendanceSrc.includes('Mon'));
+    assert.ok(studentAttendanceSrc.includes('Tue'));
+    assert.ok(studentAttendanceSrc.includes('Wed'));
+    assert.ok(studentAttendanceSrc.includes('Thu'));
+    assert.ok(studentAttendanceSrc.includes('Fri'));
+    assert.ok(studentAttendanceSrc.includes('Sat'));
+
+    // 4. Day detail modal with Morning/Closing breakdown
+    assert.ok(studentAttendanceSrc.includes('Morning Session'));
+    assert.ok(studentAttendanceSrc.includes('Closing Session'));
+
+    // 5. CSS styles for Attendance UI & Global Dark Mode contrast
+    assert.ok(cssSrc.includes('.student-attendance-container'));
+    assert.ok(cssSrc.includes('.attendance-stats-grid'));
+    assert.ok(cssSrc.includes('.cal-day-cell.day-present'));
+    assert.ok(cssSrc.includes('.cal-day-cell.day-absent'));
+    assert.ok(cssSrc.includes('[data-theme="dark"] .attendance-heading'));
+    assert.ok(cssSrc.includes('[data-theme="dark"] .attendance-calendar-panel'));
+    assert.ok(cssSrc.includes('[data-theme="dark"] .stat-value'));
+    assert.ok(cssSrc.includes('[data-theme="dark"] .fee-restriction-result-container'));
+});
 
 
+
+
+
+test('Phase 31.11: RCCU Admin Portal UI/UX and Onboarding Corrections', () => {
+    const portalSrc = read('frontend/react/src/portal.tsx');
+    const peopleSrc = read('frontend/react/src/people.tsx');
+    const cssSrc = read('frontend/react/src/styles.css');
+
+    // 1. Admin sidebar contains Onboard between Dashboard and Students
+    assert.ok(portalSrc.includes("['Onboard', 'onboard']"), 'Admin sidebar must contain Onboard');
+    assert.match(portalSrc, /\['Dashboard',\s*'dashboard'\],\s*\['Onboard',\s*'onboard'\],\s*\['Students',\s*'students'\]/);
+
+    // 2. Unauthorized roles (staff, teacher, student, parent) do not have Onboard
+    const staffMenuMatch = portalSrc.match(/staff:\s*\[([\s\S]*?)\]/);
+    assert.ok(staffMenuMatch && !staffMenuMatch[1].includes("'onboard'"), 'Staff must not have Onboard');
+    const teacherMenuMatch = portalSrc.match(/teacher:\s*\[([\s\S]*?)\]/);
+    assert.ok(teacherMenuMatch && !teacherMenuMatch[1].includes("'onboard'"), 'Teacher must not have Onboard');
+    const studentMenuMatch = portalSrc.match(/student:\s*\[([\s\S]*?)\]/);
+    assert.ok(studentMenuMatch && !studentMenuMatch[1].includes("'onboard'"), 'Student must not have Onboard');
+    const parentMenuMatch = portalSrc.match(/parent:\s*\[([\s\S]*?)\]/);
+    assert.ok(parentMenuMatch && !parentMenuMatch[1].includes("'onboard'"), 'Parent must not have Onboard');
+
+    // 3. Onboard is Teacher Registration only (no Parent option or selector)
+    assert.ok(peopleSrc.includes('Register a Teacher'), 'Onboard must display Register a Teacher');
+    assert.ok(!peopleSrc.includes('<option value="parent">Parent</option>'), 'Parent option must be absent');
+    assert.ok(!peopleSrc.includes('Account type'), 'Account type dropdown must be removed');
+    assert.ok(peopleSrc.includes('/teacher/register'), 'Must call /teacher/register');
+
+    // 4. Account guidance updated
+    assert.ok(peopleSrc.includes('Teachers are onboarded by the school administrator.'));
+    assert.ok(peopleSrc.includes('Students apply through the public admissions form.'));
+    assert.ok(peopleSrc.includes('Parent/Guardian accounts are created through the student admission process and activated after the required verification.'));
+    assert.ok(peopleSrc.includes('Review pending applications →'));
+
+    // 5. Dark mode Quick Actions contrast and chart styling
+    assert.ok(cssSrc.includes('[data-theme="dark"] .portal .button.secondary'));
+    assert.ok(cssSrc.includes('[data-theme="dark"] .portal .column-chart i'));
+    assert.ok(cssSrc.includes('[data-theme="dark"] .portal .score-bars i'));
+});
+
+test('Phase 31.12: Theme System Architecture, Admin Onboard & Database Safety Verification', () => {
+    const themeSrc = read('frontend/react/src/theme.tsx');
+    const portalSrc = read('frontend/react/src/portal.tsx');
+    const mainSrc = read('frontend/react/src/main.tsx');
+    const componentsSrc = read('frontend/react/src/components.tsx');
+    const htmlSrc = read('frontend/react/index.html');
+    const cssSrc = read('frontend/react/src/styles.css');
+    const backendGoSrc = read('backend/helpers/academic_management.go');
+
+    // 1-4: Theme Preference States and Device Detection
+    assert.ok(themeSrc.includes('type ThemePreference = \'system\' | \'light\' | \'dark\''), 'Supports system, light, dark preferences');
+    assert.ok(themeSrc.includes('getSystemTheme()'), 'Detects device theme');
+    assert.ok(themeSrc.includes('prefers-color-scheme: dark'), 'Queries prefers-color-scheme');
+    assert.ok(themeSrc.includes('mediaQuery.addEventListener'), 'Attaches real-time mediaQuery listener');
+
+    // 5-10: One-Click Icon Toggle (Strictly NO Dropdown, NO Select)
+    assert.ok(!themeSrc.includes('role="menu"'), 'Strictly no dropdown menu');
+    assert.ok(!themeSrc.includes('role="menuitemradio"'), 'Strictly no radio menu items');
+    assert.ok(!themeSrc.includes('<select'), 'Strictly no select element in ThemeToggle');
+    assert.ok(themeSrc.includes('Switch to dark mode'), 'Accessible label to switch to dark mode');
+    assert.ok(themeSrc.includes('Switch to light mode'), 'Accessible label to switch to light mode');
+    assert.ok(themeSrc.includes('toggleTheme'), 'Direct one-click toggle function');
+
+    // 11-13: Persistence & Restore Device Appearance
+    assert.ok(themeSrc.includes('rccu-theme-preference'), 'Persists in rccu-theme-preference');
+    assert.ok(themeSrc.includes('resetToSystem'), 'Provides resetToSystem action');
+    assert.ok(themeSrc.includes('Use device appearance'), 'Renders Use device appearance button');
+    assert.ok(portalSrc.includes('<AppearanceSettings />'), 'Settings page mounts AppearanceSettings');
+
+    // 14-16: Anti-Flash and Global Coverage Across Public and Portals
+    assert.ok(htmlSrc.includes('rccu-theme-preference'), 'index.html anti-flash checks rccu-theme-preference');
+    assert.ok(htmlSrc.includes('prefers-color-scheme: dark'), 'index.html anti-flash checks device media query');
+    assert.ok(mainSrc.includes('<ThemeProvider>'), 'Root main.tsx mounts ThemeProvider for all pages');
+    assert.ok(!componentsSrc.includes('<ThemeToggle'), 'Phase 31.14: Public site-header strictly does not include ThemeToggle');
+    assert.ok(portalSrc.includes('<ThemeToggle />'), 'Dashboard topbar retains ThemeToggle');
+
+    // 17-20: Admin Onboarding and Role Separation
+    assert.match(portalSrc, /\['Dashboard',\s*'dashboard'\],\s*\['Onboard',\s*'onboard'\]/);
+    assert.ok(portalSrc.includes("page.Path === '/admin/onboard'"));
+    assert.ok(portalSrc.includes("page.Path === '/admin/registration'"));
+
+    // 21-25: Visual Contrast, Autofill Padding, and Chart Label Clarity
+    assert.ok(cssSrc.includes('padding-left: 54px !important;'), 'Login field has 54px padding to avoid icon overlap');
+    assert.ok(cssSrc.includes('.auth-input-field:-moz-autofill'), 'Firefox autofill styling preserved');
+    assert.ok(cssSrc.includes('[data-theme="dark"] .portal .column-chart strong'), 'Chart strong labels highlighted in dark mode');
+    assert.ok(cssSrc.includes('[data-theme="dark"] .portal .score-bars > div span'), 'Score bars text readable in dark mode');
+
+    // 26-30: Database Safety & Controlled Migrations
+    assert.ok(backendGoSrc.includes('DISABLE_RUNTIME_SCHEMA_FALLBACK'), 'Academic management DDL gated against silent production execution');
+});
+
+test('Phase 31.15: RCCU Onboard Routing and Navigation Fixes', () => {
+    const portalSrc = read('frontend/react/src/portal.tsx');
+    const peopleSrc = read('frontend/react/src/people.tsx');
+    const mainGoSrc = read('backend/main.go');
+    const pagesGoSrc = read('backend/handlers/pages.go');
+
+    // 1. Onboard sidebar routing and canonical path
+    assert.match(portalSrc, /\['Dashboard',\s*'dashboard'\],\s*\['Onboard',\s*'onboard'\]/);
+    assert.ok(portalSrc.includes("cleanCurrentPath === '/admin/onboard'"));
+    assert.ok(mainGoSrc.includes('r.Handle("/admin/onboard", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.Onboard))))'));
+
+    // 2. Legacy /admin/registration 301 redirect
+    assert.ok(pagesGoSrc.includes('http.Redirect(w, r, "/admin/onboard", http.StatusMovedPermanently)'));
+
+    // 3. Parents page has NO "Register account" button
+    assert.ok(!peopleSrc.includes("category=parent"), 'No parent registration URL on parents page');
+
+    // 4. Teachers page has "Onboard" button pointing to /admin/onboard
+    assert.ok(peopleSrc.includes("kind === 'teacher' && <a className=\"button\" href={href('/admin/onboard')}>Onboard</a>"), 'Teachers page must render Onboard button linking to /admin/onboard');
+
+    // 5. Backend teacher registration strictly requires admin role
+    assert.ok(mainGoSrc.includes('protected.Handle("/teacher/register", middleware.RequireRole("admin")'), 'Teacher registration must strictly require admin role');
+});

@@ -96,4 +96,9 @@ type Student struct {
 	// student who existed before SMS did is opted out, and opting in is an act
 	// the applicant performs rather than one the school assumes.
 	SMSConsent bool `json:"sms_consent" db:"sms_consent"`
+
+	GuardianName         string `json:"guardian_name,omitempty" db:"guardian_name"`
+	GuardianEmail        string `json:"guardian_email,omitempty" db:"guardian_email"`
+	GuardianPhone        string `json:"guardian_phone,omitempty" db:"guardian_phone"`
+	GuardianRelationship string `json:"guardian_relationship,omitempty" db:"guardian_relationship"`
 }

@@ -3,6 +3,7 @@ package helpers
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -13,6 +14,12 @@ import (
 func EnsureAdminCredentialsTable(db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("database is not configured")
+	}
+
+	// In production, database schema changes must be applied via explicit, controlled
+	// migrations rather than silent runtime fallback DDL.
+	if os.Getenv("DISABLE_RUNTIME_SCHEMA_FALLBACK") == "true" || os.Getenv("APP_ENV") == "production" {
+		return nil
 	}
 	_, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS admin_credentials (

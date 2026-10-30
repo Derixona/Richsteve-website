@@ -499,3 +499,269 @@ func (h *ResultHandler) GetMyTeachingAssignments(w http.ResponseWriter, r *http.
 		"count":       len(assignments),
 	})
 }
+
+// TeacherIsClassTeacher reports whether the teacher holds the class teacher assignment for a class.
+func TeacherIsClassTeacher(db *sql.DB, teacherID, classID int) (bool, error) {
+	if db == nil || teacherID <= 0 || classID <= 0 {
+		return false, nil
+	}
+	var exists bool
+	err := db.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1 FROM class_teacher_assignments
+			WHERE teacher_id = $1 AND class_id = $2
+		)
+	`, teacherID, classID).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+// AssignClassTeacher assigns a teacher as the primary class teacher for a class. Admin only.
+func (h *ResultHandler) AssignClassTeacher(w http.ResponseWriter, r *http.Request) {
+	role, _ := middleware.RoleFromContext(r)
+	if role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Only the main admin can assign class teachers")
+		return
+	}
+	adminID, _ := middleware.UserIDFromContext(r)
+
+	var req struct {
+		ClassID   int `json:"class_id"`
+		TeacherID int `json:"teacher_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if req.ClassID <= 0 || req.TeacherID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Class ID and Teacher ID are required")
+		return
+	}
+
+	var teacherExists bool
+	if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM teachers WHERE id = $1 AND role = 'teacher')", req.TeacherID).Scan(&teacherExists); err != nil || !teacherExists {
+		writeJSONError(w, http.StatusBadRequest, "Invalid teacher")
+		return
+	}
+	var classExists bool
+	if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM classes WHERE id = $1)", req.ClassID).Scan(&classExists); err != nil || !classExists {
+		writeJSONError(w, http.StatusBadRequest, "Invalid class")
+		return
+	}
+
+	_, err := h.DB.Exec(`
+		INSERT INTO class_teacher_assignments (teacher_id, class_id, created_by)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (class_id) DO UPDATE SET
+			teacher_id = EXCLUDED.teacher_id,
+			created_by = EXCLUDED.created_by,
+			created_at = NOW()
+	`, req.TeacherID, req.ClassID, adminID)
+	if err != nil {
+		log.Printf("failed to assign class teacher (class %d, teacher %d): %v", req.ClassID, req.TeacherID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to assign class teacher")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message":    "Class teacher assigned successfully",
+		"class_id":   req.ClassID,
+		"teacher_id": req.TeacherID,
+	})
+}
+
+// DeleteClassTeacherAssignment removes a class teacher assignment. Admin only.
+func (h *ResultHandler) DeleteClassTeacherAssignment(w http.ResponseWriter, r *http.Request) {
+	role, _ := middleware.RoleFromContext(r)
+	if role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Only the main admin can remove class teacher assignments")
+		return
+	}
+
+	raw := mux.Vars(r)["classID"]
+	classID, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || classID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "A valid class ID is required")
+		return
+	}
+
+	res, err := h.DB.Exec("DELETE FROM class_teacher_assignments WHERE class_id = $1", classID)
+	if err != nil {
+		log.Printf("failed to remove class teacher assignment for class %d: %v", classID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to remove class teacher assignment")
+		return
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		writeJSONError(w, http.StatusNotFound, "No class teacher assignment found for this class")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message":  "Class teacher assignment removed",
+		"class_id": classID,
+	})
+}
+
+// GetClassTeacherAssignments lists all class teacher assignments across the school.
+func (h *ResultHandler) GetClassTeacherAssignments(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.DB.Query(`
+		SELECT cta.id, cta.class_id, c.name, cta.teacher_id, t.full_name, t.employee_number,
+		       COALESCE(cta.created_by, ''), cta.created_at
+		FROM class_teacher_assignments cta
+		JOIN classes  c ON c.id = cta.class_id
+		JOIN teachers t ON t.id = cta.teacher_id
+		ORDER BY c.id
+	`)
+	if err != nil {
+		log.Printf("failed to query class teacher assignments: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load class teacher assignments")
+		return
+	}
+	defer rows.Close()
+
+	type classTeacherRow struct {
+		ID             int    `json:"id"`
+		ClassID        int    `json:"class_id"`
+		ClassName      string `json:"class_name"`
+		TeacherID      int    `json:"teacher_id"`
+		TeacherName    string `json:"teacher_name"`
+		EmployeeNumber string `json:"employee_number"`
+		CreatedBy      string `json:"created_by"`
+		CreatedAt      string `json:"created_at"`
+	}
+
+	list := make([]classTeacherRow, 0)
+	for rows.Next() {
+		var row classTeacherRow
+		var createdAt interface{}
+		if err := rows.Scan(&row.ID, &row.ClassID, &row.ClassName, &row.TeacherID, &row.TeacherName, &row.EmployeeNumber, &row.CreatedBy, &createdAt); err != nil {
+			log.Printf("failed to scan class teacher assignment: %v", err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to load class teacher assignments")
+			return
+		}
+		list = append(list, row)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(list)
+}
+
+// GetMyClass returns the class information and student roster for the calling class teacher.
+func (h *ResultHandler) GetMyClass(w http.ResponseWriter, r *http.Request) {
+	teacherID, ok := teacherIDFromRequest(h.DB, r)
+	if !ok {
+		writeJSONError(w, http.StatusForbidden, "Only an authenticated teacher can view My Class")
+		return
+	}
+
+	var classID int
+	var className string
+	err := h.DB.QueryRow(`
+		SELECT c.id, c.name
+		FROM class_teacher_assignments cta
+		JOIN classes c ON c.id = cta.class_id
+		WHERE cta.teacher_id = $1
+	`, teacherID).Scan(&classID, &className)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusForbidden, "You are not assigned as a class teacher for any class")
+			return
+		}
+		log.Printf("failed to query My Class for teacher %d: %v", teacherID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load your assigned class")
+		return
+	}
+
+	// Fetch student roster strictly for this class
+	rows, err := h.DB.Query(`
+		SELECT s.id, s.full_name, s.reg_number, COALESCE(s.gender, ''), s.class, s.status,
+		       EXISTS(SELECT 1 FROM results r WHERE r.student_id = s.id AND r.is_published = TRUE) AS has_published
+		FROM students s
+		WHERE s.class = $1 AND s.status = 'active'
+		ORDER BY s.full_name
+	`, className)
+	if err != nil {
+		log.Printf("failed to query students for class %s: %v", className, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load class roster")
+		return
+	}
+	defer rows.Close()
+
+	type rosterStudent struct {
+		ID           int    `json:"id"`
+		FullName     string `json:"full_name"`
+		RegNumber    string `json:"reg_number"`
+		Gender       string `json:"gender"`
+		Class        string `json:"class"`
+		Status       string `json:"status"`
+		HasPublished bool   `json:"has_published_results"`
+	}
+
+	students := make([]rosterStudent, 0)
+	for rows.Next() {
+		var s rosterStudent
+		if err := rows.Scan(&s.ID, &s.FullName, &s.RegNumber, &s.Gender, &s.Class, &s.Status, &s.HasPublished); err != nil {
+			log.Printf("failed to scan student for My Class: %v", err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to read student roster")
+			return
+		}
+		students = append(students, s)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"class_id":      classID,
+		"class_name":    className,
+		"student_count": len(students),
+		"students":      students,
+	})
+}
+
+// GetTeacherRoleStatus returns the dynamic responsibilities for the calling teacher.
+func (h *ResultHandler) GetTeacherRoleStatus(w http.ResponseWriter, r *http.Request) {
+	teacherID, ok := teacherIDFromRequest(h.DB, r)
+	if !ok {
+		writeJSONError(w, http.StatusForbidden, "Only a teacher can check teacher role status")
+		return
+	}
+
+	var classID int
+	var className string
+	var isClassTeacher bool
+	err := h.DB.QueryRow(`
+		SELECT c.id, c.name
+		FROM class_teacher_assignments cta
+		JOIN classes c ON c.id = cta.class_id
+		WHERE cta.teacher_id = $1
+	`, teacherID).Scan(&classID, &className)
+	if err == nil {
+		isClassTeacher = true
+	}
+
+	var subjectCount int
+	_ = h.DB.QueryRow("SELECT COUNT(*) FROM teacher_assignments WHERE teacher_id = $1", teacherID).Scan(&subjectCount)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"teacher_id":               teacherID,
+		"is_class_teacher":         isClassTeacher,
+		"class_teacher_class_id":   classID,
+		"class_teacher_class_name": className,
+		"is_subject_teacher":       subjectCount > 0,
+		"subject_assignment_count": subjectCount,
+		"can_publish_results":      isClassTeacher,
+		"can_record_attendance":    isClassTeacher,
+		"can_review_ca":            isClassTeacher,
+	})
+}
+

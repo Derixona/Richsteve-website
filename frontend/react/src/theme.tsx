@@ -2,86 +2,108 @@ import {
     createContext,
     useContext,
     useEffect,
-    useRef,
     useState,
-    type ReactNode,
-    type KeyboardEvent as ReactKeyboardEvent
+    type ReactNode
 } from 'react';
-import { page } from './types';
 
 export type Theme = 'light' | 'dark';
+export type ThemePreference = 'system' | 'light' | 'dark';
 
 export interface ThemeContextValue {
     theme: Theme;
+    resolvedTheme: Theme;
+    themePreference: ThemePreference;
     setTheme: (theme: Theme) => void;
+    setThemePreference: (pref: ThemePreference) => void;
     toggleTheme: () => void;
+    resetToSystem: () => void;
 }
 
-export const ThemeContext = createContext<ThemeContextValue>({
-    theme: 'light',
-    setTheme: () => {},
-    toggleTheme: () => {},
-});
+export const THEME_STORAGE_KEY = 'rccu-theme-preference';
+export const LEGACY_STORAGE_KEY = 'rccu-dashboard-theme';
 
 /**
  * Returns a user-specific storage key when an authenticated identity exists.
- * Does not expose sensitive account information (passwords, tokens, emails).
- * Falls back to 'rccu-dashboard-theme'.
+ * Retained for backward-compatibility.
  */
 export function getUserThemeKey(): string {
-    if (typeof window === 'undefined') return 'rccu-dashboard-theme';
-    try {
-        if (page?.Student?.id) {
-            return `rccu-theme-student-${page.Student.id}`;
-        }
-        if (page?.Teacher?.employee_number) {
-            return `rccu-theme-teacher-${page.Teacher.employee_number}`;
-        }
-        if (page?.Role && page?.ProfileName) {
-            const cleanName = page.ProfileName.replace(/[^a-zA-Z0-9_-]/g, '_');
-            return `rccu-theme-${page.Role}-${cleanName}`;
-        }
-    } catch {
-        // Fallback safely
-    }
-    return 'rccu-dashboard-theme';
+    return THEME_STORAGE_KEY;
 }
 
 /**
- * Retrieves the stored appearance theme. Checks user-specific preference first,
- * then global fallback, defaulting to 'light'.
+ * Backward-compatible helper returning the stored theme or resolved theme.
  */
 export function getStoredTheme(): Theme {
-    if (typeof window === 'undefined') return 'light';
-    try {
-        const userKey = getUserThemeKey();
-        const userTheme = localStorage.getItem(userKey);
-        if (userTheme === 'light' || userTheme === 'dark') {
-            return userTheme;
-        }
-        const globalTheme = localStorage.getItem('rccu-dashboard-theme');
-        if (globalTheme === 'light' || globalTheme === 'dark') {
-            return globalTheme;
-        }
-    } catch {
-        // LocalStorage may be blocked or restricted
-    }
-    return 'light';
+    const manual = getStoredManualPreference();
+    return manual || getSystemTheme();
 }
 
 /**
- * Persists the selected appearance theme to localStorage and updates DOM root attributes.
+ * Backward-compatible helper persisting the theme.
  */
 export function saveTheme(theme: Theme): void {
     if (typeof window === 'undefined') return;
     try {
-        const userKey = getUserThemeKey();
-        localStorage.setItem(userKey, theme);
-        localStorage.setItem('rccu-dashboard-theme', theme);
+        localStorage.setItem(THEME_STORAGE_KEY, theme);
+        localStorage.setItem(LEGACY_STORAGE_KEY, theme);
         document.documentElement.setAttribute('data-theme', theme);
-    } catch {
-        // Handle localStorage restrictions gracefully
+    } catch { }
+}
+
+export const ThemeContext = createContext<ThemeContextValue>({
+    theme: 'light',
+    resolvedTheme: 'light',
+    themePreference: 'system',
+    setTheme: () => { },
+    setThemePreference: () => { },
+    toggleTheme: () => { },
+    resetToSystem: () => { },
+});
+
+/**
+ * Detects whether the host operating system / browser currently prefers dark mode.
+ */
+export function getSystemTheme(): Theme {
+    if (typeof window === 'undefined' || !window.matchMedia) {
+        return 'light';
     }
+    try {
+        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch {
+        return 'light';
+    }
+}
+
+/**
+ * Reads manual preference from localStorage.
+ * Returns null if no explicit preference is set, indicating 'system' mode.
+ */
+export function getStoredManualPreference(): Theme | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const pref = localStorage.getItem(THEME_STORAGE_KEY);
+        if (pref === 'light' || pref === 'dark') {
+            return pref;
+        }
+        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy === 'light' || legacy === 'dark') {
+            return legacy;
+        }
+    } catch {
+        // Storage restricted
+    }
+    return null;
+}
+
+/**
+ * Resolves initial theme and preference state.
+ */
+export function getInitialThemeState(): { preference: ThemePreference; resolved: Theme } {
+    const manual = getStoredManualPreference();
+    if (manual) {
+        return { preference: manual, resolved: manual };
+    }
+    return { preference: 'system', resolved: getSystemTheme() };
 }
 
 /**
@@ -89,30 +111,102 @@ export function saveTheme(theme: Theme): void {
  * as early as module load.
  */
 if (typeof document !== 'undefined') {
-    const initial = getStoredTheme();
-    document.documentElement.setAttribute('data-theme', initial);
+    const { resolved } = getInitialThemeState();
+    document.documentElement.setAttribute('data-theme', resolved);
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-    const [theme, setThemeState] = useState<Theme>(() => getStoredTheme());
+    const [themePreference, setThemePreferenceState] = useState<ThemePreference>(() => {
+        const manual = getStoredManualPreference();
+        return manual ? manual : 'system';
+    });
 
-    const setTheme = (nextTheme: Theme) => {
-        setThemeState(nextTheme);
-        saveTheme(nextTheme);
-    };
+    const [resolvedTheme, setResolvedTheme] = useState<Theme>(() => {
+        const manual = getStoredManualPreference();
+        return manual ? manual : getSystemTheme();
+    });
 
-    const toggleTheme = () => {
-        setTheme(theme === 'dark' ? 'light' : 'dark');
-    };
-
-    // Keep DOM attribute synchronized immediately
+    // Real-time listener for OS/device prefers-color-scheme changes when in system mode
     useEffect(() => {
-        document.documentElement.setAttribute('data-theme', theme);
-        saveTheme(theme);
-    }, [theme]);
+        if (typeof window === 'undefined' || !window.matchMedia) return;
+
+        const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+        const handleChange = (e: MediaQueryListEvent) => {
+            if (themePreference === 'system') {
+                const newSystem = e.matches ? 'dark' : 'light';
+                setResolvedTheme(newSystem);
+            }
+        };
+
+        if (mediaQuery.addEventListener) {
+            mediaQuery.addEventListener('change', handleChange);
+        } else if ((mediaQuery as any).addListener) {
+            (mediaQuery as any).addListener(handleChange);
+        }
+
+        return () => {
+            if (mediaQuery.removeEventListener) {
+                mediaQuery.removeEventListener('change', handleChange);
+            } else if ((mediaQuery as any).removeListener) {
+                (mediaQuery as any).removeListener(handleChange);
+            }
+        };
+    }, [themePreference]);
+
+    // Keep DOM root attribute synchronized immediately whenever resolvedTheme updates
+    useEffect(() => {
+        if (typeof document !== 'undefined') {
+            document.documentElement.setAttribute('data-theme', resolvedTheme);
+        }
+    }, [resolvedTheme]);
+
+    // Sets an explicit manual theme ('light' or 'dark')
+    const setTheme = (nextTheme: Theme) => {
+        setThemePreferenceState(nextTheme);
+        setResolvedTheme(nextTheme);
+        try {
+            localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+            localStorage.setItem(LEGACY_STORAGE_KEY, nextTheme);
+        } catch { }
+    };
+
+    const setThemePreference = (pref: ThemePreference) => {
+        if (pref === 'system') {
+            resetToSystem();
+        } else {
+            setTheme(pref);
+        }
+    };
+
+    // One-click toggle between light and dark
+    const toggleTheme = () => {
+        const next: Theme = resolvedTheme === 'dark' ? 'light' : 'dark';
+        setTheme(next);
+    };
+
+    // Restores automatic device theme detection (clears overrides)
+    const resetToSystem = () => {
+        setThemePreferenceState('system');
+        const systemTheme = getSystemTheme();
+        setResolvedTheme(systemTheme);
+        try {
+            localStorage.removeItem(THEME_STORAGE_KEY);
+            localStorage.removeItem(LEGACY_STORAGE_KEY);
+        } catch { }
+    };
 
     return (
-        <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
+        <ThemeContext.Provider
+            value={{
+                theme: resolvedTheme,
+                resolvedTheme,
+                themePreference,
+                setTheme,
+                setThemePreference,
+                toggleTheme,
+                resetToSystem,
+            }}
+        >
             {children}
         </ThemeContext.Provider>
     );
@@ -167,117 +261,57 @@ export function MoonIcon({ size = 20 }: { size?: number }) {
 }
 
 /**
- * Universal Dashboard Appearance Toggle and Compact Menu.
- * Mounts in the top-right section of the dashboard navigation header.
+ * Universal One-Click Theme Toggle Button.
+ * Strictly NO dropdown, NO select, NO popup menu.
+ * - Light mode: Displays a Moon icon. Clicking activates Dark mode.
+ * - Dark mode: Displays a Sun icon. Clicking activates Light mode.
  */
 export function ThemeToggle() {
-    const { theme, setTheme } = useTheme();
-    const [isOpen, setIsOpen] = useState(false);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const buttonRef = useRef<HTMLButtonElement>(null);
-    const menuRef = useRef<HTMLDivElement>(null);
-
-    // Close on outside click
-    useEffect(() => {
-        if (!isOpen) return;
-        const handleClickOutside = (e: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [isOpen]);
-
-    // Keyboard navigation (Escape closes, arrow keys navigate)
-    const handleMenuKeyDown = (e: ReactKeyboardEvent) => {
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            setIsOpen(false);
-            buttonRef.current?.focus();
-        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            const buttons = menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]');
-            if (!buttons || buttons.length === 0) return;
-            const currentFocus = document.activeElement;
-            if (e.key === 'ArrowDown') {
-                if (currentFocus === buttons[0]) buttons[1]?.focus();
-                else buttons[0]?.focus();
-            } else {
-                if (currentFocus === buttons[1]) buttons[0]?.focus();
-                else buttons[1]?.focus();
-            }
-        }
-    };
+    const { resolvedTheme, toggleTheme } = useTheme();
+    const isDark = resolvedTheme === 'dark';
+    const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 
     return (
-        <div className="appearance-menu-container" ref={containerRef}>
-            <button
-                ref={buttonRef}
-                type="button"
-                className="appearance-toggle-btn"
-                aria-label={`Appearance: currently ${theme === 'dark' ? 'Dark' : 'Light'} Mode. Click to change theme.`}
-                aria-haspopup="true"
-                aria-expanded={isOpen}
-                onClick={() => setIsOpen(prev => !prev)}
-                title="Change appearance"
-            >
-                {theme === 'dark' ? <MoonIcon size={20} /> : <SunIcon size={20} />}
-            </button>
+        <button
+            type="button"
+            className="appearance-toggle-btn"
+            onClick={toggleTheme}
+            aria-label={label}
+            title={label}
+        >
+            {isDark ? <SunIcon size={20} /> : <MoonIcon size={20} />}
+        </button>
+    );
+}
 
-            {isOpen && (
-                <div
-                    ref={menuRef}
-                    className="appearance-dropdown"
-                    role="menu"
-                    aria-label="Appearance options"
-                    onKeyDown={handleMenuKeyDown}
+/**
+ * Settings view panel action allowing users to restore automatic device theme detection.
+ */
+export function AppearanceSettings() {
+    const { themePreference, resolvedTheme, resetToSystem } = useTheme();
+    const isSystem = themePreference === 'system';
+
+    return (
+        <div className="appearance-settings-block">
+            <p>
+                <strong>Current appearance:</strong>{' '}
+                {resolvedTheme === 'dark' ? 'Dark Mode' : 'Light Mode'}{' '}
+                {isSystem ? '(Following device appearance)' : '(Manual preference)'}
+            </p>
+            {!isSystem && (
+                <button
+                    type="button"
+                    className="button secondary"
+                    onClick={resetToSystem}
                 >
-                    <div className="appearance-dropdown-title">APPEARANCE</div>
-                    <div className="appearance-options">
-                        <button
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={theme === 'light'}
-                            className={`appearance-option ${theme === 'light' ? 'selected' : ''}`}
-                            onClick={() => {
-                                setTheme('light');
-                                setIsOpen(false);
-                                buttonRef.current?.focus();
-                            }}
-                        >
-                            <span className="appearance-option-icon" aria-hidden="true">
-                                <SunIcon size={16} />
-                            </span>
-                            <span className="appearance-option-label">Light Mode</span>
-                            {theme === 'light' && (
-                                <span className="appearance-check" aria-hidden="true">✓</span>
-                            )}
-                        </button>
-
-                        <button
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={theme === 'dark'}
-                            className={`appearance-option ${theme === 'dark' ? 'selected' : ''}`}
-                            onClick={() => {
-                                setTheme('dark');
-                                setIsOpen(false);
-                                buttonRef.current?.focus();
-                            }}
-                        >
-                            <span className="appearance-option-icon" aria-hidden="true">
-                                <MoonIcon size={16} />
-                            </span>
-                            <span className="appearance-option-label">Dark Mode</span>
-                            {theme === 'dark' && (
-                                <span className="appearance-check" aria-hidden="true">✓</span>
-                            )}
-                        </button>
-                    </div>
-                </div>
+                    Use device appearance
+                </button>
+            )}
+            {isSystem && (
+                <p className="hint-text">
+                    <small>Your theme automatically syncs with your device settings.</small>
+                </p>
             )}
         </div>
     );
 }
-

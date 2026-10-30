@@ -13,14 +13,77 @@ import { MakePayment, PaymentHistory } from './payments';
 import { Emails, VisitorFeedback } from './messages';
 import { Modal } from './modal';
 import { Noticeboard } from './Noticeboard';
-import { ThemeProvider, ThemeToggle, useTheme } from './theme';
+import { ThemeProvider, ThemeToggle, AppearanceSettings, useTheme } from './theme';
 import { StudentFirstLoginModal } from './StudentFirstLoginModal';
+import { StudentAttendancePage } from './StudentAttendancePage';
+import {
+    TeacherMyClass,
+    TeacherAttendance,
+    TeacherContinuousAssessment,
+    TeacherClassCAReview,
+    TeacherResultPreparation,
+    TeacherPublishResults,
+} from './AcademicManagement';
+
 const menus: Record<string, string[][]> = {
-    admin: [['Dashboard', 'dashboard'], ['Registration', 'registration'], ['Students', 'students'], ['Pending Registrations', 'pending-students'], ['Parents', 'parents'], ['Teachers', 'teachers'], ['Classes', 'classes'], ['Academic Sessions', 'academic-sessions'], ['Fee Structures', 'fees'], ['Payments', 'payments'], ['Result Review', 'results'], ['Attendance History', 'attendance-history'], ['Promotion', 'promotion'], ['Archived Students', 'graduated-students'], ['Emails', 'emails'], ['Visitor Feedback', 'feedback'], ['Noticeboard', 'noticeboard'], ['Settings', 'settings']],
-    staff: [['Dashboard', 'dashboard'], ['Pending Registrations', 'pending-students'], ['Add Parent', 'add-parent'], ['Result Review', 'result-entry'], ['Attendance History', 'attendance-history'], ['Classes', 'classes'], ['Promotion', 'promotion'], ['Archived Students', 'graduated-students'], ['Noticeboard', 'noticeboard'], ['Settings', 'settings']],
-    teacher: [['Dashboard', 'dashboard'], ['Noticeboard', 'noticeboard'], ['Score Entry', 'score-entry'], ['Settings', 'settings']],
-    student: [['Dashboard', 'dashboard'], ['Noticeboard', 'noticeboard'], ['My Results', 'result'], ['Make Payment', 'payment'], ['Payment History', 'payment-history'], ['Timetable', 'timetable'], ['Settings', 'settings']],
-    parent: [['Dashboard', 'dashboard'], ['Noticeboard', 'noticeboard'], ['My Children', 'children'], ['Child Results', 'result'], ['School News', 'news']]
+    admin: [
+        ['Dashboard', 'dashboard'],
+        ['Onboard', 'onboard'],
+        ['Students', 'students'],
+        ['Pending Registrations', 'pending-students'],
+        ['Parents', 'parents'],
+        ['Teachers', 'teachers'],
+        ['Classes', 'classes'],
+        ['Academic Sessions', 'academic-sessions'],
+        ['Fee Structures', 'fees'],
+        ['Payments', 'payments'],
+        ['Attendance History', 'attendance-history'],
+        ['Promotion', 'promotion'],
+        ['Archived Students', 'graduated-students'],
+        ['Emails', 'emails'],
+        ['Visitor Feedback', 'feedback'],
+        ['Noticeboard', 'noticeboard'],
+        ['Settings', 'settings'],
+    ],
+    staff: [
+        ['Dashboard', 'dashboard'],
+        ['Pending Registrations', 'pending-students'],
+        ['Attendance History', 'attendance-history'],
+        ['Classes', 'classes'],
+        ['Promotion', 'promotion'],
+        ['Archived Students', 'graduated-students'],
+        ['Noticeboard', 'noticeboard'],
+        ['Settings', 'settings'],
+    ],
+    teacher: [
+        ['Dashboard', 'dashboard'],
+        ['My Class', 'dashboard?view=my-class'],
+        ['Attendance', 'dashboard?view=attendance'],
+        ['Continuous Assessment', 'dashboard?view=ca'],
+        ['Class CA Review', 'dashboard?view=ca-review'],
+        ['Result Preparation', 'dashboard?view=result-prep'],
+        ['Publish Results', 'dashboard?view=publish-results'],
+        ['Score Entry', 'score-entry'],
+        ['Noticeboard', 'noticeboard'],
+        ['Settings', 'settings'],
+    ],
+    student: [
+        ['Dashboard', 'dashboard'],
+        ['My Attendance', 'dashboard?view=attendance'],
+        ['My Results', 'result'],
+        ['Make Payment', 'payment'],
+        ['Payment History', 'payment-history'],
+        ['Timetable', 'timetable'],
+        ['Noticeboard', 'noticeboard'],
+        ['Settings', 'settings'],
+    ],
+    parent: [
+        ['Dashboard', 'dashboard'],
+        ['My Children', 'children'],
+        ['Child Results', 'result'],
+        ['School News', 'news'],
+        ['Noticeboard', 'noticeboard'],
+    ],
 };
 function Avatar({ src }: {
     src?: string;
@@ -168,8 +231,28 @@ function PortalContent() {
             setLogoutBusy(false);
         }
     }
+    const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    const currentView = searchParams.get('view') || searchParams.get('tab') || '';
+    const cleanPagePath = (page.Path || '').replace(/\/+$/, '') || '/';
+
     let content: ReactNode;
-    if (page.Path.endsWith('/dashboard') || page.Path === '/parent/children')
+    if (page.Path === '/student/attendance' || ((page.Path.endsWith('/dashboard') || page.Path === '/student/dashboard') && currentView === 'attendance'))
+        content = <StudentAttendancePage />;
+    else if (page.Path === '/teacher/my-class' || (page.Path.endsWith('/dashboard') && currentView === 'my-class'))
+        content = <TeacherMyClass />;
+    else if (page.Path === '/teacher/attendance' || (page.Path.endsWith('/dashboard') && currentView === 'attendance'))
+        content = <TeacherAttendance />;
+    else if (page.Path === '/teacher/ca' || (page.Path.endsWith('/dashboard') && currentView === 'ca'))
+        content = <TeacherContinuousAssessment />;
+    else if (page.Path === '/teacher/ca-review' || (page.Path.endsWith('/dashboard') && currentView === 'ca-review'))
+        content = <TeacherClassCAReview />;
+    else if (page.Path === '/teacher/result-prep' || (page.Path.endsWith('/dashboard') && currentView === 'result-prep'))
+        content = <TeacherResultPreparation />;
+    else if (page.Path === '/teacher/publish-results' || (page.Path.endsWith('/dashboard') && currentView === 'publish-results'))
+        content = <TeacherPublishResults />;
+    else if (page.Path.endsWith('/noticeboard') || page.Path === '/parent/news' || ((page.Path.endsWith('/dashboard') || page.Path.endsWith('/settings')) && currentView === 'noticeboard'))
+        content = <Noticeboard />;
+    else if (page.Path.endsWith('/dashboard') || page.Path === '/parent/children')
         content = <Dashboard />;
     else if (page.Path === '/admin/emails')
         content = <Emails />;
@@ -183,7 +266,7 @@ function PortalContent() {
         content = <MakePayment />;
     else if (page.Path === '/student/payment-history' || page.Path === '/admin/payments')
         content = <PaymentHistory />;
-    else if (page.Path === '/admin/registration' || page.Path === '/admin-staff/add-parent')
+    else if (page.Path === '/admin/onboard' || cleanPagePath === '/admin/onboard' || page.Path === '/admin/registration' || cleanPagePath === '/admin/registration')
         content = <AccountRegistration />;
     else if (page.Path === '/admin/students')
         content = <Directory kind="student"/>;
@@ -208,13 +291,25 @@ function PortalContent() {
     else if (page.Path.endsWith('/settings') && page.OfficeSettingsAvailable === false)
         content = <Notice>Self-service account settings are not available for this staff account. Contact the school administrator for help with your profile or password.</Notice>;
     else if (page.Path.endsWith('/settings'))
-        content = <div className="stack">{page.Student && <StudentProfile />}<section className="card"><AvatarForm onSaved={setAvatar}/></section><section className="card"><PasswordForm /></section></div>;
+        content = (
+            <div className="stack">
+                {page.Student && <StudentProfile />}
+                <section className="card">
+                    <h2>Appearance</h2>
+                    <AppearanceSettings />
+                </section>
+                <section className="card">
+                    <AvatarForm onSaved={setAvatar}/>
+                </section>
+                <section className="card">
+                    <PasswordForm />
+                </section>
+            </div>
+        );
     else if (page.Path === '/teacher/score-entry')
         content = <ScoreEntry />;
     else if (page.Path === '/student/timetable')
         content = <section className="card"><h2>Weekly schedule</h2><p>This is the school’s shared timetable. Confirm any updates with the office.</p><a href={asset('timetable.jpg')} target="_blank" rel="noopener noreferrer"><Photo name="timetable.jpg" alt="School timetable" className="timetable"/></a></section>;
-    else if (page.Path.endsWith('/noticeboard') || page.Path === '/parent/news')
-        content = <Noticeboard />;
     else
         content = <section className="card"><h2>School news</h2><p>No announcements are available here at the moment. Contact the school office for current updates.</p></section>;
     return <div className="portal" data-theme={theme}><a className="skip" href="#workspace">Skip to content</a>{open && <button className="drawer-backdrop" aria-label="Close navigation" onClick={() => { setOpen(false); toggle.current?.focus(); }}/>}<aside ref={sidebar} inert={mobile && !open} className={`sidebar ${open ? 'open' : ''}`} onKeyDown={e => {
@@ -230,7 +325,23 @@ function PortalContent() {
                 e.preventDefault();
                 first?.focus();
             }
-        }}><a className="brand" href={href(`/${prefix}/dashboard`)}><img src={asset('Rcculogo.png')} alt=""/><strong>Richsteve<br />Academy</strong></a><p>Utonkon · Benue State</p><button className="drawer-close secondary" onClick={() => { setOpen(false); toggle.current?.focus(); }}>Close menu</button><nav id="portal-navigation" aria-label="Portal navigation">{menus[page.Role!].map(([label, path]) => <a key={path} href={href(`/${prefix}/${path}`)} aria-current={(page.Path === `/${prefix}/${path}` || (page.Path === '/admin/attendance' && path === 'teachers')) ? 'page' : undefined}>{label}{path === 'feedback' && !!page.NewFeedbackCount && <span> {page.NewFeedbackCount}</span>}</a>)}</nav><div className="profile-card"><Avatar src={avatar}/><strong>{page.ProfileName}</strong><span>{page.ProfileRoleLabel}</span></div><button id="logoutBtn" className="logout" disabled={logoutBusy} onClick={logout}>{logoutBusy ? 'Signing out…' : '↪ Logout'}</button></aside><div className="portal-main"><header className="portal-topbar"><button ref={toggle} className="portal-menu secondary" aria-expanded={open} aria-controls="portal-navigation" onClick={() => setOpen(!open)}>Menu</button><div><strong>School management</strong><p>{page.ProfileRoleLabel} portal</p></div><div className="portal-topbar-actions"><ThemeToggle /><Avatar src={avatar}/></div></header><main id="workspace" className="workspace"><p className="eyebrow">{page.ProfileRoleLabel} / Workspace</p><h1>{page.Title}</h1>{error && <Notice error>{error}</Notice>}{content}<p className="portal-foot">Richsteve Academy · Utonkon</p></main></div>{setup && page.Role === 'student' ? (
+        }}><a className="brand" href={href(`/${prefix}/dashboard`)}><img src={asset('Rcculogo.png')} alt=""/><strong>Richsteve<br />Academy</strong></a><p>Utonkon · Benue State</p><button className="drawer-close secondary" onClick={() => { setOpen(false); toggle.current?.focus(); }}>Close menu</button><nav id="portal-navigation" aria-label="Portal navigation">{menus[page.Role!].map(([label, path]) => {
+    const cleanCurrentPath = page.Path.replace(/\/$/, '');
+    let isCurrent = false;
+    if (path.includes('?')) {
+        const [pBase, pQuery] = path.split('?');
+        const qParam = new URLSearchParams(pQuery);
+        const expectedView = qParam.get('view');
+        isCurrent = cleanCurrentPath.endsWith(`/${pBase}`) && currentView === expectedView;
+    } else {
+        const target = `/${prefix}/${path}`.replace(/\/$/, '');
+        isCurrent = (cleanCurrentPath === target ||
+            (cleanCurrentPath === '/admin/attendance' && path === 'teachers') ||
+            (cleanCurrentPath === '/admin/registration' && path === 'onboard') ||
+            (cleanCurrentPath === '/admin/onboard' && path === 'onboard'));
+    }
+    return <a key={path} href={href(`/${prefix}/${path}`)} aria-current={isCurrent ? 'page' : undefined}>{label}{path === 'feedback' && !!page.NewFeedbackCount && <span> {page.NewFeedbackCount}</span>}</a>;
+})}</nav><div className="profile-card"><Avatar src={avatar}/><strong>{page.ProfileName}</strong><span>{page.ProfileRoleLabel}</span></div><button id="logoutBtn" className="logout" disabled={logoutBusy} onClick={logout}>{logoutBusy ? 'Signing out…' : '↪ Logout'}</button></aside><div className="portal-main"><header className="portal-topbar"><button ref={toggle} className="portal-menu secondary" aria-expanded={open} aria-controls="portal-navigation" onClick={() => setOpen(!open)}>Menu</button><div><strong>School management</strong><p>{page.ProfileRoleLabel} portal</p></div><div className="portal-topbar-actions"><ThemeToggle /><Avatar src={avatar}/></div></header><main id="workspace" className="workspace"><p className="eyebrow">{page.ProfileRoleLabel} / Workspace</p><h1>{page.Title}</h1>{error && <Notice error>{error}</Notice>}{content}<p className="portal-foot">Richsteve Academy · Utonkon</p></main></div>{setup && page.Role === 'student' ? (
     <StudentFirstLoginModal
         scenario={page.SetupScenario || (!needsPhoto ? 'A' : 'B')}
         needsPhoto={needsPhoto}

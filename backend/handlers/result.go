@@ -803,26 +803,31 @@ func (h *ResultHandler) CompileResults(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PublishResults publishes compiled results for a class
+// PublishResults publishes compiled results for a class.
+// STRICT SERVER-SIDE ENFORCEMENT: Only the assigned Class Teacher for this specific class may publish results.
+// Administrators and Admin Staff are strictly barred from direct publication.
 func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID == "" {
-		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
+	role, _ := middleware.RoleFromContext(r)
+	if role == "admin" || role == "staff" {
+		writeJSONError(w, http.StatusForbidden, "Administrators and staff cannot directly publish results. Only the assigned class teacher may publish class results.")
 		return
 	}
+	if role != "teacher" {
+		writeJSONError(w, http.StatusForbidden, "Only the assigned class teacher may publish results")
+		return
+	}
+
+	teacherID, ok := teacherIDFromRequest(h.DB, r)
+	if !ok {
+		writeJSONError(w, http.StatusForbidden, "Only an authenticated teacher may publish results")
+		return
+	}
+	userID := strconv.Itoa(teacherID)
 
 	var req struct {
 		ClassID   int `json:"class_id"`
 		SessionID int `json:"session_id"`
 		TermID    int `json:"term_id"`
-
-		// NotifySMS asks for the families to be TEXTED as well as emailed.
-		//
-		// It is false unless the publisher sets it, and deliberately a separate
-		// field rather than something inferred from the request having arrived
-		// from a staff account: publishing is not consent to spend money on
-		// messaging every family in the class. A caller that does not know about
-		// this field -- including every existing one -- sends email only.
 		NotifySMS bool `json:"notify_sms"`
 	}
 
@@ -836,6 +841,18 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Verify teacher is assigned as Class Teacher for this specific class
+	isClassTeacher, err := TeacherIsClassTeacher(h.DB, teacherID, req.ClassID)
+	if err != nil {
+		log.Printf("failed to verify class teacher assignment for teacher %d class %d: %v", teacherID, req.ClassID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify class teacher assignment")
+		return
+	}
+	if !isClassTeacher {
+		writeJSONError(w, http.StatusForbidden, "You are not assigned as the class teacher for this class and cannot publish its results")
+		return
+	}
+
 	// Validate the relationship, not only the existence of the three IDs.
 	if _, _, _, err := h.resultContextNames(req.ClassID, req.SessionID, req.TermID); err != nil {
 		writeAcademicLookupError(w, err, "publish results: result context lookup")
@@ -843,28 +860,18 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 	}
 	// Publish results
 	if err := h.ResultService.PublishResults(req.ClassID, req.SessionID, req.TermID, userID); err != nil {
-		// Two outcomes, deliberately answered differently. A class that is not
-		// ready to publish is a normal answer to a well-formed request, and the
-		// message tells the admin what is missing. Anything else is a failed
-		// read or write -- the service wraps those with their driver text, which
-		// names the database host and role -- so it is a 500 with a fixed
-		// message and the detail goes to the log.
 		if errors.Is(err, services.ErrResultsIncomplete) || errors.Is(err, services.ErrNoSubjectsConfigured) {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		log.Printf("publish results failed (class %d, session %d, term %d, by %s): %v",
+		log.Printf("publish results failed (class %d, session %d, term %d, by teacher %s): %v",
 			req.ClassID, req.SessionID, req.TermID, userID, err)
 		writeJSONError(w, http.StatusInternalServerError,
 			"Could not publish these results. Please try again.")
 		return
 	}
 
-	// Send notifications to students and parents. SMS is off unless the
-	// publisher asked for it in the request; see req.NotifySMS. The results are
-	// already published and committed at this point, so a notification failure
-	// is logged and the caller is still told the publication succeeded -- the
-	// opposite would invite a second publication of the same results.
+	// Send notifications to students and parents.
 	if err := h.NotificationService.NotifyResultPublication(req.ClassID, req.SessionID, req.TermID, req.NotifySMS); err != nil {
 		log.Printf("Warning: Failed to send notifications: %v", err)
 	}
@@ -876,7 +883,8 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GetStudentResults retrieves all published results for a student
+// GetStudentResults retrieves all published results for a student.
+// Enforces fee balance restriction: Students with outstanding fees are refused access.
 func (h *ResultHandler) GetStudentResults(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.UserIDFromContext(r)
 	if !ok || userID == "" {
@@ -891,6 +899,13 @@ func (h *ResultHandler) GetStudentResults(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// Outstanding fee restriction: Indebted students must not receive result data
+	balance, err := services.OutstandingForStudent(h.DB, studentID)
+	if err == nil && balance.Outstanding > 0 {
+		writeJSONError(w, http.StatusForbidden, "You are unable to view your result. Contact the admin office for more details.")
+		return
+	}
+
 	results, err := h.ResultService.GetStudentResults(studentID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to retrieve results")
@@ -902,7 +917,8 @@ func (h *ResultHandler) GetStudentResults(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(results)
 }
 
-// GetParentChildResults retrieves results for a specific child (parent view)
+// GetParentChildResults retrieves results for a specific child (parent view).
+// Enforces the identical publication and fee balance restriction.
 func (h *ResultHandler) GetParentChildResults(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.UserIDFromContext(r)
 	if !ok || userID == "" {
@@ -929,6 +945,13 @@ func (h *ResultHandler) GetParentChildResults(w http.ResponseWriter, r *http.Req
 		userID, childIDInt,
 	).Scan(&count); err != nil || count == 0 {
 		writeJSONError(w, http.StatusForbidden, "Unauthorized access to this child's results")
+		return
+	}
+
+	// Outstanding fee restriction: Parent cannot bypass fee restrictions
+	balance, err := services.OutstandingForStudent(h.DB, childIDInt)
+	if err == nil && balance.Outstanding > 0 {
+		writeJSONError(w, http.StatusForbidden, "You are unable to view your result. Contact the admin office for more details.")
 		return
 	}
 
