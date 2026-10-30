@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 )
@@ -26,6 +27,12 @@ func SetSessionDB(db *sql.DB) {
 func EnsureSessionTable() error {
 	if sessionDB == nil {
 		return fmt.Errorf("session database is not configured")
+	}
+
+	// In production, database schema changes must be applied via explicit, controlled
+	// migrations rather than silent runtime fallback DDL.
+	if os.Getenv("DISABLE_RUNTIME_SCHEMA_FALLBACK") == "true" || os.Getenv("APP_ENV") == "production" {
+		return nil
 	}
 
 	_, err := sessionDB.Exec(`

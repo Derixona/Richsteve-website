@@ -428,6 +428,10 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	}
 	if insertErr != nil {
 		log.Printf("public student registration failed for %q: %v", email, insertErr)
+		if strings.Contains(insertErr.Error(), "guardian_name") || strings.Contains(insertErr.Error(), "42703") {
+			writeJSONError(w, http.StatusInternalServerError, "Registration temporarily unavailable: Database schema upgrade (Migration 025: Guardian Automation) required. Contact system administrator.")
+			return
+		}
 		writeJSONError(w, http.StatusInternalServerError, "Failed to complete registration")
 		return
 	}
@@ -577,6 +581,17 @@ func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, 
 		WHERE status = 'pending'
 		ORDER BY created_at ASC
 	`)
+	if err != nil && (strings.Contains(err.Error(), "guardian_name") || strings.Contains(err.Error(), "42703")) {
+		// Schema compatibility fallback for databases where Migration 025 is awaiting approval
+		rows, err = h.DB.Query(`
+			SELECT id, full_name, email, COALESCE(phone_number, ''), class, session,
+			       COALESCE(gender, ''), reg_number, COALESCE(avatar_path, ''), created_at,
+			       '', '', '', ''
+			FROM students
+			WHERE status = 'pending'
+			ORDER BY created_at ASC
+		`)
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to load pending registrations")
 		return
@@ -661,6 +676,14 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 		studentID,
 	).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber, &student.Class, &student.Session,
 		&guardianName, &guardianEmail, &guardianPhone)
+	if err != nil && (strings.Contains(err.Error(), "guardian_name") || strings.Contains(err.Error(), "42703")) {
+		err = tx.QueryRow(
+			`SELECT id, full_name, email, reg_number, class, session, '', '', ''
+			 FROM students WHERE id = $1 AND status = 'pending' FOR UPDATE`,
+			studentID,
+		).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber, &student.Class, &student.Session,
+			&guardianName, &guardianEmail, &guardianPhone)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSONError(w, http.StatusNotFound, "No pending registration found with that ID")
 		return

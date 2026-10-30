@@ -342,19 +342,15 @@ func (h *PageHandler) Home(w http.ResponseWriter, r *http.Request) {
 	// change at any moment, so this page must not be cached either.
 	w.Header().Set("Cache-Control", "no-store")
 
-	h.render(w, r, []string{
-		"../frontend/templates/layout.html",
-		"../frontend/templates/public/home.html",
-		"../frontend/templates/public/partials/register-fields.html",
-	}, "layout", data)
+	h.render(w, r, nil, "home", data)
 }
 
 func (h *PageHandler) Gallery(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"../frontend/templates/layout.html", "../frontend/templates/public/gallery.html"}, "layout", map[string]interface{}{"Title": "Gallery"})
+	h.render(w, r, nil, "gallery", map[string]interface{}{"Title": "Gallery"})
 }
 
 func (h *PageHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"../frontend/templates/public/login.html"}, "login", map[string]interface{}{"Title": "Login"})
+	h.render(w, r, nil, "login", map[string]interface{}{"Title": "Login"})
 }
 
 // registrationPanelData answers the two questions the public application form
@@ -481,10 +477,7 @@ func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
 
 	data := h.registrationPanelData()
 	data["Title"] = "Student Registration"
-	h.render(w, r, []string{
-		"../frontend/templates/public/register.html",
-		"../frontend/templates/public/partials/register-fields.html",
-	}, "register", data)
+	h.render(w, r, nil, "register", data)
 }
 
 // pendingApprovalCountQuery counts the payments waiting for the main admin's
@@ -932,7 +925,11 @@ func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) Registration(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/registration.html"}, "dashboard-layout", map[string]interface{}{"Title": "Registration", "Role": "admin", "UserName": "Admin"})
+	http.Redirect(w, r, "/admin/onboard", http.StatusMovedPermanently)
+}
+
+func (h *PageHandler) Onboard(w http.ResponseWriter, r *http.Request) {
+	h.render(w, r, nil, "", map[string]interface{}{"Title": "Onboard", "Role": "admin", "UserName": "Admin"})
 }
 
 func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
@@ -1984,3 +1981,9 @@ func (h *PageHandler) News(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/parent/news.html"}, "dashboard-layout", map[string]interface{}{"Title": "School News", "Role": "parent", "UserName": parent.FullName})
 }
+
+func (h *PageHandler) Noticeboard(w http.ResponseWriter, r *http.Request) {
+	role, _ := middleware.RoleFromContext(r)
+	h.render(w, r, nil, "", map[string]interface{}{"Title": "Notice Board", "Role": role})
+}
+

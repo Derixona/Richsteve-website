@@ -3,36 +3,115 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
+
+	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
 )
 
 func readReactShell() ([]byte, error) {
-	for _, candidate := range []string{
+	// 1. Direct environment variable overrides
+	if envPath := os.Getenv("REACT_SHELL_PATH"); envPath != "" {
+		if content, err := os.ReadFile(envPath); err == nil {
+			return content, nil
+		}
+	}
+	if staticDir := os.Getenv("STATIC_DIR"); staticDir != "" {
+		p := filepath.Join(staticDir, "react", "index.html")
+		if content, err := os.ReadFile(p); err == nil {
+			return content, nil
+		}
+	}
+
+	// 2. Common relative paths from current working directory
+	candidates := []string{
 		"../frontend/static/react/index.html",
 		"../../frontend/static/react/index.html",
 		"frontend/static/react/index.html",
-	} {
+		"./static/react/index.html",
+		"../static/react/index.html",
+		"static/react/index.html",
+	}
+	for _, candidate := range candidates {
 		if content, err := os.ReadFile(candidate); err == nil {
 			return content, nil
 		}
 	}
+
+	// 3. Search up parent directories from current working directory
+	if wd, err := os.Getwd(); err == nil {
+		dir := wd
+		for i := 0; i < 6; i++ {
+			p1 := filepath.Join(dir, "frontend", "static", "react", "index.html")
+			if content, err := os.ReadFile(p1); err == nil {
+				return content, nil
+			}
+			p2 := filepath.Join(dir, "static", "react", "index.html")
+			if content, err := os.ReadFile(p2); err == nil {
+				return content, nil
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+
+	// 4. Search relative to executable directory
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		for i := 0; i < 6; i++ {
+			p1 := filepath.Join(dir, "frontend", "static", "react", "index.html")
+			if content, err := os.ReadFile(p1); err == nil {
+				return content, nil
+			}
+			p2 := filepath.Join(dir, "static", "react", "index.html")
+			if content, err := os.ReadFile(p2); err == nil {
+				return content, nil
+			}
+			p3 := filepath.Join(dir, "..", "frontend", "static", "react", "index.html")
+			if content, err := os.ReadFile(p3); err == nil {
+				return content, nil
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+
 	return nil, os.ErrNotExist
+}
+
+func isPublicReactRoute(path string) bool {
+	switch path {
+	case "/", "/login", "/register", "/gallery", "/feedback":
+		return true
+	default:
+		return false
+	}
 }
 
 // renderReactPublic is the default public page renderer. The existing handler has
 // already loaded the page's data; no new database query or authentication path is added.
 func renderReactPublic(w http.ResponseWriter, r *http.Request, data map[string]interface{}) bool {
-	switch r.URL.Path {
-	case "/", "/login", "/register", "/gallery", "/feedback":
-	default:
+	if !isPublicReactRoute(r.URL.Path) {
 		return false
 	}
 	shell, err := readReactShell()
+	if err != nil {
+		return false
+	}
 	marker := []byte("__RCCU_PAGE_DATA__")
-	if err != nil || bytes.Count(shell, marker) != 1 {
+	if bytes.Count(shell, marker) != 1 {
 		return false
 	}
 	// An explicit allowlist prevents future handler additions (or portal data)
@@ -67,24 +146,60 @@ func renderReactPortal(w http.ResponseWriter, r *http.Request, data map[string]i
 		"/teacher/settings": "teacher", "/student/settings": "student",
 		"/teacher/score-entry": "teacher", "/student/timetable": "student", "/parent/news": "parent",
 	}
-	expected, ok := roles[r.URL.Path]
+	cleanPath := strings.TrimSuffix(r.URL.Path, "/")
+	if cleanPath == "" {
+		cleanPath = "/"
+	}
+	expected, ok := roles[cleanPath]
+	if !ok {
+		expected, ok = roles[r.URL.Path]
+	}
+	if !ok {
+		switch cleanPath {
+		case "/admin/noticeboard", "/admin/onboard":
+			expected, ok = "admin", true
+		case "/admin-staff/noticeboard":
+			expected, ok = "staff", true
+		case "/teacher/noticeboard", "/teacher/my-class", "/teacher/attendance", "/teacher/ca", "/teacher/ca-review", "/teacher/result-prep", "/teacher/publish-results":
+			expected, ok = "teacher", true
+		case "/student/noticeboard", "/student/attendance":
+			expected, ok = "student", true
+		case "/parent/noticeboard":
+			expected, ok = "parent", true
+		}
+	}
 	if !ok {
 		return false
 	}
 	role, authenticated := middleware.RoleFromContext(r)
 	if !authenticated {
-		if rRole, ok := data["Role"].(string); ok && rRole == expected {
+		if rRole, ok := data["Role"].(string); ok && rRole != "" {
 			role = rRole
 			authenticated = true
 		}
 	}
-	if !authenticated || role != expected {
+	normRole := helpers.NormalizeRole(role)
+	normExpected := helpers.NormalizeRole(expected)
+	if normRole == "" {
+		normRole = strings.ToLower(strings.TrimSpace(role))
+	}
+	if normExpected == "" {
+		normExpected = strings.ToLower(strings.TrimSpace(expected))
+	}
+	if !authenticated || normRole != normExpected {
 		return false
 	}
 	shell, err := readReactShell()
+	if err != nil {
+		log.Printf("ERROR: React shell not found for portal %s: %v", r.URL.Path, err)
+		writePageError(w, http.StatusInternalServerError, "React frontend build unavailable: frontend/static/react/index.html not found. Please ensure frontend assets are built with 'npm run build'.", err)
+		return true
+	}
 	marker := []byte("__RCCU_PAGE_DATA__")
-	if err != nil || bytes.Count(shell, marker) != 1 {
-		return false
+	if bytes.Count(shell, marker) != 1 {
+		log.Printf("ERROR: React shell marker mismatch in index.html for portal %s (count=%d)", r.URL.Path, bytes.Count(shell, marker))
+		writePageError(w, http.StatusInternalServerError, "React shell configuration error: __RCCU_PAGE_DATA__ marker missing or invalid in index.html", fmt.Errorf("invalid marker count: %d", bytes.Count(shell, marker)))
+		return true
 	}
 	safe := map[string]interface{}{"Path": r.URL.Path, "Role": role}
 	if role == "admin" || role == "staff" {
@@ -105,7 +220,9 @@ func renderReactPortal(w http.ResponseWriter, r *http.Request, data map[string]i
 	}
 	encoded, err := json.Marshal(safe)
 	if err != nil {
-		return false
+		log.Printf("ERROR: Failed to marshal React portal bootstrap data for %s: %v", r.URL.Path, err)
+		writePageError(w, http.StatusInternalServerError, "Failed to encode React portal data", err)
+		return true
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

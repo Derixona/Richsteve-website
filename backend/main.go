@@ -16,6 +16,7 @@ import (
 	"school-backend/middleware"
 	"school-backend/services"
 	"school-backend/sms"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,12 +28,14 @@ func main() {
 	// that run schema changes as a separate release step. Normal startup
 	// applies them too (see database.ConnectDB), unless AUTO_MIGRATE=false.
 	migrateOnly := flag.Bool("migrate", false, "apply pending database migrations and exit")
+	migrateTarget := flag.String("migrate-target", "", "target migration version to apply up to (e.g. 025 or 025_parent_guardian_automation.sql)")
+	migrateStatus := flag.Bool("migrate-status", false, "display pending database migrations without executing them")
 	flag.Parse()
 
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Fatal("Unable to load environment configuration")
 	}
-	if !*migrateOnly {
+	if !*migrateOnly && !*migrateStatus {
 		if err := helpers.ValidateJWTConfiguration(); err != nil {
 			log.Fatal(err)
 		}
@@ -44,10 +47,27 @@ func main() {
 
 	defer db.Close()
 
+	if *migrateStatus {
+		pending, err := database.PendingMigrations(db)
+		if err != nil {
+			log.Fatalf("Error checking pending migrations: %v", err)
+		}
+		if len(pending) == 0 {
+			log.Println("migrations: database schema is up to date (0 pending migrations)")
+		} else {
+			log.Printf("migrations: %d pending migration(s) found:\n", len(pending))
+			for i, p := range pending {
+				log.Printf("  %d. %s\n", i+1, p)
+			}
+		}
+		return
+	}
+
 	if *migrateOnly {
-		// ConnectDB already ran them unless AUTO_MIGRATE=false, in which case
-		// this explicit call is the whole point of the flag.
-		if err := database.RunMigrations(db); err != nil {
+		// Migration execution requires an explicit, separately invoked operation.
+		// When -migrate-target is supplied, only migrations up to and including that
+		// target version will execute (e.g. 025 executes without triggering 026/027).
+		if err := database.RunMigrationsUpTo(db, *migrateTarget); err != nil {
 			log.Fatal(err)
 		}
 		log.Println("migrations: done")
@@ -124,6 +144,9 @@ func newRouter(db *sql.DB) *mux.Router {
 	feeStructureHandler := handlers.NewFeeStructureHandler(db)
 	registrationHandler := handlers.NewStudentRegistrationHandler(db)
 	feedbackHandler := handlers.NewFeedbackHandler(db)
+	studentAttendanceHandler := handlers.NewStudentAttendanceHandler(db)
+	caHandler := handlers.NewContinuousAssessmentHandler(db)
+	noticeHandler := handlers.NewNoticeHandler(db)
 	paymentHandler.PaystackService = services.NewPaystackService()
 
 	r := mux.NewRouter()
@@ -189,21 +212,39 @@ func newRouter(db *sql.DB) *mux.Router {
 	r.HandleFunc("/login", pageHandler.LoginPage).Methods("GET")
 	adminPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(handler))).Methods("GET")
+		if !strings.HasSuffix(path, "/") {
+			r.Handle(path+"/", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(handler))).Methods("GET")
+		}
 	}
 	staffPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("staff")(handler))).Methods("GET")
+		if !strings.HasSuffix(path, "/") {
+			r.Handle(path+"/", middleware.AuthMiddleWare(db)(middleware.RequireRole("staff")(handler))).Methods("GET")
+		}
 	}
 	studentPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("student")(handler))).Methods("GET")
+		if !strings.HasSuffix(path, "/") {
+			r.Handle(path+"/", middleware.AuthMiddleWare(db)(middleware.RequireRole("student")(handler))).Methods("GET")
+		}
 	}
 	parentPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("parent")(handler))).Methods("GET")
+		if !strings.HasSuffix(path, "/") {
+			r.Handle(path+"/", middleware.AuthMiddleWare(db)(middleware.RequireRole("parent")(handler))).Methods("GET")
+		}
 	}
 	teacherPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(handler))).Methods("GET")
+		if !strings.HasSuffix(path, "/") {
+			r.Handle(path+"/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(handler))).Methods("GET")
+		}
 	}
 	adminPage("/admin/dashboard", pageHandler.AdminDashboard)
 	r.Handle("/admin/settings", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.AdminSettings)))).Methods("GET")
+	r.Handle("/admin/settings/", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.AdminSettings)))).Methods("GET")
+	r.Handle("/admin/onboard", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.Onboard)))).Methods("GET")
+	r.Handle("/admin/onboard/", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.Onboard)))).Methods("GET")
 	adminPage("/admin/parents", pageHandler.AdminParents)
 	adminPage("/admin/registration", pageHandler.Registration)
 	adminPage("/admin/students", pageHandler.Students)
@@ -279,6 +320,34 @@ func newRouter(db *sql.DB) *mux.Router {
 	// server-side against the same table.
 	teacherPage("/teacher/score-entry", pageHandler.TeacherScoreEntry)
 	teacherPage("/teacher/settings", pageHandler.TeacherSettings)
+
+	// Digital Noticeboard across all authenticated portal roles
+	r.Handle("/admin/noticeboard", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/admin/noticeboard/", middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/admin-staff/noticeboard", middleware.AuthMiddleWare(db)(middleware.RequireRole("staff")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/admin-staff/noticeboard/", middleware.AuthMiddleWare(db)(middleware.RequireRole("staff")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/teacher/noticeboard", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/teacher/noticeboard/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/student/noticeboard", middleware.AuthMiddleWare(db)(middleware.RequireRole("student")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/student/noticeboard/", middleware.AuthMiddleWare(db)(middleware.RequireRole("student")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/parent/noticeboard", middleware.AuthMiddleWare(db)(middleware.RequireRole("parent")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+	r.Handle("/parent/noticeboard/", middleware.AuthMiddleWare(db)(middleware.RequireRole("parent")(http.HandlerFunc(pageHandler.Noticeboard)))).Methods("GET")
+
+	// Phase 29 Academic Management & Attendance Direct Route Handlers
+	r.Handle("/teacher/my-class", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/my-class/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/attendance", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/attendance/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/ca", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/ca/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/ca-review", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/ca-review/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/result-prep", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/result-prep/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/publish-results", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/teacher/publish-results/", middleware.AuthMiddleWare(db)(middleware.RequireRole("teacher")(http.HandlerFunc(pageHandler.TeacherDashboard)))).Methods("GET")
+	r.Handle("/student/attendance", middleware.AuthMiddleWare(db)(middleware.RequireRole("student")(http.HandlerFunc(pageHandler.StudentDashboard)))).Methods("GET")
+	r.Handle("/student/attendance/", middleware.AuthMiddleWare(db)(middleware.RequireRole("student")(http.HandlerFunc(pageHandler.StudentDashboard)))).Methods("GET")
 
 	// Public API routes
 	//
@@ -371,7 +440,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/registration/{id}/approve", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(registrationHandler.ApproveStudent))).Methods("POST")
 	protected.Handle("/registration/{id}/reject", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(registrationHandler.RejectStudent))).Methods("POST")
 
-	protected.Handle("/teacher/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(teacherHandler.RegisterTeachers))).Methods("POST")
+	protected.Handle("/teacher/register", middleware.RequireRole("admin")(http.HandlerFunc(teacherHandler.RegisterTeachers))).Methods("POST")
 	// Teachers may upload their own avatar. Without the role guard any signed-in
 	// account could POST here, and the handler resolves the teachers row from
 	// the context user ID alone -- a student whose ID matched a teacher ID would
@@ -403,6 +472,32 @@ func newRouter(db *sql.DB) *mux.Router {
 	// school-wide class list is never in the response body of a request a
 	// teacher is allowed to make.
 	protected.Handle("/result/my-assignments", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.GetMyTeachingAssignments))).Methods("GET")
+
+	// Class Teacher assignments & Teacher dynamic roles
+	protected.Handle("/admin/class-teacher-assignment", middleware.RequireRole("admin")(http.HandlerFunc(resultHandler.AssignClassTeacher))).Methods("POST")
+	protected.Handle("/admin/class-teacher-assignment/{classID}", middleware.RequireRole("admin")(http.HandlerFunc(resultHandler.DeleteClassTeacherAssignment))).Methods("DELETE")
+	protected.Handle("/admin/class-teacher-assignments", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.GetClassTeacherAssignments))).Methods("GET")
+	protected.Handle("/teacher/my-class", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.GetMyClass))).Methods("GET")
+	protected.Handle("/teacher/role-status", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.GetTeacherRoleStatus))).Methods("GET")
+
+	// Class Teacher Attendance (Morning and Closing twice-daily attendance)
+	protected.Handle("/teacher/attendance/records", middleware.RequireRole("teacher")(http.HandlerFunc(studentAttendanceHandler.GetClassAttendanceRecords))).Methods("GET")
+	protected.Handle("/teacher/attendance/save", middleware.RequireRole("teacher")(http.HandlerFunc(studentAttendanceHandler.SaveClassAttendance))).Methods("POST")
+
+	// Student Attendance Dashboard (Phase 29.1)
+	protected.Handle("/student/my-attendance", middleware.RequireRole("student")(http.HandlerFunc(studentAttendanceHandler.GetStudentMyAttendance))).Methods("GET")
+
+	// Continuous Assessment (CA) routes
+	protected.Handle("/teacher/ca/classes", middleware.RequireRole("teacher")(http.HandlerFunc(caHandler.GetCAClasses))).Methods("GET")
+	protected.Handle("/teacher/ca/students", middleware.RequireRole("teacher")(http.HandlerFunc(caHandler.GetCAClassStudents))).Methods("GET")
+	protected.Handle("/teacher/ca/student-entry", middleware.RequireRole("teacher")(http.HandlerFunc(caHandler.GetStudentCAEntry))).Methods("GET")
+	protected.Handle("/teacher/ca/save", middleware.RequireRole("teacher")(http.HandlerFunc(caHandler.SaveStudentCAScore))).Methods("POST")
+	protected.Handle("/teacher/ca/class-review", middleware.RequireRole("teacher")(http.HandlerFunc(caHandler.GetClassCAReview))).Methods("GET")
+
+	// Digital Noticeboard routes (7-day auto-expiration)
+	protected.Handle("/api/notices", http.HandlerFunc(noticeHandler.GetNotices)).Methods("GET")
+	protected.Handle("/api/notices", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(noticeHandler.CreateNotice))).Methods("POST")
+	protected.Handle("/api/notices/{id}", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(noticeHandler.DeleteNotice))).Methods("DELETE")
 
 	protected.Handle("/parent/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(parentHandler.RegisterParent))).Methods("POST")
 	protected.Handle("/parent/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(parentHandler.GetAllParents))).Methods("GET")
@@ -456,7 +551,8 @@ func newRouter(db *sql.DB) *mux.Router {
 	// reads a remark, and only on a published result.
 	protected.Handle("/result/admin-remark", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.SetAdminRemark))).Methods("POST")
 	protected.Handle("/result/compile", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.CompileResults))).Methods("GET")
-	protected.Handle("/result/publish", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.PublishResults))).Methods("POST")
+	// Only the assigned class teacher may publish class results. Admin and staff direct publication is removed.
+	protected.Handle("/result/publish", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.PublishResults))).Methods("POST")
 	// The result-review workspace: for one class/session/term, every student
 	// with their completion status, and one student's full result on demand.
 	//

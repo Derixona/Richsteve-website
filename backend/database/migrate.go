@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"os"
 	"sort"
 	"strings"
 
@@ -225,7 +224,19 @@ func classifyAppliedMigration(file migrationFile, recordedChecksum string) migra
 // (CREATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / ON CONFLICT DO
 // NOTHING), so re-applying one against a database that was previously set up
 // by hand is non-destructive.
+// RunMigrations applies every unapplied migration in migrations.FS, in
+// order, inside a single transaction guarded by pg_advisory_xact_lock.
 func RunMigrations(db *sql.DB) error {
+	return RunMigrationsUpTo(db, "")
+}
+
+// RunMigrationsUpTo applies unapplied migrations in order, up to and including the specified
+// target version (e.g. "025" or "025_parent_guardian_automation.sql").
+//
+// TARGETED EXECUTION ISOLATION (Phase 31.19 Requirement 12):
+// When targetVersion is provided, any subsequent pending migrations (such as 026 and 027)
+// are strictly halted and will NOT execute during target migration execution.
+func RunMigrationsUpTo(db *sql.DB, targetVersion string) error {
 	files, err := loadMigrations()
 	if err != nil {
 		return err
@@ -272,6 +283,17 @@ func RunMigrations(db *sql.DB) error {
 
 	pending := 0
 	for _, file := range files {
+		// Enforce target version boundary if specified
+		if targetVersion != "" {
+			trimmedTarget := strings.TrimSpace(targetVersion)
+			filePrefix := strings.SplitN(file.version, "_", 2)[0]
+			targetPrefix := strings.SplitN(trimmedTarget, "_", 2)[0]
+			if filePrefix > targetPrefix && file.version > trimmedTarget {
+				log.Printf("migrations: target boundary %s reached; stopping before %s", trimmedTarget, file.version)
+				break
+			}
+		}
+
 		if existing, ok := applied[file.version]; ok {
 			switch classifyAppliedMigration(file, existing) {
 			case driftRebaselined:
@@ -316,14 +338,59 @@ func RunMigrations(db *sql.DB) error {
 }
 
 // autoMigrateEnabled reports whether migrations should run during ConnectDB.
-// It defaults to true -- a server whose schema is missing is not usefully
-// "up" -- but can be turned off with AUTO_MIGRATE=false for deployments that
-// apply migrations as a separate release step.
+//
+// ZERO AUTOMATIC STARTUP MIGRATION POLICY (Phase 31.19 Requirement 4):
+// Automatic migration execution during ordinary application startup is strictly disabled.
+// Even if AUTO_MIGRATE=true is accidentally configured in environment variables, ordinary
+// web server boots will NEVER run database migrations. Migrations require an explicit,
+// separately invoked authorized operation: go run . -migrate (or ./school-backend -migrate).
 func autoMigrateEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("AUTO_MIGRATE"))) {
-	case "false", "0", "no", "off":
-		return false
-	default:
-		return true
+	return false
+}
+
+// PendingMigrations inspects embedded migrations and reports the versions that have
+// not yet been applied to the database, without executing any schema mutations.
+func PendingMigrations(db *sql.DB) ([]string, error) {
+	files, err := loadMigrations()
+	if err != nil {
+		return nil, err
 	}
+
+	applied := make(map[string]bool)
+	var exists bool
+	err = db.QueryRow(`
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.tables 
+			WHERE table_name = 'schema_migrations'
+		)
+	`).Scan(&exists)
+	if err != nil {
+		return nil, fmt.Errorf("check schema_migrations existence: %w", err)
+	}
+
+	if exists {
+		rows, err := db.Query(`SELECT version FROM schema_migrations`)
+		if err != nil {
+			return nil, fmt.Errorf("read schema_migrations: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				return nil, fmt.Errorf("scan schema_migrations: %w", err)
+			}
+			applied[v] = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate schema_migrations: %w", err)
+		}
+	}
+
+	var pending []string
+	for _, f := range files {
+		if !applied[f.version] {
+			pending = append(pending, f.version)
+		}
+	}
+	return pending, nil
 }
