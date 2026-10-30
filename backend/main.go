@@ -200,6 +200,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	// handlers/uploadsDir so the three cannot drift apart again.
 	imgDir := "../frontend/static/assets/img/"
 	staticDir := "../frontend/static/"
+	if _, err := os.Stat(staticDir); err != nil {
+		if _, err := os.Stat("frontend/static/"); err == nil {
+			imgDir = "frontend/static/assets/img/"
+			staticDir = "frontend/static/"
+		}
+	}
 	r.PathPrefix("/static/assets/img/").Handler(http.StripPrefix("/static/assets/img/",
 		helpers.NoDirectoryListing(imgDir)(http.FileServer(http.Dir(imgDir)))))
 	r.PathPrefix("/static/").Handler(http.StripPrefix("/static/",
@@ -209,7 +215,13 @@ func newRouter(db *sql.DB) *mux.Router {
 	// Page routes
 	r.HandleFunc("/", pageHandler.Home).Methods("GET")
 	r.HandleFunc("/gallery", pageHandler.Gallery).Methods("GET")
+	r.HandleFunc("/gallery/", pageHandler.Gallery).Methods("GET")
 	r.HandleFunc("/login", pageHandler.LoginPage).Methods("GET")
+	r.HandleFunc("/login/", pageHandler.LoginPage).Methods("GET")
+	r.HandleFunc("/admissions", pageHandler.Admissions).Methods("GET")
+	r.HandleFunc("/admissions/", pageHandler.Admissions).Methods("GET")
+	r.HandleFunc("/contact", pageHandler.Contact).Methods("GET")
+	r.HandleFunc("/contact/", pageHandler.Contact).Methods("GET")
 	adminPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(handler))).Methods("GET")
 		if !strings.HasSuffix(path, "/") {

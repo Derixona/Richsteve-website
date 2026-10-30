@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -59,8 +60,13 @@ func TestReactPublicBootstrap(t *testing.T) {
 	if err := os.Remove(filepath.Join(build, "index.html")); err != nil {
 		t.Fatal(err)
 	}
-	if renderReactPublic(httptest.NewRecorder(), httptest.NewRequest("GET", "/login?ui=react", nil), nil) {
-		t.Fatal("missing build must fall back")
+	missingRec := httptest.NewRecorder()
+	// Must handle the error directly and return true (preventing silent fallback to obsolete template renderer)
+	if !renderReactPublic(missingRec, httptest.NewRequest("GET", "/login?ui=react", nil), nil) {
+		t.Fatal("missing build must handle error and not fall back to obsolete template renderer")
+	}
+	if missingRec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when index.html is missing, got %d", missingRec.Code)
 	}
 }
 
