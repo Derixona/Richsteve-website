@@ -226,3 +226,47 @@ func (h *StudentHandler) DeleteStudent(w http.ResponseWriter, r *http.Request) {
 		Message string `json:"message"`
 	}{Message: "Student removed from the roll. Their payment and result records have been kept."})
 }
+
+// GetOnboardingStatus reports the authenticated student's first-time setup status.
+// It checks the database record for the session user ID, determines if a valid
+// passport photograph exists, whether password change is required, and reports
+// the applicable scenario ("A" if passport exists, "B" if passport is missing).
+func (h *StudentHandler) GetOnboardingStatus(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r)
+	role, roleOK := middleware.RoleFromContext(r)
+	if !ok || !roleOK || role != "student" {
+		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	var avatar string
+	var firstLogin bool
+	if err := h.DB.QueryRow("SELECT COALESCE(avatar_path, ''), is_first_login FROM students WHERE id = $1", userID).Scan(&avatar, &firstLogin); err != nil {
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusNotFound, "Student account not found")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "Could not determine onboarding status")
+		return
+	}
+
+	trimmedAvatar := strings.TrimSpace(avatar)
+	passportExists := trimmedAvatar != "" && trimmedAvatar != defaultAvatar && !strings.HasSuffix(trimmedAvatar, "default-avatar.svg")
+	passportValid := passportExists && (strings.HasPrefix(trimmedAvatar, "/static/uploads/") || strings.HasPrefix(trimmedAvatar, "http://") || strings.HasPrefix(trimmedAvatar, "https://"))
+	passwordChangeRequired := firstLogin
+	firstLoginSetupComplete := passportValid && !passwordChangeRequired
+	scenario := "B"
+	if passportValid {
+		scenario = "A"
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"passport_exists":            passportExists,
+		"passport_reference_valid":   passportValid,
+		"password_change_required":   passwordChangeRequired,
+		"first_login_setup_complete": firstLoginSetupComplete,
+		"scenario":                   scenario,
+	})
+}
+

@@ -162,6 +162,107 @@ func TestLoginRateLimitUsesPeerAddressNotForwardedHeader(t *testing.T) {
 	}
 }
 
+// TestLoginRateLimitUsesForwardedClientBehindProxy covers the deployment the
+// application actually runs on: Render terminates TLS and forwards over HTTP,
+// so the peer is the load balancer (a private address) for every user. Without
+// the forwarded address, ten failures would lock out the whole school.
+func TestLoginRateLimitUsesForwardedClientBehindProxy(t *testing.T) {
+	throttle := newLoginThrottle()
+	handler := loginTestServer(t, throttle, http.StatusUnauthorized)
+
+	behindProxy := func(client string) int {
+		req := httptest.NewRequest(http.MethodPost, "/login", nil)
+		// The load balancer's address, identical for every caller.
+		req.RemoteAddr = "10.20.30.40:1234"
+		// Cloudflare's edge overwrites this with the real client address.
+		req.Header.Set("CF-Connecting-IP", client)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	for i := 0; i < loginMaxFailures; i++ {
+		behindProxy("198.51.100.7")
+	}
+	if got := behindProxy("198.51.100.7"); got != http.StatusTooManyRequests {
+		t.Errorf("the failing client = %d, want %d", got, http.StatusTooManyRequests)
+	}
+	// A different parent behind the same balancer must still be able to sign
+	// in. This is the regression the shared private peer address produced.
+	if got := behindProxy("198.51.100.8"); got != http.StatusUnauthorized {
+		t.Errorf("an unrelated client = %d, want %d (the limiter went global)",
+			got, http.StatusUnauthorized)
+	}
+}
+
+// TestLoginThrottleKey pins the key choice directly, including the parsing
+// that keeps a malformed header from becoming a bypass or a shared bucket.
+func TestLoginThrottleKey(t *testing.T) {
+	cases := []struct {
+		name   string
+		remote string
+		cf     string
+		xff    string
+		want   string
+	}{
+		{
+			name:   "direct public peer ignores forged forwarded headers",
+			remote: "203.0.113.9:5555",
+			cf:     "10.0.0.1",
+			xff:    "10.0.0.2",
+			want:   "203.0.113.9",
+		},
+		{
+			name:   "cloudflare header wins behind a private proxy peer",
+			remote: "10.0.0.5:443",
+			cf:     "198.51.100.7",
+			xff:    "not-an-ip",
+			want:   "198.51.100.7",
+		},
+		{
+			name:   "rightmost forwarded hop is used without the cloudflare header",
+			remote: "10.0.0.5:443",
+			xff:    "203.0.113.99, 198.51.100.8",
+			want:   "198.51.100.8",
+		},
+		{
+			name:   "forwarded value with a port is parsed",
+			remote: "192.168.1.10:443",
+			xff:    "198.51.100.9:6000",
+			want:   "198.51.100.9",
+		},
+		{
+			name:   "unparseable forwarded headers fall back to the peer",
+			remote: "10.0.0.5:443",
+			cf:     "unknown",
+			xff:    "also/not/ip",
+			want:   "10.0.0.5",
+		},
+		{
+			name:   "ipv6 loopback proxy and forwarded client",
+			remote: "[::1]:443",
+			cf:     "2001:db8::1",
+			want:   "2001:db8::1",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/login", nil)
+			req.RemoteAddr = tc.remote
+			if tc.cf != "" {
+				req.Header.Set("CF-Connecting-IP", tc.cf)
+			}
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if got := loginThrottleKey(req); got != tc.want {
+				t.Errorf("loginThrottleKey() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestStatusRecorderCapturesImplicitOK guards the wrapper itself: a handler
 // that writes a body without ever calling WriteHeader has implicitly answered
 // 200, and failing to notice that would count every successful login as a

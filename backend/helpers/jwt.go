@@ -1,6 +1,8 @@
 package helpers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
@@ -54,12 +56,17 @@ func GenerateJWT(userID, role string) (token string, expiresAt time.Time, err er
 		return "", time.Time{}, err
 	}
 
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", time.Time{}, fmt.Errorf("generate session ID: %w", err)
+	}
 	now := time.Now()
 	expiresAt = now.Add(jwtTTL)
 	claims := Claims{
 		UserID: userID,
 		Role:   role,
 		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        hex.EncodeToString(nonce[:]),
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
@@ -96,4 +103,10 @@ func ParseJWT(tokenString string) (*Claims, error) {
 		return nil, fmt.Errorf("invalid token")
 	}
 	return claims, nil
+}
+
+// ValidateJWTConfiguration checks authentication configuration without issuing a session.
+func ValidateJWTConfiguration() error {
+	_, err := jwtSecret()
+	return err
 }

@@ -103,7 +103,11 @@ func ValidateToken(token string) (userID string, role string, ok bool) {
 	}
 
 	var expiresAt time.Time
-	if err := sessionDB.QueryRow("SELECT expires_at FROM sessions WHERE token = $1", token).Scan(&expiresAt); err != nil {
+	if err := sessionDB.QueryRow(`SELECT expires_at FROM sessions WHERE token = $1
+        AND (role <> 'student' OR EXISTS (
+            SELECT 1 FROM students s WHERE s.id::text = sessions.user_id
+            AND s.status NOT IN ('inactive', 'pending')
+        ))`, token).Scan(&expiresAt); err != nil {
 		// No matching session row means the token was revoked (logout) or
 		// never issued by this server.
 		return "", "", false
@@ -119,11 +123,15 @@ func ValidateToken(token string) (userID string, role string, ok bool) {
 
 // DeleteToken removes a token from the session table when a user logs out or a token expires.
 // It receives the token string and deletes the matching database record.
-func DeleteToken(token string) {
-	if sessionDB == nil || strings.TrimSpace(token) == "" {
-		return
+func DeleteToken(token string) error {
+	if sessionDB == nil {
+		return fmt.Errorf("session database is not configured")
 	}
-	_, _ = sessionDB.Exec("DELETE FROM sessions WHERE token = $1", token)
+	if strings.TrimSpace(token) == "" {
+		return nil
+	}
+	_, err := sessionDB.Exec("DELETE FROM sessions WHERE token = $1", token)
+	return err
 }
 
 // GenerateTempPassword creates a short random password to send to a new teacher or parent.

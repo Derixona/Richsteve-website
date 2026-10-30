@@ -236,49 +236,74 @@ func (h *TeacherHandler) MarkAttendance(w http.ResponseWriter, r *http.Request) 
 	var exists bool
 	if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM teachers WHERE id = $1 AND role = 'teacher')", teacherID).Scan(&exists); err != nil || !exists {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
+
 		return
 	}
 	today := time.Now().UTC().Format("2006-01-02")
+
+	// Both the flag on the teacher row and the dated attendance row describe
+	// the same fact, so they are written in one transaction. Previously the
+	// first UPDATE failing was not reported at all -- err was only checked with
+	// `if err == nil` -- and the handler answered "marked successfully" having
+	// written nothing. A failed dated insert was reported as an error and then
+	// the success body was written on top of it, because the error branch did
+	// not return. Either way the caller was told a mark was recorded when it
+	// was not.
+	tx, err := h.DB.Begin()
+	if err != nil {
+		log.Printf("failed to begin attendance update for teacher %s: %v", teacherID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update attendance")
+		return
+	}
+	defer tx.Rollback()
+
 	if req.IsPresent {
-		_, err := h.DB.Exec("UPDATE teachers SET is_present = $1, last_present_at = $2 WHERE id = $3", true, time.Now().UTC(), teacherID)
-		if err == nil {
-			// marked_by / marked_at record WHO recorded this and WHEN, which
-			// teacher_attendance (migration 005) could not answer: a row meant
-			// "present" and nothing more. The label is resolved to a readable
-			// name HERE, at write time, rather than joined at read time from the
-			// caller's numeric ID -- the id space is shared across the
-			// teachers/students/parents tables, so a later join could attribute
-			// an attendance record to a different person entirely, and a
-			// snapshot of the name as it was is also the more faithful audit
-			// record if that account is later renamed or removed.
-			//
-			// ON CONFLICT DO UPDATE rather than DO NOTHING: re-marking a teacher
-			// present on the same day is a correction of who recorded it, and
-			// leaving the first marker's name attached would misattribute it.
-			_, err := h.DB.Exec(`
-				INSERT INTO teacher_attendance (teacher_id, attendance_date, marked_by, marked_at)
-				VALUES ($1, $2, $3, NOW())
-				ON CONFLICT (teacher_id, attendance_date) DO UPDATE SET
-					marked_by = EXCLUDED.marked_by,
-					marked_at = EXCLUDED.marked_at
-			`, teacherID, today, attendanceMarkerLabel(r))
-			if err != nil {
-				writeJSONError(w, http.StatusInternalServerError, "Failed to mark attendance")
-			}
-		}
-	} else {
-		_, err := h.DB.Exec("UPDATE teachers SET is_present = $1 WHERE id = $2", false, teacherID)
-		if err == nil {
-			_, err := h.DB.Exec("DELETE FROM teacher_attendance WHERE teacher_id = $1 AND attendance_date = $2", teacherID, today)
-			if err != nil {
-				writeJSONError(w, http.StatusInternalServerError, "Failed to Delete Attendance")
-			}
-		}
-		if err != nil {
-			log.Printf("failed to update attendance for teacher %s: %v", teacherID, err)
+		if _, err := tx.Exec("UPDATE teachers SET is_present = TRUE, last_present_at = $1 WHERE id = $2", time.Now().UTC(), teacherID); err != nil {
+			log.Printf("failed to mark teacher %s present: %v", teacherID, err)
 			writeJSONError(w, http.StatusInternalServerError, "Failed to update attendance")
 			return
 		}
+		// marked_by / marked_at record WHO recorded this and WHEN, which
+		// teacher_attendance (migration 005) could not answer: a row meant
+		// "present" and nothing more. The label is resolved to a readable
+		// name HERE, at write time, rather than joined at read time from the
+		// caller's numeric ID -- the id space is shared across the
+		// teachers/students/parents tables, so a later join could attribute
+		// an attendance record to a different person entirely, and a
+		// snapshot of the name as it was is also the more faithful audit
+		// record if that account is later renamed or removed.
+		//
+		// ON CONFLICT DO UPDATE rather than DO NOTHING: re-marking a teacher
+		// present on the same day is a correction of who recorded it, and
+		// leaving the first marker's name attached would misattribute it.
+		if _, err := tx.Exec(`
+			INSERT INTO teacher_attendance (teacher_id, attendance_date, marked_by, marked_at)
+			VALUES ($1, $2, $3, NOW())
+			ON CONFLICT (teacher_id, attendance_date) DO UPDATE SET
+				marked_by = EXCLUDED.marked_by,
+				marked_at = EXCLUDED.marked_at
+		`, teacherID, today, attendanceMarkerLabel(r)); err != nil {
+			log.Printf("failed to record attendance for teacher %s: %v", teacherID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to update attendance")
+			return
+		}
+	} else {
+		if _, err := tx.Exec("UPDATE teachers SET is_present = FALSE WHERE id = $1", teacherID); err != nil {
+			log.Printf("failed to mark teacher %s absent: %v", teacherID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to update attendance")
+			return
+		}
+		if _, err := tx.Exec("DELETE FROM teacher_attendance WHERE teacher_id = $1 AND attendance_date = $2", teacherID, today); err != nil {
+			log.Printf("failed to delete attendance for teacher %s: %v", teacherID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to update attendance")
+			return
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		log.Printf("failed to save attendance for teacher %s: %v", teacherID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update attendance")
+		return
 	}
 
 	w.Header().Set("Content-type", "application/json")
@@ -362,7 +387,7 @@ func (h *TeacherHandler) DeleteTeacherByID(w http.ResponseWriter, r *http.Reques
 	// and teacher #7 are different people. Deleting by user_id alone would
 	// sign the wrong person out, which is the same id-collision hazard the
 	// auth middleware and ChangePassword are careful about.
-	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id = $1 AND role IN ('teacher', 'staff')", teacherID); err != nil {
+	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id = $1 AND role IN ('teacher', 'staff')", strconv.Itoa(id)); err != nil {
 		log.Printf("failed to clear sessions for deleted teacher %d: %v", id, err)
 		writeJSONError(w, http.StatusInternalServerError, "Could not delete the teacher. Please try again.")
 		return

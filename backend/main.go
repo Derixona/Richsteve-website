@@ -1,16 +1,23 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"flag"
+	"github.com/joho/godotenv"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
 	"school-backend/database"
 	"school-backend/handlers"
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/services"
 	"school-backend/sms"
+	"syscall"
+	"time"
 
 	"github.com/gorilla/mux"
 )
@@ -22,6 +29,14 @@ func main() {
 	migrateOnly := flag.Bool("migrate", false, "apply pending database migrations and exit")
 	flag.Parse()
 
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Fatal("Unable to load environment configuration")
+	}
+	if !*migrateOnly {
+		if err := helpers.ValidateJWTConfiguration(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	db, err := database.ConnectDB()
 	if err != nil {
 		log.Fatal(err)
@@ -57,7 +72,27 @@ func main() {
 	addr := ":" + helpers.ServerPort()
 
 	log.Printf("Server listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, r))
+	server := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Printf("HTTP shutdown did not finish within the deadline")
+			_ = server.Close()
+		}
+	}()
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		stop()
+		<-done
+		log.Printf("HTTP server stopped: %v", err)
+		return
+	}
+	<-done
 }
 
 // newRouter builds the whole route table and returns the router the server
@@ -98,6 +133,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	// and escape it; see middleware/security.go for what each header buys and
 	// why the CSP is shaped the way it is.
 	r.Use(middleware.SecurityHeaders)
+	r.Use(middleware.SameOriginWrites)
 
 	// Uploaded profile photographs.
 	//
@@ -316,10 +352,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/student/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(studentHandler.GetAllStudents))).Methods("GET")
 	protected.HandleFunc("/student/{id}", studentHandler.GetStudentByID).Methods("GET")
 	// Only the student themselves may update their own profile. The handler
+	// Phase 28: Student onboarding status & first-time login setup detection
+	protected.Handle("/student/onboarding-status", middleware.RequireAnyRole("student")(http.HandlerFunc(studentHandler.GetOnboardingStatus))).Methods("GET")
 	// (StudentHandler.UpdateStudent) writes to the students row matching the
 	// AUTHENTICATED user ID -- not the URL id -- so no other role (teacher,
 	// parent, staff) may reach this route and risk updating the wrong row.
-	protected.Handle("/student/{id}", middleware.RequireAnyRole("student")(http.HandlerFunc(studentHandler.UpdateStudent))).Methods("PUT")
+	protected.Handle("/student/{id}", middleware.RequireAnyRole("student")(middleware.RequireStudentOnboardingComplete(db)(http.HandlerFunc(studentHandler.UpdateStudent)))).Methods("PUT")
 	protected.Handle("/student/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(studentHandler.DeleteStudent))).Methods("DELETE")
 	// Students may upload their own avatar; the handler also verifies the
 	// caller actually has a students row before saving anything.
@@ -530,11 +568,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	//      payment_status = 'success'. The Paystack initialize/verify flow
 	//      replaced the capability it was reaching for.
 	protected.Handle("/payment/all", middleware.RequireAnyRole("student", "admin", "staff", "parent")(http.HandlerFunc(paymentHandler.GetAllPayment))).Methods("GET")
-	protected.Handle("/payment/outstanding", middleware.RequireAnyRole("student")(http.HandlerFunc(paymentHandler.GetOutstandingFees))).Methods("GET")
-	protected.Handle("/payment/initialize", middleware.RequireAnyRole("student")(http.HandlerFunc(paymentHandler.InitializePayment))).Methods("POST")
+	protected.Handle("/payment/outstanding", middleware.RequireAnyRole("student")(middleware.RequireStudentOnboardingComplete(db)(http.HandlerFunc(paymentHandler.GetOutstandingFees)))).Methods("GET")
+	protected.Handle("/payment/initialize", middleware.RequireAnyRole("student")(middleware.RequireStudentOnboardingComplete(db)(http.HandlerFunc(paymentHandler.InitializePayment)))).Methods("POST")
 	protected.Handle("/payment/verify", middleware.RequireAnyRole("student", "admin", "staff")(http.HandlerFunc(paymentHandler.VerifyPayment))).Methods("GET")
 	protected.Handle("/payment/{id}", middleware.RequireAnyRole("student", "admin", "parent")(http.HandlerFunc(paymentHandler.GetPayment))).Methods("GET")
 	protected.Handle("/payment/{id}/update", middleware.RequireAnyRole("admin")(http.HandlerFunc(paymentHandler.UpdatePaymentStatus))).Methods("PUT")
+	protected.Handle("/admin/payments/export", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.ExportApprovedPayments))).Methods("GET")
 
 	// Fee structures (admin/staff define what is due; students only ever pay what exists here)
 	protected.Handle("/fees", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(feeStructureHandler.ListFeeStructures))).Methods("GET")

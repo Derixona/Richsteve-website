@@ -46,7 +46,17 @@ func RoleFromContext(r *http.Request) (string, bool) {
 	if ok && strings.TrimSpace(role) != "" {
 		return strings.ToLower(strings.TrimSpace(role)), true
 	}
+	if role, ok := r.Context().Value("Role").(string); ok && strings.TrimSpace(role) != "" {
+		return strings.ToLower(strings.TrimSpace(role)), true
+	}
 	return "", false
+}
+
+// WithAuthContext returns a copy of r with userID and role attached to its context.
+func WithAuthContext(r *http.Request, userID, role string) *http.Request {
+	ctx := context.WithValue(r.Context(), userIDContextKey, userID)
+	ctx = context.WithValue(ctx, roleContextKey, role)
+	return r.WithContext(ctx)
 }
 
 // normalizeRole reduces the several spellings of a role to the one the router
@@ -149,3 +159,43 @@ func AuthMiddleWare(db *sql.DB) mux.MiddlewareFunc {
 		})
 	}
 }
+
+// RequireStudentOnboardingComplete ensures that authenticated students who have not
+// completed mandatory first-time setup (password change and valid passport photo) cannot
+// access protected data and mutation endpoints.
+func RequireStudentOnboardingComplete(db *sql.DB) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			role, ok := RoleFromContext(r)
+			if !ok || role != "student" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			userID, ok := UserIDFromContext(r)
+			if !ok || userID == "" || db == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			var avatar string
+			var isFirstLogin bool
+			err := db.QueryRow("SELECT COALESCE(avatar_path, ''), is_first_login FROM students WHERE id = $1", userID).Scan(&avatar, &isFirstLogin)
+			if err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			trimmedAvatar := strings.TrimSpace(avatar)
+			hasValidAvatar := trimmedAvatar != "" && !strings.HasSuffix(trimmedAvatar, "default-avatar.svg") &&
+				(strings.HasPrefix(trimmedAvatar, "/static/uploads/") || strings.HasPrefix(trimmedAvatar, "http://") || strings.HasPrefix(trimmedAvatar, "https://"))
+
+			if isFirstLogin || !hasValidAvatar {
+				writeAuthError(w, http.StatusForbidden, "First-time login setup is incomplete. Please complete your account setup.")
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+

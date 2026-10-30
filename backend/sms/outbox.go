@@ -264,6 +264,22 @@ func drainOnce(db *sql.DB) {
 // deliver attempts one notification and records what happened.
 func deliver(db *sql.DB, r outboxRow) {
 	attempts := r.attempts + 1
+	// Claim durably before contacting the provider. A competing worker may
+	// have read the same pending row. Failed is also the safe terminal state
+	// if this process dies or cannot record the outcome after sending: an
+	// ambiguous attempt must not be sent again automatically.
+	claim, err := db.Exec(`UPDATE sms_outbox
+		SET status = $1, attempts = $2, last_error = $3
+		WHERE id = $4 AND status = $5 AND attempts = $6`,
+		StatusFailed, attempts, "Delivery outcome unknown; check provider before retrying",
+		r.id, StatusPending, r.attempts)
+	if err != nil {
+		log.Printf("sms: could not claim outbox row %d", r.id)
+		return
+	}
+	if affected, err := claim.RowsAffected(); err != nil || affected != 1 {
+		return
+	}
 
 	if err := SendSMS(r.recipient, r.body); err != nil {
 		status := StatusPending

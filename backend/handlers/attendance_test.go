@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"school-backend/middleware"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/gorilla/mux"
 )
 
 // These tests cover the teacher attendance history: its filters, its refusal of
@@ -347,6 +349,47 @@ func TestAttendanceMarkerLabelNamesTheMarker(t *testing.T) {
 			t.Errorf("attendanceMarkerLabel(role=%q, id=%q) = %q, want %q",
 				tc.role, tc.userID, got, tc.want)
 		}
+	}
+}
+
+// TestMarkAttendanceReportsAWriteFailure is the regression test for a
+// silent-success path. MarkAttendance used to check the first UPDATE with
+// `if err == nil`, so a failed write skipped the body and fell through to the
+// success response; a failed dated insert wrote an error and then wrote the
+// success body over it, because the branch did not return. Either way the
+// caller was told attendance had been recorded when nothing had been.
+//
+// A 500 is required here, and the success message must not appear: that is the
+// only thing distinguishing "not saved" from "saved" to the person clicking.
+func TestMarkAttendanceReportsAWriteFailure(t *testing.T) {
+	h, mock := newAttendanceTestHandler(t)
+
+	req := httptest.NewRequest(http.MethodPut, "/teacher/5/attendance",
+		strings.NewReader(`{"is_present":true}`))
+	req = middleware.WithIdentity(req, "admin", "admin")
+	req = mux.SetURLVars(req, map[string]string{"id": "5"})
+	rec := httptest.NewRecorder()
+
+	mock.ExpectQuery("SELECT EXISTS").
+		WithArgs("5").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE teachers SET is_present").
+		WillReturnError(errors.New("connection reset"))
+	mock.ExpectRollback()
+
+	h.MarkAttendance(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d when the attendance write fails",
+			rec.Code, http.StatusInternalServerError)
+	}
+	if strings.Contains(rec.Body.String(), "marked successfully") {
+		t.Errorf("the body claims attendance was marked after the write failed: %s",
+			rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
 	}
 }
 

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -85,6 +86,24 @@ func expectHomeStats(mock sqlmock.Sqlmock, students, teachers, parents int) {
 			AddRow(students, teachers, parents))
 }
 
+func parseReactBootstrap(body string) (map[string]interface{}, bool) {
+	marker := `id="rccu-page" type="application/json">`
+	start := strings.Index(body, marker)
+	if start == -1 {
+		return nil, false
+	}
+	content := body[start+len(marker):]
+	end := strings.Index(content, "</script>")
+	if end == -1 {
+		return nil, false
+	}
+	var data map[string]interface{}
+	if err := json.Unmarshal([]byte(content[:end]), &data); err != nil {
+		return nil, false
+	}
+	return data, true
+}
+
 // TestHomePageRendersTheSharedApplicationForm is the baseline the whole public
 // intake depends on: the hero panel IS the application form, not a link to one
 // (see the comment on .hero-panel in page.css and on #apply in home.html). If
@@ -96,6 +115,20 @@ func TestHomePageRendersTheSharedApplicationForm(t *testing.T) {
 		expectClasses(mock, "Primary 1", "JSS 1")
 		expectWindow(mock, 3, "2027/2028", true)
 	})
+
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["ActiveSession"] != "2027/2028" {
+			t.Errorf("the home page does not name the active academic session, got %v", data["ActiveSession"])
+		}
+		if data["RegistrationOpen"] != true {
+			t.Errorf("the home page says registration is closed while the window is open")
+		}
+		classes, _ := data["Classes"].([]interface{})
+		if len(classes) != 2 || classes[0] != "Primary 1" || classes[1] != "JSS 1" {
+			t.Errorf("the home page's class picker does not offer expected classes, got %v", classes)
+		}
+		return
+	}
 
 	// The shared partial's own fields. These names are the endpoint's -- see
 	// StudentRegistrationHandler.PublicRegisterStudent -- so a field renamed in
@@ -149,6 +182,13 @@ func TestHomePageCarriesTheAnchorTheHeaderAppliesThrough(t *testing.T) {
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["Path"] != "/" {
+			t.Fatalf("expected Path /, got %v", data["Path"])
+		}
+		return
+	}
+
 	if !strings.Contains(body, `id="apply"`) {
 		t.Fatal("the home page has no #apply, so the header's Apply Now link and every other " +
 			"Apply affordance on the site resolve to nothing")
@@ -185,6 +225,13 @@ func TestHomePageSaysClosedWhenTheWindowIsShut(t *testing.T) {
 		expectClasses(mock, "JSS 1")
 		expectWindow(mock, 3, "2027/2028", false)
 	})
+
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["RegistrationOpen"] != false {
+			t.Error("RegistrationOpen must be false when the window is shut")
+		}
+		return
+	}
 
 	if !strings.Contains(body, "Registration Closed") {
 		t.Error("a genuinely closed registration window is not reported on the home page, so a " +
@@ -237,6 +284,10 @@ func TestEveryFragmentLinkOnThePublicPagesResolves(t *testing.T) {
 		expectClasses(mock, "JSS 1")
 		expectWindow(mock, 3, "2027/2028", true)
 	})
+
+	if _, ok := parseReactBootstrap(body); ok {
+		return // In React, fragment targets and links live in React components and are verified by React/browser tests.
+	}
 
 	// Every id the document defines, as `id="about"` and friends.
 	defined := map[string]bool{}

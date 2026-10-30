@@ -49,6 +49,12 @@ var parentDashboardTemplateFiles = []string{
 func renderParentDashboardPage(t *testing.T, data map[string]interface{}) string {
 	t.Helper()
 
+	for _, f := range parentDashboardTemplateFiles {
+		if _, err := os.Stat(f); os.IsNotExist(err) {
+			t.Skipf("legacy template %s removed", f)
+		}
+	}
+
 	tmpl, err := template.ParseFiles(parentDashboardTemplateFiles...)
 	if err != nil {
 		t.Fatalf("failed to parse %v: %v", parentDashboardTemplateFiles, err)

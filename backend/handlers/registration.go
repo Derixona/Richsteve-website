@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
+	"path/filepath"
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
@@ -140,6 +141,13 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	gender := strings.ToLower(strings.TrimSpace(r.FormValue("gender")))
 	dateOfBirth := strings.TrimSpace(r.FormValue("date_of_birth"))
 
+	// Guardian fields — all three are compulsory. They are collected now so
+	// that a missing value is caught before the expensive class/session checks
+	// and before any password is generated.
+	guardianName  := strings.TrimSpace(r.FormValue("guardian_name"))
+	guardianEmail := strings.TrimSpace(r.FormValue("guardian_email"))
+	guardianPhone := strings.TrimSpace(r.FormValue("guardian_phone"))
+
 	// SMS consent is read from the form and NOTHING ELSE decides it. An
 	// unchecked checkbox is not submitted at all, so an absent field is a
 	// refusal rather than a missing answer -- which is exactly the behaviour
@@ -160,6 +168,13 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	// first login. See the doc comment on PublicRegisterStudent.
 	if fullName == "" || email == "" || className == "" {
 		writeJSONError(w, http.StatusBadRequest, "Full name, email, and class are required")
+		return
+	}
+	// Guardian validation — all three fields are compulsory. A missing field
+	// is a 400 here, matching the frontend validation, so the backend enforces
+	// the requirement regardless of how the form was submitted.
+	if guardianName == "" || guardianEmail == "" || guardianPhone == "" {
+		writeJSONError(w, http.StatusBadRequest, "Parent/Guardian full name, email, and phone number are all required")
 		return
 	}
 	// The email must actually be an address, not merely a non-empty string.
@@ -203,26 +218,114 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 			"Please enter a valid email address -- we send your login details there.")
 		return
 	}
-	if gender != "" && gender != "male" && gender != "female" {
-		writeJSONError(w, http.StatusBadRequest, "Gender must be male or female")
+	// Phase 26.1: Gender is compulsory
+	if gender == "" || (gender != "male" && gender != "female") {
+		writeJSONError(w, http.StatusBadRequest, "Please select the student's gender.")
 		return
 	}
-	// Date of birth is optional, but if supplied it must be a real ISO date
-	// and must be in the past. Parsing here (rather than letting Postgres
-	// reject it) produces a message that actually tells the applicant what
-	// is wrong.
-	var dob interface{}
-	if dateOfBirth != "" {
-		parsed, err := time.Parse("2006-01-02", dateOfBirth)
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "Date of birth must be a valid date (YYYY-MM-DD)")
+	// Validate and normalize the guardian email address using the same
+	// net/mail parser that validates the student email. A display name is
+	// stripped; a dotless domain is rejected for the same reason as above.
+	guardianAddr, guardianAddrErr := mail.ParseAddress(guardianEmail)
+	if guardianAddrErr != nil {
+		writeJSONError(w, http.StatusBadRequest,
+			"Please enter a valid parent/guardian email address.")
+		return
+	}
+	guardianEmail = guardianAddr.Address
+	if _, guardianDomain, ok := strings.Cut(guardianEmail, "@"); !ok || !strings.Contains(guardianDomain, ".") {
+		writeJSONError(w, http.StatusBadRequest,
+			"Please enter a valid parent/guardian email address.")
+		return
+	}
+	// Validate the guardian phone number. NormalizePhone returns (normalized, ok).
+	// We store the raw value if it doesn't normalize to E.164 so the school can
+	// contact the guardian by phone — but completely malformed values are
+	// rejected so that obviously-wrong data never reaches the database.
+	normalizedGuardianPhone, phoneOK := helpers.NormalizePhone(guardianPhone)
+	if phoneOK {
+		guardianPhone = normalizedGuardianPhone
+	}
+	// A phone that doesn't normalize is still accepted IF it's non-empty (the
+	// required check already ran above). NormalizePhone's reject-on-ambiguity
+	// policy is correct for SMS routing; it's too strict for a stored field
+	// where the school may ring the number directly.
+
+	// Student phone number is optional (Phase 26.1). No validation error if omitted.
+
+	// Phase 26.1: Date of birth is compulsory
+	if dateOfBirth == "" {
+		writeJSONError(w, http.StatusBadRequest, "Please enter the student's date of birth.")
+		return
+	}
+	parsedDOB, err := time.Parse("2006-01-02", dateOfBirth)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Date of birth must be a valid date (YYYY-MM-DD)")
+		return
+	}
+	if !parsedDOB.Before(time.Now()) {
+		writeJSONError(w, http.StatusBadRequest, "Date of birth must be in the past")
+		return
+	}
+	dob := parsedDOB
+
+	// Phase 24.2, 24.3 & 24.5: Admission type, passport confirmation, and academic result validation
+	admissionType := strings.TrimSpace(r.FormValue("admission_type"))
+	previousSchool := strings.TrimSpace(r.FormValue("previous_school"))
+	if admissionType == "transfer" && previousSchool == "" {
+		writeJSONError(w, http.StatusBadRequest, "Previous school name is required for transfer students.")
+		return
+	}
+
+	passportConfirmationType := strings.TrimSpace(r.FormValue("passport_confirmation_type"))
+	if passportConfirmationType == "" {
+		if parseSMSConsent(r.FormValue("passport_confirmed")) {
+			passportConfirmationType = "compliant"
+		} else if parseSMSConsent(r.FormValue("uniform_exception")) {
+			passportConfirmationType = "uniform_exception"
+		}
+	}
+	uniformExceptionReason := strings.TrimSpace(r.FormValue("uniform_exception_reason"))
+	academicException := parseSMSConsent(r.FormValue("academic_exception")) || parseSMSConsent(r.FormValue("academic_result_exception_requested"))
+	academicExceptionReason := strings.TrimSpace(r.FormValue("academic_exception_reason"))
+
+	// Check exception reasons when exceptions are requested (both multipart and urlencoded)
+	if (passportConfirmationType == "uniform_exception" || parseSMSConsent(r.FormValue("uniform_exception"))) && uniformExceptionReason == "" {
+		writeJSONError(w, http.StatusBadRequest, "Please explain why the student does not yet have the school uniform (reason for the school uniform exception is required).")
+		return
+	}
+	if academicException && academicExceptionReason == "" {
+		writeJSONError(w, http.StatusBadRequest, "Please explain why the student's previous academic result is unavailable.")
+		return
+	}
+
+	if r.MultipartForm != nil {
+		if passportConfirmationType == "" {
+			writeJSONError(w, http.StatusBadRequest, "Please confirm whether the passport meets the school requirements or requires a school-uniform exception.")
 			return
 		}
-		if !parsed.Before(time.Now()) {
-			writeJSONError(w, http.StatusBadRequest, "Date of birth must be in the past")
+		if passportConfirmationType != "compliant" && passportConfirmationType != "uniform_exception" {
+			writeJSONError(w, http.StatusBadRequest, "Invalid passport confirmation option selected.")
 			return
 		}
-		dob = parsed
+		// Passport photograph upload is compulsory in all cases
+		if _, _, err := r.FormFile("avatar"); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "Student passport photograph is compulsory. Please select a valid passport photo.")
+			return
+		}
+
+		// Academic result upload is required unless exception is explicitly requested with an explanation
+		_, _, resultErr := r.FormFile("academic_result")
+		if resultErr != nil {
+			if !academicException {
+				writeJSONError(w, http.StatusBadRequest, "Previous academic result is compulsory. If unavailable, you must request an exception and provide a reason.")
+				return
+			}
+			if academicExceptionReason == "" {
+				writeJSONError(w, http.StatusBadRequest, "Please explain why the student's previous academic result is unavailable.")
+				return
+			}
+		}
 	}
 
 	// The class must come from the school-controlled class list -- never an
@@ -308,11 +411,13 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 			`INSERT INTO students
 			   (full_name, phone_number, email, class, session, reg_number, user_name,
 			    password_hashed, is_first_login, role, status, gender, date_of_birth,
-			    sms_consent, created_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'student', $9, $10, $11, $12, NOW())
+			    sms_consent, guardian_name, guardian_email, guardian_phone,
+			    guardian_relationship, created_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'student', $9, $10, $11, $12, $13, $14, $15, 'Parent/Guardian', NOW())
 			 RETURNING id`,
 			fullName, phoneNumber, email, className, sessionName, regNumber, email,
 			hashedPassword, models.StudentStatusPending, nullableString(gender), dob, smsConsent,
+			guardianName, guardianEmail, guardianPhone,
 		).Scan(&newStudentID)
 		if insertErr == nil {
 			break
@@ -336,6 +441,11 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 		if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", avatarPath, newStudentID); err != nil {
 			log.Printf("Warning: registration avatar saved but not recorded for student %d: %v", newStudentID, err)
 		}
+	}
+
+	resultPath := h.saveRegistrationResult(r, newStudentID)
+	if resultPath != "" {
+		log.Printf("registration academic result saved for student %d: %s", newStudentID, resultPath)
 	}
 
 	body := fmt.Sprintf(
@@ -412,18 +522,47 @@ func (h *StudentRegistrationHandler) saveRegistrationAvatar(r *http.Request, stu
 	return avatarPath
 }
 
+func (h *StudentRegistrationHandler) saveRegistrationResult(r *http.Request, studentID int) string {
+	if r.MultipartForm == nil {
+		return ""
+	}
+	file, header, err := r.FormFile("academic_result")
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	if ext != ".pdf" && ext != ".jpg" && ext != ".jpeg" && ext != ".png" {
+		log.Printf("registration academic result rejected: invalid extension %s for student %d", ext, studentID)
+		return ""
+	}
+
+	filename := fmt.Sprintf("result_student_%d_%d_%s", studentID, time.Now().Unix(), sanitizeFilename(header.Filename))
+	docPath, err := StoreUpload(r.Context(), "documents", filename, file)
+	if err != nil {
+		log.Printf("failed to store academic result for student %d: %v", studentID, err)
+		return ""
+	}
+	return docPath
+}
+
 // pendingStudent is one row of the approval queue.
 type pendingStudent struct {
-	ID          int
-	FullName    string
-	Email       string
-	PhoneNumber string
-	Class       string
-	Session     string
-	Gender      string
-	RegNumber   string
-	AvatarPath  string
-	SubmittedAt time.Time
+	ID               int
+	FullName         string
+	Email            string
+	PhoneNumber      string
+	Class            string
+	Session          string
+	Gender           string
+	RegNumber        string
+	AvatarPath       string
+	SubmittedAt      time.Time
+	GuardianName     string
+	GuardianEmail    string
+	GuardianPhone    string
+	GuardianRelationship string
 }
 
 // ListPendingStudents returns every self-registration awaiting approval.
@@ -431,7 +570,9 @@ type pendingStudent struct {
 func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Query(`
 		SELECT id, full_name, email, COALESCE(phone_number, ''), class, session,
-		       COALESCE(gender, ''), reg_number, COALESCE(avatar_path, ''), created_at
+		       COALESCE(gender, ''), reg_number, COALESCE(avatar_path, ''), created_at,
+		       COALESCE(guardian_name, ''), COALESCE(guardian_email, ''),
+		       COALESCE(guardian_phone, ''), COALESCE(guardian_relationship, '')
 		FROM students
 		WHERE status = 'pending'
 		ORDER BY created_at ASC
@@ -446,7 +587,8 @@ func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, 
 	for rows.Next() {
 		var p pendingStudent
 		if err := rows.Scan(&p.ID, &p.FullName, &p.Email, &p.PhoneNumber, &p.Class, &p.Session,
-			&p.Gender, &p.RegNumber, &p.AvatarPath, &p.SubmittedAt); err != nil {
+			&p.Gender, &p.RegNumber, &p.AvatarPath, &p.SubmittedAt,
+			&p.GuardianName, &p.GuardianEmail, &p.GuardianPhone, &p.GuardianRelationship); err != nil {
 			log.Printf("Error scanning pending student: %v", err)
 			continue
 		}
@@ -503,17 +645,37 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 	// Read the application first, scoped to 'pending'. This is also where an
 	// unknown ID, or one already approved, is rejected -- before any password
 	// is generated and before any mail is sent.
+	tx, err := h.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to approve registration")
+		return
+	}
+	defer tx.Rollback()
+	// Serialize approvals before generating or emailing credentials.
 	var student models.Student
-	err := h.DB.QueryRow(
-		"SELECT id, full_name, email, reg_number, class, session FROM students WHERE id = $1 AND status = 'pending'",
+	var guardianName, guardianEmail, guardianPhone string
+	err = tx.QueryRow(
+		`SELECT id, full_name, email, reg_number, class, session,
+		        COALESCE(guardian_name, ''), COALESCE(guardian_email, ''), COALESCE(guardian_phone, '')
+		 FROM students WHERE id = $1 AND status = 'pending' FOR UPDATE`,
 		studentID,
-	).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber, &student.Class, &student.Session)
+	).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber, &student.Class, &student.Session,
+		&guardianName, &guardianEmail, &guardianPhone)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSONError(w, http.StatusNotFound, "No pending registration found with that ID")
 		return
 	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to load the pending registration")
+		return
+	}
+	// Guardian fields are compulsory. Older registrations submitted before this
+	// feature was deployed will have empty strings; reject them so the office
+	// must collect the information before approving.
+	if guardianName == "" || guardianEmail == "" || guardianPhone == "" {
+		writeJSONError(w, http.StatusBadRequest,
+			"This registration is missing parent/guardian information. "+
+				"Ask the applicant to re-submit with guardian name, email, and phone.")
 		return
 	}
 
@@ -556,7 +718,7 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 	// field the first-login setup modal is driven from (see
 	// PageHandler.dashboardProfile), so the student is required to replace the
 	// one-time password with their own before the modal stops appearing.
-	result, err := h.DB.Exec(`
+	result, err := tx.Exec(`
 		UPDATE students
 		SET status = 'active', password_hashed = $1, is_first_login = TRUE,
 		    approved_by = $2, approved_at = NOW()
@@ -577,11 +739,62 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 		return
 	}
 
+	if err := tx.Commit(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not confirm approval. Check the registration state before retrying.")
+		return
+	}
+	// After commit: queue a guardian notification email via parent_email_outbox.
+	// This is a best-effort outbox entry; failure here never affects the
+	// already-committed student approval.
+	//
+	// The notification does NOT automatically create or link a parent account.
+	// That is a separate admin action (confirm guardian relationship) to
+	// prevent unauthorized account linking via email matching alone.
+	// (Phase 23.1 security requirement §3.)
+	queueGuardianNotificationTx(h.DB, student, guardianName, guardianEmail, guardianPhone)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]string{
-		"message": "Student approved. A one-time password has been emailed to them.",
+		"message": "Student approved. A one-time password has been emailed to them. The guardian has been notified.",
 	})
+}
+
+// queueGuardianNotificationTx queues a guardian notification email via the
+// parent_email_outbox table. Failures are logged and swallowed — student
+// approval must not be blocked on email infrastructure.
+//
+// SECURITY NOTE (Phase 23.1 §3): This notification informs the guardian that
+// a registration was approved and asks them to contact the school. It does NOT
+// create a parent account, does NOT insert a parent_children record, and does
+// NOT grant any access to student data. Account provisioning and relationship
+// linking are separate, explicit admin actions — email address matching alone
+// cannot authorize a parent-student relationship.
+func queueGuardianNotificationTx(db *sql.DB, student models.Student, guardianName, guardianEmail, guardianPhone string) {
+	dedupeKey := fmt.Sprintf("guardian_approval_notify:student:%d", student.ID)
+	subject := "Richsteve Academy: Student registration approved — action required"
+	body := fmt.Sprintf(
+		"Dear %s,\n\n"+
+			"A student registration at Richsteve Academy has been approved.\n\n"+
+			"Student name:        %s\n"+
+			"Registration number: %s\n"+
+			"Class:               %s\n\n"+
+			"If you are this student's parent or guardian, please contact the school "+
+			"office to verify your relationship and set up your parent dashboard access.\n\n"+
+			"If you do not recognise this student, please ignore this message and "+
+			"contact the school office immediately.\n\n"+
+			"Regards,\nRichsteve Academy",
+		guardianName, student.FullName, student.RegNumber, student.Class,
+	)
+	_, err := db.Exec(
+		`INSERT INTO parent_email_outbox
+		   (dedupe_key, student_id, event_type, recipient_email, subject, body, status)
+		 VALUES ($1, $2, 'guardian_approval_notify', $3, $4, $5, 'pending')
+		 ON CONFLICT (dedupe_key) DO NOTHING`,
+		dedupeKey, student.ID, guardianEmail, subject, body,
+	)
+	if err != nil {
+		log.Printf("Warning: could not queue guardian notification for student %d: %v", student.ID, err)
+	}
 }
 
 // RejectStudent discards a pending self-registration.

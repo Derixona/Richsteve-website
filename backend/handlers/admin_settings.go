@@ -305,6 +305,17 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Uniform exception handling (Phase 28 §9)
+	uniformException := parseSMSConsent(r.FormValue("uniform_exception")) || strings.TrimSpace(r.FormValue("passport_confirmation_type")) == "uniform_exception"
+	uniformExceptionReason := strings.TrimSpace(r.FormValue("uniform_exception_reason"))
+	if uniformException && uniformExceptionReason == "" {
+		writeJSONError(w, http.StatusBadRequest, "Please explain why the student does not yet have the school uniform (reason for the school uniform exception is required).")
+		return
+	}
+	if uniformException {
+		log.Printf("student %d uploaded passport with uniform exception requested: %s", studentID, uniformExceptionReason)
+	}
+
 	// Generate safe filename
 	filename := fmt.Sprintf("student_%d_%d_%s", studentID, time.Now().Unix(), sanitizeFilename(handler.Filename))
 
