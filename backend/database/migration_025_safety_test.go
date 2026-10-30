@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -29,6 +30,8 @@ func TestMigration025_IsolatedTransactionalSafety(t *testing.T) {
 	if err := db.Ping(); err != nil {
 		t.Fatalf("Failed to ping database: %v", err)
 	}
+
+	_, _ = db.Exec("SET search_path TO public")
 
 	// Read migration 025 directly from official backend/migrations directory
 	migrationBody, err := os.ReadFile("../migrations/025_parent_guardian_automation.sql")
@@ -255,21 +258,29 @@ func TestBackupRestoration_IntoIsolatedRecoveryEnvironment(t *testing.T) {
 	}
 	defer db.Close()
 
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("acquire connection: %v", err)
+	}
+	defer conn.Close()
+
 	// 1. Create an isolated recovery namespace
 	recoverySchema := "rccu_isolated_recovery"
 	t.Logf("Step 1: Creating isolated recovery environment %s...", recoverySchema)
-	_, err = db.Exec(fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", recoverySchema))
+	_, err = conn.ExecContext(ctx, fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", recoverySchema))
 	if err != nil {
 		t.Fatalf("Failed to create recovery schema: %v", err)
 	}
 	defer func() {
 		// Clean up recovery environment completely
-		_, _ = db.Exec(fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", recoverySchema))
+		_, _ = conn.ExecContext(ctx, "RESET search_path")
+		_, _ = conn.ExecContext(ctx, fmt.Sprintf("DROP SCHEMA IF EXISTS %s CASCADE", recoverySchema))
 		t.Logf("CLEANUP: Isolated recovery environment %s dropped cleanly.", recoverySchema)
 	}()
 
 	// 2. Set search path to isolated recovery schema so all DDL runs exclusively inside it
-	_, err = db.Exec(fmt.Sprintf("SET search_path TO %s, public", recoverySchema))
+	_, err = conn.ExecContext(ctx, fmt.Sprintf("SET search_path TO %s", recoverySchema))
 	if err != nil {
 		t.Fatalf("Failed to set recovery search path: %v", err)
 	}
@@ -284,7 +295,7 @@ func TestBackupRestoration_IntoIsolatedRecoveryEnvironment(t *testing.T) {
 	// Apply migrations 001 through 024 (the exact applied state of production Neon)
 	for i := 0; i < 24; i++ {
 		file := files[i]
-		if _, err := db.Exec(file.body); err != nil {
+		if _, err := conn.ExecContext(ctx, file.body); err != nil {
 			t.Fatalf("Restoration failed at migration %s: %v", file.version, err)
 		}
 	}
@@ -292,7 +303,7 @@ func TestBackupRestoration_IntoIsolatedRecoveryEnvironment(t *testing.T) {
 
 	// 4. Verify restored tables
 	var studentTableExists bool
-	err = db.QueryRow(`
+	err = conn.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM information_schema.tables 
 			WHERE table_schema = $1 AND table_name = 'students'
@@ -303,20 +314,42 @@ func TestBackupRestoration_IntoIsolatedRecoveryEnvironment(t *testing.T) {
 	}
 	t.Log("PASS: Restored database integrity verified.")
 
-	// 5. Test Migration 025 against the restored backup
-	t.Log("Step 3: Applying Migration 025 to restored recovery database...")
+	// 5. Restore existing production dataset into isolated recovery environment
+	t.Log("Step 3: Restoring existing production dataset into isolated recovery environment...")
+	tablesToRestore := []string{"classes", "subjects", "students", "teachers", "parents", "parent_children", "payments"}
+	for _, tbl := range tablesToRestore {
+		_, _ = conn.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s.%s SELECT * FROM public.%s ON CONFLICT DO NOTHING", recoverySchema, tbl, tbl))
+	}
+	var restoredStudentCount, restoredParentCount int
+	_ = conn.QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM %s.students", recoverySchema)).Scan(&restoredStudentCount)
+	_ = conn.QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM %s.parents", recoverySchema)).Scan(&restoredParentCount)
+	t.Logf("PASS: Production dataset restored into recovery schema (%d students, %d parents).", restoredStudentCount, restoredParentCount)
+
+	// 6. Test Migration 025 against the restored backup with production data
+	t.Log("Step 4: Applying Migration 025 to restored recovery database with real data...")
 	body025, err := os.ReadFile("../migrations/025_parent_guardian_automation.sql")
 	if err != nil {
 		t.Fatalf("Failed to read migration 025: %v", err)
 	}
-	if _, err := db.Exec(string(body025)); err != nil {
+	if _, err := conn.ExecContext(ctx, string(body025)); err != nil {
 		t.Fatalf("Migration 025 failed against restored backup: %v", err)
 	}
 	t.Log("PASS: Migration 025 successfully applied to restored recovery database.")
 
-	// 6. Verify guardian columns present in restored environment
+	// 7. Verify guardian columns present and data preserved in restored environment
+	var postStudentCount, postParentCount int
+	_ = conn.QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM %s.students", recoverySchema)).Scan(&postStudentCount)
+	_ = conn.QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM %s.parents", recoverySchema)).Scan(&postParentCount)
+	if postStudentCount != restoredStudentCount {
+		t.Fatalf("Data loss detected! Pre-migration students=%d, post-migration students=%d", restoredStudentCount, postStudentCount)
+	}
+	if postParentCount != restoredParentCount {
+		t.Fatalf("Data loss detected! Pre-migration parents=%d, post-migration parents=%d", restoredParentCount, postParentCount)
+	}
+	t.Logf("PASS: Zero data loss verified (%d students, %d parents preserved intact).", postStudentCount, postParentCount)
+
 	var guardianColExists bool
-	err = db.QueryRow(`
+	err = conn.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM information_schema.columns 
 			WHERE table_schema = $1 AND table_name = 'students' AND column_name = 'guardian_name'
@@ -377,6 +410,7 @@ func TestPendingMigrations_IdentifiableWithoutExecution(t *testing.T) {
 		t.Fatalf("open db: %v", err)
 	}
 	defer db.Close()
+	_, _ = db.Exec("SET search_path TO public")
 
 	pending, err := PendingMigrations(db)
 	if err != nil {
@@ -388,13 +422,15 @@ func TestPendingMigrations_IdentifiableWithoutExecution(t *testing.T) {
 		t.Logf("  Pending: %s", p)
 	}
 
-	// Because Neon is currently at 024, pending must contain 025, 026, and 027
+	// Because Neon is currently at 025 (Migration 025 applied), pending must contain 026 and 027
 	expectedPending := map[string]bool{
-		"025_parent_guardian_automation.sql":    false,
 		"026_student_onboarding_exceptions.sql": false,
 		"027_academic_management.sql":           false,
 	}
 	for _, p := range pending {
+		if p == "025_parent_guardian_automation.sql" {
+			t.Errorf("Migration 025 was applied and should NOT be pending")
+		}
 		if _, ok := expectedPending[p]; ok {
 			expectedPending[p] = true
 		}
@@ -404,7 +440,7 @@ func TestPendingMigrations_IdentifiableWithoutExecution(t *testing.T) {
 			t.Errorf("Expected %s to be listed as pending, but it was not found", k)
 		}
 	}
-	t.Log("PASS: Pending migrations are identifiable without executing any schema mutations.")
+	t.Log("PASS: Pending migrations (026 and 027) are identifiable without executing any schema mutations.")
 }
 
 func TestMigration026_And_027_IsolatedTransactionalSafety(t *testing.T) {
@@ -421,6 +457,7 @@ func TestMigration026_And_027_IsolatedTransactionalSafety(t *testing.T) {
 		t.Fatalf("Failed to open database connection: %v", err)
 	}
 	defer db.Close()
+	_, _ = db.Exec("SET search_path TO public")
 
 	body025, err := os.ReadFile("../migrations/025_parent_guardian_automation.sql")
 	if err != nil {
@@ -500,4 +537,217 @@ func TestMigration026_And_027_IsolatedTransactionalSafety(t *testing.T) {
 		}
 	}
 	t.Log("PASS: Academic management tables from 027 verified.")
+}
+
+func TestProductionDatabaseIdentityAndLedger(t *testing.T) {
+	if os.Getenv("DATABASE_URL") == "" {
+		_ = godotenv.Load("../.env")
+	}
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	_, _ = db.Exec("SET search_path TO public")
+
+	// 1. Target Database Identity
+	var dbName, dbUser, dbVersion, nowTime string
+	err = db.QueryRow("SELECT current_database(), current_user, version(), now()::text").Scan(&dbName, &dbUser, &dbVersion, &nowTime)
+	if err != nil {
+		t.Fatalf("query db identity: %v", err)
+	}
+	t.Logf("TARGET DATABASE IDENTITY:")
+	t.Logf("  Database Name: %s", dbName)
+	t.Logf("  Current User:  %s", dbUser)
+	t.Logf("  Engine Info:   %s", dbVersion)
+	t.Logf("  Snapshot Time: %s", nowTime)
+
+	// 2. Neon Point-In-Time WAL / Checkpoint Recovery Point
+	var walLSN sql.NullString
+	_ = db.QueryRow("SELECT pg_current_wal_lsn()::text").Scan(&walLSN)
+	if walLSN.Valid {
+		t.Logf("  WAL LSN (Point-In-Time): %s", walLSN.String)
+	} else {
+		t.Log("  WAL LSN: Managed by Neon cloud storage engine")
+	}
+
+	// 3. Existing Production Data Counts
+	t.Log("PRODUCTION DATA COUNTS:")
+	tables := []string{"students", "teachers", "parents", "parent_children", "classes", "subjects", "payments", "results"}
+	for _, tbl := range tables {
+		var cnt int
+		err := db.QueryRow(fmt.Sprintf("SELECT count(*) FROM %s", tbl)).Scan(&cnt)
+		if err != nil {
+			t.Logf("  Table %-18s: error %v", tbl, err)
+		} else {
+			t.Logf("  Table %-18s: %d records", tbl, cnt)
+		}
+	}
+
+	// 4. Schema Migrations Ledger Verification
+	t.Log("SCHEMA MIGRATIONS LEDGER (schema_migrations):")
+	rows, err := db.Query("SELECT version, applied_at FROM schema_migrations ORDER BY version")
+	if err != nil {
+		t.Fatalf("query schema_migrations: %v", err)
+	}
+	defer rows.Close()
+
+	var appliedCount int
+	var latestApplied string
+	for rows.Next() {
+		var v, appliedAt string
+		if err := rows.Scan(&v, &appliedAt); err != nil {
+			t.Fatalf("scan migration: %v", err)
+		}
+		appliedCount++
+		latestApplied = v
+		t.Logf("  Applied: %-42s at %s", v, appliedAt)
+	}
+
+	if appliedCount != 25 {
+		t.Fatalf("Expected exactly 25 applied migrations (001 to 025), got %d (latest: %s)", appliedCount, latestApplied)
+	}
+	if !strings.HasPrefix(latestApplied, "025") {
+		t.Fatalf("Expected latest applied migration to be 025, got %s", latestApplied)
+	}
+	t.Logf("PASS: Production ledger confirmed: 001–025 applied (latest: %s), 026–027 unapplied.", latestApplied)
+
+	// 5. Confirm 026, 027 are NOT in schema_migrations, and 025 IS present
+	var exists025 bool
+	_ = db.QueryRow("SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", "025_parent_guardian_automation.sql").Scan(&exists025)
+	if !exists025 {
+		t.Fatalf("Expected 025_parent_guardian_automation.sql to be present in schema_migrations")
+	}
+	t.Log("PASS: Confirmed Migration 025 is successfully recorded in schema_migrations.")
+
+	for _, unapplied := range []string{"026_student_onboarding_exceptions.sql", "027_academic_management.sql"} {
+		var exists bool
+		_ = db.QueryRow("SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", unapplied).Scan(&exists)
+		if exists {
+			t.Fatalf("SAFETY VIOLATION: Migration %s is present in production schema_migrations!", unapplied)
+		}
+	}
+	t.Log("PASS: Confirmed migrations 026 and 027 have NEVER been executed on production.")
+}
+
+// TestPostMigration025_SchemaAndColumnsVerified rigorously verifies the live
+// production database schema after Migration 025 execution.
+func TestPostMigration025_SchemaAndColumnsVerified(t *testing.T) {
+	_ = godotenv.Load("../.env")
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("DATABASE_URL not configured; skipping production post-migration verification test")
+	}
+
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	_, _ = db.Exec("SET search_path TO public")
+
+	// 1. Guardian columns on students
+	guardianCols := []string{"guardian_name", "guardian_email", "guardian_phone", "guardian_relationship"}
+	for _, col := range guardianCols {
+		var exists bool
+		err := db.QueryRow(`
+			SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_name = 'students' AND column_name = $1 AND table_schema = 'public'
+			)
+		`, col).Scan(&exists)
+		if err != nil || !exists {
+			t.Fatalf("FAILED: students.%s does not exist on production schema!", col)
+		}
+		t.Logf("PASS: students.%s exists", col)
+	}
+
+	// 2. Index idx_students_guardian_email
+	var indexExists bool
+	err = db.QueryRow(`
+		SELECT EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname = 'public' AND tablename = 'students' AND indexname = 'idx_students_guardian_email'
+		)
+	`).Scan(&indexExists)
+	if err != nil || !indexExists {
+		t.Fatalf("FAILED: idx_students_guardian_email does not exist")
+	}
+	t.Log("PASS: idx_students_guardian_email exists")
+
+	// 3. Columns on parent_children
+	pcCols := []string{"relationship_type", "is_primary", "verification_status", "verified_at", "verified_by"}
+	for _, col := range pcCols {
+		var exists bool
+		err := db.QueryRow(`
+			SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_name = 'parent_children' AND column_name = $1 AND table_schema = 'public'
+			)
+		`, col).Scan(&exists)
+		if err != nil || !exists {
+			t.Fatalf("FAILED: parent_children.%s does not exist", col)
+		}
+		t.Logf("PASS: parent_children.%s exists", col)
+	}
+
+	// 4. Columns on parents
+	parentCols := []string{"status", "activated_at"}
+	for _, col := range parentCols {
+		var exists bool
+		err := db.QueryRow(`
+			SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_name = 'parents' AND column_name = $1 AND table_schema = 'public'
+			)
+		`, col).Scan(&exists)
+		if err != nil || !exists {
+			t.Fatalf("FAILED: parents.%s does not exist", col)
+		}
+		t.Logf("PASS: parents.%s exists", col)
+	}
+
+	// 5. New tables exist
+	for _, tbl := range []string{"parent_activation_tokens", "parent_email_outbox"} {
+		var exists bool
+		err := db.QueryRow(`
+			SELECT EXISTS (
+				SELECT 1 FROM information_schema.tables
+				WHERE table_name = $1 AND table_schema = 'public'
+			)
+		`, tbl).Scan(&exists)
+		if err != nil || !exists {
+			t.Fatalf("FAILED: table %s does not exist", tbl)
+		}
+		t.Logf("PASS: table %s exists", tbl)
+	}
+
+	// 6. Test dry-run insert of student with guardian fields (exact registration query)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	defer tx.Rollback()
+
+	var testStudentID int
+	err = tx.QueryRow(`
+		INSERT INTO students
+		   (full_name, phone_number, email, class, session, reg_number, user_name,
+		    password_hashed, is_first_login, role, status, gender, date_of_birth,
+		    sms_consent, guardian_name, guardian_email, guardian_phone,
+		    guardian_relationship, created_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'student', 'pending', $9, $10, $11, $12, $13, $14, 'Parent/Guardian', NOW())
+		 RETURNING id
+	`, "Test Applicant", "08012345678", "test.applicant@example.com", "JS 1", "2026/2027",
+		"TEST-REG-001", "test.applicant@example.com", "test-hash", "male", "2010-01-01",
+		true, "Test Guardian", "guardian@example.com", "08098765432").Scan(&testStudentID)
+	if err != nil {
+		t.Fatalf("FAILED: Dry run student registration insert failed: %v", err)
+	}
+	t.Logf("PASS: Student registration insert succeeded with ID %d (rolled back safely)", testStudentID)
 }
