@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react';
+import { Component, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout, Photo, Title } from './components';
 import { Feedback, Login, Registration } from './forms';
@@ -13,6 +13,16 @@ import { ImageSlideshow, HOMEPAGE_HERO_SLIDES } from './ImageSlideshow';
 import { ThemeProvider } from './theme';
 
 function Home() {
+    useEffect(() => {
+        const clean = (page.Path || '').replace(/\/$/, '');
+        if (clean === '/admissions') {
+            const el = document.getElementById('admissions');
+            if (el) el.scrollIntoView({ behavior: 'smooth' });
+        } else if (clean === '/contact') {
+            const el = document.getElementById('contact');
+            if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }
+    }, []);
     return (
         <>
             <section className="hero container">
@@ -233,8 +243,11 @@ function App() {
     if (page.Role)
         return <Portal />;
     let content: ReactNode;
-    switch (page.Path) {
+    const cleanPath = (page.Path || '').replace(/\/$/, '') || '/';
+    switch (cleanPath) {
         case '/':
+        case '/admissions':
+        case '/contact':
             content = <Home />;
             break;
         case '/login':

@@ -252,7 +252,7 @@ func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []str
 		paths = append(paths, filepath.Join(".", file))
 	}
 	if len(paths) == 0 {
-		writePageError(w, http.StatusInternalServerError, "Template error: no template files provided", fmt.Errorf("render(%q) called with an empty file list", name))
+		writePageError(w, http.StatusInternalServerError, "Page rendering unavailable: React frontend build missing (frontend/static/react/index.html not found). Please ensure frontend assets are built with 'npm run build'.", fmt.Errorf("render(%q) called with an empty file list and React shell was unavailable", name))
 		return
 	}
 
@@ -351,6 +351,17 @@ func (h *PageHandler) Gallery(w http.ResponseWriter, r *http.Request) {
 
 func (h *PageHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, nil, "login", map[string]interface{}{"Title": "Login"})
+}
+
+func (h *PageHandler) Admissions(w http.ResponseWriter, r *http.Request) {
+	data := h.registrationPanelData()
+	data["Title"] = "Admissions"
+	w.Header().Set("Cache-Control", "no-store")
+	h.render(w, r, nil, "home", data)
+}
+
+func (h *PageHandler) Contact(w http.ResponseWriter, r *http.Request) {
+	h.render(w, r, nil, "home", map[string]interface{}{"Title": "Contact"})
 }
 
 // registrationPanelData answers the two questions the public application form

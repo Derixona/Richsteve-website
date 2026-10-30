@@ -1,0 +1,21 @@
+# Render Deployment Configuration for Richsteve Academy (RCCU)
+services:
+  - type: web
+    name: richsteve-academy
+    env: go
+    plan: free
+    region: frankfurt
+    buildCommand: cd frontend/react && npm install && npm run build && cd ../../backend && go build -tags netgo -ldflags '-s -w' -o app
+    startCommand: cd backend && ./app
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: AUTO_MIGRATE
+        value: "false"
+      - key: APP_DEBUG
+        value: "false"
+      - key: STATIC_DIR
+        value: "../frontend/static"
+      - key: UPLOAD_ROOT
+        value: "../frontend/static/uploads"
+

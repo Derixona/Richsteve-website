@@ -15,6 +15,29 @@ import (
 	"school-backend/models"
 )
 
+func reactShellSearchPaths() []string {
+	var paths []string
+	if envPath := os.Getenv("REACT_SHELL_PATH"); envPath != "" {
+		paths = append(paths, "REACT_SHELL_PATH="+envPath)
+	}
+	if staticDir := os.Getenv("STATIC_DIR"); staticDir != "" {
+		paths = append(paths, filepath.Join(staticDir, "react", "index.html"))
+	}
+	candidates := []string{
+		"../frontend/static/react/index.html",
+		"../../frontend/static/react/index.html",
+		"frontend/static/react/index.html",
+		"./static/react/index.html",
+		"../static/react/index.html",
+		"static/react/index.html",
+	}
+	paths = append(paths, candidates...)
+	if wd, err := os.Getwd(); err == nil {
+		paths = append(paths, filepath.Join(wd, "frontend", "static", "react", "index.html"))
+	}
+	return paths
+}
+
 func readReactShell() ([]byte, error) {
 	// 1. Direct environment variable overrides
 	if envPath := os.Getenv("REACT_SHELL_PATH"); envPath != "" {
@@ -92,8 +115,12 @@ func readReactShell() ([]byte, error) {
 }
 
 func isPublicReactRoute(path string) bool {
-	switch path {
-	case "/", "/login", "/register", "/gallery", "/feedback":
+	clean := strings.TrimSuffix(path, "/")
+	if clean == "" {
+		clean = "/"
+	}
+	switch clean {
+	case "/", "/login", "/register", "/gallery", "/feedback", "/admissions", "/contact":
 		return true
 	default:
 		return false
@@ -108,11 +135,15 @@ func renderReactPublic(w http.ResponseWriter, r *http.Request, data map[string]i
 	}
 	shell, err := readReactShell()
 	if err != nil {
-		return false
+		log.Printf("ERROR: React production shell missing for public route %s (searched paths: %v): %v", r.URL.Path, reactShellSearchPaths(), err)
+		writePageError(w, http.StatusInternalServerError, "React frontend build unavailable: frontend/static/react/index.html not found. Please ensure frontend assets are built with 'npm run build'.", err)
+		return true
 	}
 	marker := []byte("__RCCU_PAGE_DATA__")
 	if bytes.Count(shell, marker) != 1 {
-		return false
+		log.Printf("ERROR: React shell marker mismatch in index.html for public route %s (count=%d)", r.URL.Path, bytes.Count(shell, marker))
+		writePageError(w, http.StatusInternalServerError, "React shell configuration error: __RCCU_PAGE_DATA__ marker missing or invalid in index.html", fmt.Errorf("invalid marker count: %d", bytes.Count(shell, marker)))
+		return true
 	}
 	// An explicit allowlist prevents future handler additions (or portal data)
 	// from silently becoming public bootstrap fields.
@@ -124,7 +155,9 @@ func renderReactPublic(w http.ResponseWriter, r *http.Request, data map[string]i
 	}
 	encoded, err := json.Marshal(public) // HTML escaping must remain enabled.
 	if err != nil {
-		return false
+		log.Printf("ERROR: Failed to marshal React public bootstrap data for %s: %v", r.URL.Path, err)
+		writePageError(w, http.StatusInternalServerError, "Failed to encode React public data", err)
+		return true
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
