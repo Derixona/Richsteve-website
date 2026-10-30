@@ -81,13 +81,16 @@ func expectWindow(mock sqlmock.Sqlmock, id int, name string, open bool) {
 // applicant posts.
 func registrationBody() string {
 	return url.Values{
-		"full_name":     {"Ada Okoro"},
-		"email":         {"ada@example.com"},
-		"phone_number":  {"08030000000"},
-		"password":      {"correct-horse-battery"},
-		"class":         {"JSS 1A"},
-		"gender":        {"female"},
-		"date_of_birth": {"2012-04-01"},
+		"full_name":      {"Ada Okoro"},
+		"email":          {"ada@example.com"},
+		"phone_number":   {"08030000000"},
+		"password":       {"correct-horse-battery"},
+		"class":          {"JSS 1A"},
+		"gender":         {"female"},
+		"date_of_birth":  {"2012-04-01"},
+		"guardian_name":  {"Chukwuemeka Okoro"},
+		"guardian_email": {"parent@example.com"},
+		"guardian_phone": {"08031234567"},
 	}.Encode()
 }
 
@@ -282,6 +285,9 @@ func TestPublicRegistrationEnrolsIntoTheWindowedSession(t *testing.T) {
 			sqlmock.AnyArg(),            // gender
 			sqlmock.AnyArg(),            // date_of_birth
 			false,                       // sms_consent: nothing was ticked in this body
+			"Chukwuemeka Okoro",         // guardian_name
+			"parent@example.com",        // guardian_email
+			"+2348031234567",            // guardian_phone (normalised from 08031234567)
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(11))
 

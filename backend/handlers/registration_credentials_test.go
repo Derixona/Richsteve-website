@@ -114,11 +114,16 @@ func oneTimePasswordFrom(t *testing.T, body string) string {
 // expectPendingApplication queues the scoped read that ApproveStudent performs
 // before it generates anything.
 func expectPendingApplication(mock sqlmock.Sqlmock, id int, email string) {
+	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(
-		`SELECT id, full_name, email, reg_number, class, session FROM students WHERE id = $1 AND status = 'pending'`)).
+		`SELECT id, full_name, email, reg_number, class, session,
+		        COALESCE(guardian_name, ''), COALESCE(guardian_email, ''), COALESCE(guardian_phone, '')
+		 FROM students WHERE id = $1 AND status = 'pending' FOR UPDATE`)).
 		WithArgs(id).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "email", "reg_number", "class", "session"}).
-			AddRow(id, "Ada Okoro", email, "RCCU/2026/0042", "JSS 1A", "2026/2027"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "email", "reg_number", "class", "session",
+			"guardian_name", "guardian_email", "guardian_phone"}).
+			AddRow(id, "Ada Okoro", email, "RCCU/2026/0042", "JSS 1A", "2026/2027",
+				"Chukwuemeka Okoro", "parent@example.com", "+2348031234567"))
 }
 
 // approveRequest drives ApproveStudent as an authenticated admin.
@@ -147,12 +152,15 @@ func approveRequest(handler *StudentRegistrationHandler, id string) *httptest.Re
 // password field, because there is no password field on the page.
 func passwordlessRegistrationBody() string {
 	return url.Values{
-		"full_name":     {"Ada Okoro"},
-		"email":         {"ada@example.com"},
-		"phone_number":  {"08030000000"},
-		"class":         {"JSS 1A"},
-		"gender":        {"female"},
-		"date_of_birth": {"2012-04-01"},
+		"full_name":      {"Ada Okoro"},
+		"email":          {"ada@example.com"},
+		"phone_number":   {"08030000000"},
+		"class":          {"JSS 1A"},
+		"gender":         {"female"},
+		"date_of_birth":  {"2012-04-01"},
+		"guardian_name":  {"Chukwuemeka Okoro"},
+		"guardian_email": {"parent@example.com"},
+		"guardian_phone": {"08031234567"},
 	}.Encode()
 }
 
@@ -194,6 +202,9 @@ func expectRegistrationWrites(mock sqlmock.Sqlmock, sessionName string) {
 			// field at all, and an absent field must mean "no" -- the box is
 			// unticked unless somebody ticks it.
 			false,
+			"Chukwuemeka Okoro",  // guardian_name
+			"parent@example.com", // guardian_email
+			"+2348031234567",     // guardian_phone (normalised)
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(11))
 }
@@ -251,13 +262,16 @@ func TestAPasswordSentToRegistrationIsIgnored(t *testing.T) {
 		// between the two runs, leaving the submitted password as the only
 		// difference -- which is the point.
 		body := url.Values{
-			"full_name":     {"Ada Okoro"},
-			"email":         {"ada@example.com"},
-			"phone_number":  {"08030000000"},
-			"class":         {"JSS 1A"},
-			"gender":        {"female"},
-			"date_of_birth": {"2012-04-01"},
-			"password":      {submitted},
+			"full_name":      {"Ada Okoro"},
+			"email":          {"ada@example.com"},
+			"phone_number":   {"08030000000"},
+			"class":          {"JSS 1A"},
+			"gender":         {"female"},
+			"date_of_birth":  {"2012-04-01"},
+			"guardian_name":  {"Chukwuemeka Okoro"},
+			"guardian_email": {"parent@example.com"},
+			"guardian_phone": {"08031234567"},
+			"password":       {submitted},
 		}.Encode()
 
 		rec := postRegistration(handler, body)
@@ -336,6 +350,10 @@ func TestApprovalEmailsAOneTimePasswordThatActuallyWorks(t *testing.T) {
 		WithArgs(sqlmock.AnyArg(), "admin", pendingID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
+	mock.ExpectCommit()
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO parent_email_outbox`)).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
 	rec := approveRequest(handler, "11")
 
 	if rec.Code != http.StatusOK {
@@ -397,6 +415,7 @@ func TestApprovalDoesNotActivateWhenTheEmailCannotBeSent(t *testing.T) {
 	// wrote to the database after the mail failed, this test fails on the
 	// unexpected statement rather than passing quietly.
 
+	mock.ExpectRollback()
 	rec := approveRequest(handler, "11")
 
 	if rec.Code != http.StatusBadGateway {
@@ -422,11 +441,15 @@ func TestApprovalOfAnAlreadyHandledRegistrationIsNotFound(t *testing.T) {
 
 	handler, mock := newMockedRegistrationHandler(t)
 
+	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(
-		`SELECT id, full_name, email, reg_number, class, session FROM students WHERE id = $1 AND status = 'pending'`)).
+		`SELECT id, full_name, email, reg_number, class, session,
+		        COALESCE(guardian_name, ''), COALESCE(guardian_email, ''), COALESCE(guardian_phone, '')
+		 FROM students WHERE id = $1 AND status = 'pending' FOR UPDATE`)).
 		WithArgs(11).
 		WillReturnError(sql.ErrNoRows)
 
+	mock.ExpectRollback()
 	rec := approveRequest(handler, "11")
 
 	if rec.Code != http.StatusNotFound {
@@ -477,6 +500,10 @@ func TestTheOneTimePasswordNeverAppearsInTheResponse(t *testing.T) {
 		WithArgs(sqlmock.AnyArg(), "admin", pendingID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
+	mock.ExpectCommit()
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO parent_email_outbox`)).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
 	rec := approveRequest(handler, "11")
 
 	if len(*sent) != 1 {

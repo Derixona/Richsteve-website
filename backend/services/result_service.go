@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,6 +14,17 @@ import (
 // ResultService handles all result-related calculations and database operations
 type ResultService struct {
 	DB *sql.DB
+}
+
+// resultQuerier is the read surface shared by *sql.DB and *sql.Tx. Publishing
+// has to validate and rank INSIDE its transaction: done on the pool, those
+// reads can see a different set of rows from the writes that follow them, so a
+// class could be published while a score entered in between is ranked against
+// a stale average. The internal helpers take this interface so the public
+// methods keep working on the pool and PublishResults can pass its tx.
+type resultQuerier interface {
+	Query(query string, args ...interface{}) (*sql.Rows, error)
+	QueryRow(query string, args ...interface{}) *sql.Row
 }
 
 // The refusals a publish request can be legitimately answered with.
@@ -51,7 +63,7 @@ var GradeThresholds = map[string]float64{
 
 // CalculateTotal computes the total score from CA and Exam scores
 func (rs *ResultService) CalculateTotal(caScore, examScore float64) float64 {
-	return caScore + examScore
+	return RoundToTwoDecimals(caScore + examScore)
 }
 
 // CalculateGrade determines the letter grade based on total score
@@ -99,6 +111,10 @@ type StudentResult struct {
 
 // CalculateAverages computes each student's average score across all subjects for a class/session/term
 func (rs *ResultService) CalculateAverages(classID, sessionID, termID int) (map[int]float64, error) {
+	return calculateAverages(rs.DB, classID, sessionID, termID)
+}
+
+func calculateAverages(q resultQuerier, classID, sessionID, termID int) (map[int]float64, error) {
 	query := `
 		SELECT r.student_id, AVG(r.total_score) as average
 		FROM results r
@@ -108,7 +124,7 @@ func (rs *ResultService) CalculateAverages(classID, sessionID, termID int) (map[
 		GROUP BY r.student_id
 	`
 
-	rows, err := rs.DB.Query(query, classID, sessionID, termID)
+	rows, err := q.Query(query, classID, sessionID, termID)
 	if err != nil {
 		log.Printf("Error calculating averages: %v", err)
 		return nil, fmt.Errorf("calculate averages: %w", err)
@@ -132,7 +148,11 @@ func (rs *ResultService) CalculateAverages(classID, sessionID, termID int) (map[
 // CalculatePositions computes the rank/position of each student based on their average
 // Handles ties consistently (e.g., if two students tie for 2nd, both get position 2, next is 4)
 func (rs *ResultService) CalculatePositions(classID, sessionID, termID int) (map[int]int, error) {
-	averages, err := rs.CalculateAverages(classID, sessionID, termID)
+	return calculatePositions(rs.DB, classID, sessionID, termID)
+}
+
+func calculatePositions(q resultQuerier, classID, sessionID, termID int) (map[int]int, error) {
+	averages, err := calculateAverages(q, classID, sessionID, termID)
 	if err != nil {
 		return nil, err
 	}
@@ -170,24 +190,28 @@ func (rs *ResultService) CalculatePositions(classID, sessionID, termID int) (map
 
 // ValidateResultCompletion checks if all results for a class/session/term are complete
 func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int) (complete bool, missingCount int, subjects []string, err error) {
+	return validateResultCompletion(rs.DB, classID, sessionID, termID)
+}
+
+func validateResultCompletion(q resultQuerier, classID, sessionID, termID int) (complete bool, missingCount int, subjects []string, err error) {
 	// Get all students in the class
 	className := ""
-	if err := rs.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
+	if err := q.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
 		return false, 0, nil, fmt.Errorf("get class name: %w", err)
 	}
 
 	sessionName := ""
-	if err := rs.DB.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
+	if err := q.QueryRow("SELECT name FROM academic_sessions WHERE id = $1", sessionID).Scan(&sessionName); err != nil {
 		return false, 0, nil, fmt.Errorf("get session name: %w", err)
 	}
 
 	termName := ""
-	if err := rs.DB.QueryRow("SELECT name FROM terms WHERE id = $1", termID).Scan(&termName); err != nil {
+	if err := q.QueryRow("SELECT name FROM terms WHERE id = $1", termID).Scan(&termName); err != nil {
 		return false, 0, nil, fmt.Errorf("get term name: %w", err)
 	}
 
 	// Get all subjects for this class
-	subjectRows, err := rs.DB.Query(`
+	subjectRows, err := q.Query(`
 		SELECT s.name FROM subjects s
 		JOIN class_subjects cs ON s.id = cs.subject_id
 		WHERE cs.class_id = $1
@@ -206,6 +230,10 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 		classSubjects = append(classSubjects, subject)
 	}
 
+	if err := subjectRows.Err(); err != nil {
+		return false, 0, nil, fmt.Errorf("read subjects: %w", err)
+	}
+
 	if len(classSubjects) == 0 {
 		return false, 0, nil, ErrNoSubjectsConfigured
 	}
@@ -215,16 +243,18 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 	// (see GetStudentsForClassAndSubject) -- a mismatch here would make a
 	// fully-entered class look permanently incomplete.
 	studentCount := 0
-	if err := rs.DB.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND status = 'active'", className).Scan(&studentCount); err != nil {
+	if err := q.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND status = 'active'", className).Scan(&studentCount); err != nil {
 		return false, 0, nil, fmt.Errorf("count students: %w", err)
 	}
 
 	missingSubjects := []string{}
 	for _, subject := range classSubjects {
 		resultCount := 0
-		if err := rs.DB.QueryRow(`
-			SELECT COUNT(*) FROM results
-			WHERE class = $1 AND session = $2 AND term = $3 AND subject = $4
+		if err := q.QueryRow(`
+			SELECT COUNT(DISTINCT r.student_id) FROM results r
+			JOIN students s ON s.id = r.student_id
+			WHERE r.class = $1 AND r.session = $2 AND r.term = $3 AND r.subject = $4
+			  AND s.class = $1 AND s.status = 'active'
 		`, className, sessionName, termName, subject).Scan(&resultCount); err != nil {
 			return false, 0, nil, fmt.Errorf("count results: %w", err)
 		}
@@ -243,15 +273,20 @@ func (rs *ResultService) ValidateResultCompletion(classID, sessionID, termID int
 
 // PublishResults marks all results for a class as published
 func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishedBy string) error {
-	// Start transaction
-	tx, err := rs.DB.Begin()
+	// Start transaction. REPEATABLE READ, not the default: the validation and
+	// ranking below must describe the same snapshot as the publication writes,
+	// or a score entered concurrently could be ranked against a stale average
+	// or published for a class the validation never saw. Under READ COMMITTED
+	// every statement takes a fresh snapshot, so putting them in one
+	// transaction alone would not be enough.
+	tx, err := rs.DB.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback()
 
 	// Verify completion first
-	complete, _, _, err := rs.ValidateResultCompletion(classID, sessionID, termID)
+	complete, _, _, err := validateResultCompletion(tx, classID, sessionID, termID)
 	if err != nil {
 		return fmt.Errorf("validate completion: %w", err)
 	}
@@ -310,7 +345,7 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 	// Persist each student's class position (computed from their average
 	// across all subjects) onto every one of their subject result rows, so
 	// GetStudentResults can report position alongside each subject score.
-	positions, err := rs.CalculatePositions(classID, sessionID, termID)
+	positions, err := calculatePositions(tx, classID, sessionID, termID)
 	if err != nil {
 		return fmt.Errorf("calculate positions: %w", err)
 	}

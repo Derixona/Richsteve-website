@@ -278,6 +278,8 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 			studentDBID, sessionID, termID, fee.FeeType,
 		).Scan(&paid); err != nil {
 			log.Printf("Error summing payments for fee %q: %v", fee.FeeType, err)
+			writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
+			return
 		}
 		fee.AmountPaid = paid
 		fee.Outstanding = fee.AmountDue - paid
@@ -296,6 +298,8 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 			studentDBID, sessionID, termID, fee.FeeType,
 		).Scan(&pending); err != nil {
 			log.Printf("Error summing payments awaiting approval for fee %q: %v", fee.FeeType, err)
+			writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
+			return
 		}
 		fee.PendingApproval = services.RoundToTwoDecimals(pending)
 
@@ -731,6 +735,11 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 		}
 	} else if status == "abandoned" {
 		newStatus = models.PaymentStatusAbandoned
+	} else if status == "pending" || status == "ongoing" || status == "processing" || status == "queued" {
+		// A checkout still in progress must remain eligible for a later webhook.
+		newStatus = models.PaymentStatusPending
+	} else if status != "failed" && status != "reversed" {
+		return "", fmt.Errorf("unrecognized payment verification status")
 	}
 
 	succeeded := newStatus == models.PaymentStatusSuccess

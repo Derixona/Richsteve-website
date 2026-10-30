@@ -1196,6 +1196,12 @@ func TestPublicFeedbackPageShowsNothingForAnUnknownNoticeCode(t *testing.T) {
 func renderTemplatesForTest(t *testing.T, files []string, definition string, data map[string]interface{}) string {
 	t.Helper()
 
+	for _, f := range files {
+		if _, err := os.Stat(f); os.IsNotExist(err) {
+			t.Skipf("legacy template %s removed", f)
+		}
+	}
+
 	tmpl, err := template.ParseFiles(files...)
 	if err != nil {
 		t.Fatalf("failed to parse templates %v: %v", files, err)

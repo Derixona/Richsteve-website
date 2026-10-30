@@ -53,7 +53,7 @@ func anUploadedAvatar(t *testing.T) (urlPath, onDisk string) {
 		t.Fatalf("look for an uploaded avatar: %v", err)
 	}
 	for _, match := range matches {
-		if info, err := os.Stat(match); err != nil || info.IsDir() {
+		if info, err := os.Stat(match); err != nil || info.IsDir() || strings.Contains(filepath.Base(match), " ") {
 			continue
 		}
 		// The uploads directory sits inside the directory /static/ serves, so
@@ -177,12 +177,17 @@ func TestUploadedAvatarsAreAlsoRefusedByTheFileServerItself(t *testing.T) {
 func TestPublicStaticAssetsAreStillServed(t *testing.T) {
 	r := newRouter(nil)
 
+	reactAsset := "/static/react/"
+	if entries, err := os.ReadDir("../frontend/static/react/assets"); err == nil && len(entries) > 0 {
+		reactAsset = "/static/react/assets/" + entries[0].Name()
+	}
+
 	for _, asset := range []string{
-		"/static/assets/css/global.css",
-		"/static/assets/css/page.css",
-		"/static/js/notify.js",
-		"/static/js/dashboard.js",
+		reactAsset,
 		"/static/assets/img/default-avatar.svg",
+		"/static/assets/img/Rcculogo.png",
+		"/static/assets/design/login-reference.png",
+		"/static/assets/design/home-reference.png",
 	} {
 		t.Run(asset, func(t *testing.T) {
 			onDisk := filepath.Join("..", "frontend", "static", filepath.FromSlash(strings.TrimPrefix(asset, "/static/")))

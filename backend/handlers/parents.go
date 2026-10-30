@@ -501,13 +501,37 @@ func (h *ParentHandler) DeleteParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.DB.Exec("DELETE FROM parents WHERE id = $1", parentID)
+	id, err := strconv.Atoi(parentID)
+	if err != nil || id <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Parent ID must be a positive number")
+		return
+	}
+	parentID = strconv.Itoa(id)
+
+	tx, err := h.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Unable to delete parent")
+		return
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(r.Context(), "DELETE FROM parents WHERE id = $1", parentID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Unable to delete parent")
 		return
 	}
 	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
 		writeJSONError(w, http.StatusNotFound, "Parent not found")
+		return
+	}
+
+	// Account removal and session revocation must commit together. Role scoping
+	// preserves student/teacher sessions with the same numeric account ID.
+	if _, err := tx.ExecContext(r.Context(), "DELETE FROM sessions WHERE user_id = $1 AND role = 'parent'", parentID); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Unable to delete parent")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Unable to delete parent")
 		return
 	}
 

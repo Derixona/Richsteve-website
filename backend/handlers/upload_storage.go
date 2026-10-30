@@ -83,12 +83,9 @@ var (
 // deployment without Cloudinary (local development, and any test that does not
 // set the variables) never constructs an SDK client at all.
 //
-// A configuration ERROR -- some but not all of the variables set -- is logged
-// once and then treated as "not configured", so the application keeps serving
-// from local disk instead of refusing to start. That is a deliberate choice:
-// the safe failure for a misconfigured store is to keep working the way it did
-// before, with a loud log line, rather than to take the school's site down.
-// The log line names the missing variables and never their values.
+// Partial configuration is logged once. Uploads fail rather than silently
+// writing files to an ephemeral local disk. With no Cloudinary settings,
+// local storage remains available for development or a persistent volume.
 func cloudinaryForUploads() *services.CloudinaryService {
 	cloudinaryOnce.Do(func() {
 		svc, err := services.NewCloudinaryServiceFromEnv()
@@ -118,8 +115,7 @@ func logCloudinaryConfigError(err error) {
 	if err == nil {
 		return
 	}
-	log.Printf("cloudinary: %v -- uploads will be stored on the local filesystem, "+
-		"which is NOT durable on a host with an ephemeral disk", err)
+	log.Printf("cloudinary: %v -- uploads are unavailable until configuration is corrected", err)
 }
 
 // CloudinaryPublicID turns a stored "/static/uploads/..." path into the
@@ -188,6 +184,9 @@ func StoreUpload(ctx context.Context, subdir, filename string, r io.Reader) (str
 			return "", err
 		}
 		return storedPath, nil
+	}
+	if cloudinaryErr != nil {
+		return "", fmt.Errorf("upload storage is misconfigured; contact the school office")
 	}
 
 	dir := uploadSubdir(subdir)

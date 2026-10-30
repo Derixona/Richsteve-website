@@ -446,6 +446,9 @@ func (h *AuthHandler) matchStudentAccount(identifier, password string) (*authent
 		}
 	}
 
+	if strings.EqualFold(strings.TrimSpace(status), "inactive") {
+		return nil, &loginRejection{status: http.StatusForbidden, message: "This account is inactive. Please contact the school office."}
+	}
 	return &authenticatedIdentity{userID: strconv.Itoa(studentID), role: studentRole, name: fullName}, nil
 }
 
@@ -533,7 +536,11 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	helpers.DeleteToken(token)
+	if err := helpers.DeleteToken(token); err != nil {
+		log.Printf("logout: session revocation failed")
+		writeJSONError(w, http.StatusServiceUnavailable, "Could not end your session. Please try again.")
+		return
+	}
 	http.SetCookie(w, &http.Cookie{Name: "auth_token", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: !debugEnabled(), SameSite: http.SameSiteLaxMode})
 
 	w.WriteHeader(http.StatusOK)

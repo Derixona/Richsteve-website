@@ -82,6 +82,11 @@ func feeTestDB(t *testing.T) *sql.DB {
 		db.Close()
 		t.Fatalf("NOT VERIFIED - scratch database unavailable: %v", err)
 	}
+	// Prevent a missing fixture table from resolving to a real table in public.
+	// The pool is pinned to this connection for the lifetime of the test.
+	if _, err := db.Exec("SET search_path TO pg_temp"); err != nil {
+		t.Fatalf("isolate scratch tables: %v", err)
+	}
 	return db
 }
 

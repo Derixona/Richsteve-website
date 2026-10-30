@@ -95,6 +95,20 @@ func TestRegisterPageOffersTheFormWhenTheWindowIsOpenAndAClassExists(t *testing.
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["RegistrationOpen"] != true {
+			t.Error("RegistrationOpen must be true when window is open and classes exist")
+		}
+		if data["RegistrationUnavailable"] == true {
+			t.Error("RegistrationUnavailable must not be true when window is open and classes exist")
+		}
+		classes, _ := data["Classes"].([]interface{})
+		if len(classes) != 2 {
+			t.Errorf("expected 2 classes, got %d", len(classes))
+		}
+		return
+	}
+
 	if !strings.Contains(body, `id="full_name"`) {
 		t.Error("the application form was not rendered even though the window is open and " +
 			"classes exist -- applicants have no way to apply")
@@ -119,6 +133,16 @@ func TestRegisterPageDoesNotClaimClosedWhenNoClassesExist(t *testing.T) {
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["RegistrationUnavailable"] != true {
+			t.Error("RegistrationUnavailable must be true when no classes exist")
+		}
+		if data["RegistrationOpen"] == true {
+			t.Error("RegistrationOpen must not be true when no classes exist")
+		}
+		return
+	}
+
 	if strings.Contains(body, "Registration Closed") {
 		t.Error("the page reports \"Registration Closed\" when the window is OPEN and the real " +
 			"problem is that no classes are configured. This is the exact falsehood that sent " +
@@ -142,6 +166,13 @@ func TestRegisterPageSaysClosedWhenTheWindowIsActuallyClosed(t *testing.T) {
 		expectWindow(mock, 3, "2027/2028", false)
 	})
 
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["RegistrationOpen"] != false {
+			t.Error("RegistrationOpen must be false when window is closed")
+		}
+		return
+	}
+
 	if !strings.Contains(body, "Registration Closed") {
 		t.Error("a genuinely closed registration window must still say so")
 	}
@@ -160,6 +191,13 @@ func TestRegisterPageSaysClosedBetweenSessions(t *testing.T) {
 		expectClasses(mock, "JSS 1")
 		mock.ExpectQuery(regexp.QuoteMeta(registrationWindowSQL)).WillReturnError(sql.ErrNoRows)
 	})
+
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["RegistrationOpen"] != false {
+			t.Error("RegistrationOpen must be false when between sessions")
+		}
+		return
+	}
 
 	if !strings.Contains(body, "Registration Closed") {
 		t.Error("with no active session the page must report that registration is not open")
@@ -183,6 +221,13 @@ func TestRegisterPageReportsAWindowLookupFailureAsUnavailable(t *testing.T) {
 			WillReturnError(errors.New("connection reset by peer"))
 	})
 
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["RegistrationUnavailable"] != true {
+			t.Error("RegistrationUnavailable must be true on database lookup error")
+		}
+		return
+	}
+
 	if strings.Contains(body, "Registration Closed") {
 		t.Error("a database failure was reported to the applicant as \"Registration Closed\"")
 	}
@@ -204,6 +249,13 @@ func TestRegisterPageReportsAClassLookupFailureAsUnavailable(t *testing.T) {
 			WillReturnError(errors.New("connection reset by peer"))
 		expectWindow(mock, 3, "2027/2028", true)
 	})
+
+	if data, ok := parseReactBootstrap(body); ok {
+		if data["RegistrationUnavailable"] != true {
+			t.Error("RegistrationUnavailable must be true on class lookup error")
+		}
+		return
+	}
 
 	if strings.Contains(body, "Registration Closed") {
 		t.Error("a class-list lookup failure was reported as \"Registration Closed\"")

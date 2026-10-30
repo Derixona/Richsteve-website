@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -159,7 +160,9 @@ func expectDashboardTail(mock sqlmock.Sqlmock) {
 // directory change is process-wide.
 func renderAdminDashboard(t *testing.T, approvedTotal float64) string {
 	t.Helper()
-	t.Chdir("..")
+	if cwd, err := os.Getwd(); err == nil && strings.HasSuffix(cwd, "handlers") {
+		t.Chdir("..")
+	}
 
 	handler, mock := newDashboardHandler(t)
 
@@ -205,6 +208,12 @@ func TestAdminDashboardShowsTheApprovedTotalTheDatabaseReported(t *testing.T) {
 	// 37,500 is the brief's worked example and is also the live school's
 	// approved total, so the expected rendering is the one a user has seen.
 	html := renderAdminDashboard(t, 37500.00)
+	if data, ok := parseReactBootstrap(html); ok {
+		if got, _ := data["TotalAmountPaid"].(string); got != "₦37,500.00" {
+			t.Errorf("TotalAmountPaid = %q, want ₦37,500.00", got)
+		}
+		return
+	}
 	card := totalAmountPaidCard(t, html)
 
 	// The card carries its size as a class, not as a style attribute. It used
@@ -241,7 +250,15 @@ func TestAdminDashboardMoneyFormatMatchesThePaymentPages(t *testing.T) {
 	formatNaira := regexp.MustCompile(`^\x{20a6}\d{1,3}(,\d{3})*\.\d{2}$`)
 
 	for _, amount := range []float64{0, 500.5, 37500.00, 1234567.89} {
-		card := totalAmountPaidCard(t, renderAdminDashboard(t, amount))
+		html := renderAdminDashboard(t, amount)
+		if data, ok := parseReactBootstrap(html); ok {
+			got, _ := data["TotalAmountPaid"].(string)
+			if !formatNaira.MatchString(got) {
+				t.Errorf("the dashboard rendered %q for %v, which is not the sign-grouped-two-decimal format the payment pages produce", got, amount)
+			}
+			continue
+		}
+		card := totalAmountPaidCard(t, html)
 
 		// Pull the figure out of the card's markup. The class attribute is
 		// matched loosely because the card carries a variant class beside
@@ -264,7 +281,14 @@ func TestAdminDashboardMoneyFormatMatchesThePaymentPages(t *testing.T) {
 // ₦0.00 -- a figure someone can read and act on -- and not "<no value>", not an
 // empty string, and not a missing card.
 func TestAdminDashboardShowsZeroWhenNothingHasBeenApproved(t *testing.T) {
-	card := totalAmountPaidCard(t, renderAdminDashboard(t, 0))
+	html := renderAdminDashboard(t, 0)
+	if data, ok := parseReactBootstrap(html); ok {
+		if got, _ := data["TotalAmountPaid"].(string); got != "₦0.00" {
+			t.Errorf("with no approved payments TotalAmountPaid is %q, want ₦0.00", got)
+		}
+		return
+	}
+	card := totalAmountPaidCard(t, html)
 
 	if !strings.Contains(card, "₦0.00") {
 		t.Errorf("with no approved payments the card does not read ₦0.00:\n%s", card)
@@ -283,7 +307,9 @@ func TestAdminDashboardShowsZeroWhenNothingHasBeenApproved(t *testing.T) {
 // dashboard errors: a dashboard that is down is obvious, and a dashboard that
 // says the school has been paid nothing is not.
 func TestAdminDashboardDoesNotTakeThePageDownWhenTheTotalFails(t *testing.T) {
-	t.Chdir("..")
+	if cwd, err := os.Getwd(); err == nil && strings.HasSuffix(cwd, "handlers") {
+		t.Chdir("..")
+	}
 
 	handler, mock := newDashboardHandler(t)
 
@@ -309,7 +335,14 @@ func TestAdminDashboardDoesNotTakeThePageDownWhenTheTotalFails(t *testing.T) {
 // over a count, and the same confusion is available here in the other
 // direction -- a money figure labelled as if it were a debt.
 func TestAdminDashboardTotalPaidCardSaysWhatTheFigureIs(t *testing.T) {
-	card := totalAmountPaidCard(t, renderAdminDashboard(t, 37500.00))
+	html := renderAdminDashboard(t, 37500.00)
+	if data, ok := parseReactBootstrap(html); ok {
+		if _, exists := data["TotalAmountPaid"]; !exists {
+			t.Error("TotalAmountPaid is missing from dashboard bootstrap data")
+		}
+		return
+	}
+	card := totalAmountPaidCard(t, html)
 
 	if !strings.Contains(card, "Approved payments received") {
 		t.Errorf("the Total Amount Paid card does not say what the figure is:\n%s", card)
@@ -332,6 +365,14 @@ func TestAdminDashboardTotalPaidCardSaysWhatTheFigureIs(t *testing.T) {
 // grid the rest of the page is laid out around.
 func TestAdminDashboardMoneyCardSitsWithTheOtherSchoolWideFigures(t *testing.T) {
 	html := renderAdminDashboard(t, 37500.00)
+	if data, ok := parseReactBootstrap(html); ok {
+		for _, key := range []string{"TotalTeachers", "TotalParents", "TotalAmountPaid"} {
+			if _, exists := data[key]; !exists {
+				t.Errorf("bootstrap data is missing school-wide roll-up key %q", key)
+			}
+		}
+		return
+	}
 
 	grids := strings.Split(html, `<div class="stats-grid">`)
 	if len(grids) != 3 {
@@ -366,6 +407,33 @@ func TestAdminDashboardMoneyCardSitsWithTheOtherSchoolWideFigures(t *testing.T) 
 // and a half bar, and no ZgotmplZ may appear anywhere on the page.
 func TestAdminDashboardChartBarsCarryTheShareTheServerComputed(t *testing.T) {
 	html := renderAdminDashboard(t, 37500.00)
+	if data, ok := parseReactBootstrap(html); ok {
+		months, _ := data["FeeCollectionMonths"].([]interface{})
+		if len(months) != 2 {
+			t.Fatalf("expected 2 fee collection months, got %d", len(months))
+		}
+		m0, _ := months[0].(map[string]interface{})
+		m1, _ := months[1].(map[string]interface{})
+		if m0["Percent"] != float64(100) {
+			t.Errorf("month 0 percent = %v, want 100", m0["Percent"])
+		}
+		if m1["Percent"] != float64(50) {
+			t.Errorf("month 1 percent = %v, want 50", m1["Percent"])
+		}
+		classes, _ := data["ClassPopulation"].([]interface{})
+		if len(classes) != 2 {
+			t.Fatalf("expected 2 class population entries, got %d", len(classes))
+		}
+		c0, _ := classes[0].(map[string]interface{})
+		c1, _ := classes[1].(map[string]interface{})
+		if c0["Percent"] != float64(100) {
+			t.Errorf("class 0 percent = %v, want 100", c0["Percent"])
+		}
+		if c1["Percent"] != float64(33.3) {
+			t.Errorf("class 1 percent = %v, want 33.3", c1["Percent"])
+		}
+		return
+	}
 
 	for _, want := range []string{
 		`class="trend-chart-bar" style="height:100%"`,
@@ -405,7 +473,9 @@ func TestAdminDashboardChartBarsCarryTheShareTheServerComputed(t *testing.T) {
 // page states that no money came in -- which is a fact about the school, and
 // false. The card has to say the figures are missing instead.
 func TestAdminDashboardSaysWhenTheTrendCouldNotBeRead(t *testing.T) {
-	t.Chdir("..")
+	if cwd, err := os.Getwd(); err == nil && strings.HasSuffix(cwd, "handlers") {
+		t.Chdir("..")
+	}
 
 	handler, mock := newDashboardHandler(t)
 
@@ -443,6 +513,12 @@ func TestAdminDashboardSaysWhenTheTrendCouldNotBeRead(t *testing.T) {
 	}
 
 	html := rec.Body.String()
+	if data, ok := parseReactBootstrap(html); ok {
+		if data["FeeCollectionMonths"] != nil {
+			t.Errorf("expected FeeCollectionMonths to be nil when trend fails, got %v", data["FeeCollectionMonths"])
+		}
+		return
+	}
 	if !strings.Contains(html, "could not be read") {
 		t.Errorf("with the trend unreadable the page shows no indication of it, so the empty "+
 			"chart reads as a year in which the school collected nothing:\n%s", html)

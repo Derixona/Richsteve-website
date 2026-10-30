@@ -21,3 +21,5 @@
 # effect on files git is already following. Those have to be untracked
 # explicitly with `git rm --cached`, and they remain in history regardless.
 frontend/static/uploads/
+.env.*
+!.env.example

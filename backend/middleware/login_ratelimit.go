@@ -114,20 +114,99 @@ func (t *loginThrottle) recordSuccess(key string) {
 
 // loginThrottleKey identifies the caller for rate-limiting purposes.
 //
-// It uses the peer address and deliberately NOT X-Forwarded-For: that header is
-// supplied by the client unless a trusted proxy rewrites it, so keying on it
-// would let an attacker bypass the limit by inventing a new value on every
-// request. A rate limiter keyed on attacker-controlled input is not a rate
-// limiter. (handlers/feedback.go makes the same choice for the same reason.)
+// Normally it is the peer address. X-Forwarded-For is client-supplied and
+// untrusted, so a limiter keyed on it could be bypassed by inventing a new
+// value on every request.
+//
+// BEHIND A LOAD BALANCER, THOUGH, THE PEER ADDRESS IS NOT THE CALLER. Render
+// (where this application is deployed) terminates TLS at its load balancer and
+// forwards every request to the service over HTTP; the service therefore sees
+// the balancer as its peer for every user. Keying on that shared address
+// silently turns the per-client limiter into a GLOBAL one: ten failed
+// passwords from anywhere on the internet would refuse every teacher, parent
+// and student for the next fifteen minutes. The proof is in the comment on
+// this deployment's own forwarding, not in a header the application can
+// inspect.
+//
+// So the forwarded address is used -- but only when the immediate peer is a
+// private, loopback or link-local address. Such a peer cannot be a client on
+// the public internet: an attacker cannot complete a TCP handshake with a
+// private source address from outside. A deployment that exposes the service
+// directly (local development, or a host without a proxy) keeps the original
+// behaviour untouched. The header is parsed defensively: CF-Connecting-IP is
+// preferred because the live deployment sits behind Cloudflare, which sets it
+// to the real client and overwrites any client-supplied value; otherwise the
+// RIGHTMOST X-Forwarded-For entry is used, because each proxy appends the
+// address it saw, making the last entry the one added by the nearest trusted
+// hop. Nothing here is used for authentication -- it only decides which
+// bucket a failed attempt is counted in.
 func loginThrottleKey(r *http.Request) string {
+	peer := peerHost(r)
+	if peer == "" {
+		return "unknown"
+	}
+	if ip := net.ParseIP(peer); ip != nil && isProxyPeer(ip) {
+		if client := forwardedClientIP(r); client != "" {
+			return client
+		}
+	}
+	return peer
+}
+
+// peerHost returns the host part of the connection's remote address.
+func peerHost(r *http.Request) string {
 	remote := strings.TrimSpace(r.RemoteAddr)
 	if remote == "" {
-		return "unknown"
+		return ""
 	}
 	if host, _, err := net.SplitHostPort(remote); err == nil {
 		return host
 	}
 	return remote
+}
+
+// isProxyPeer reports whether an address can only be a proxy or a local
+// caller, never an internet client.
+func isProxyPeer(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
+}
+
+// forwardedClientIP extracts the caller's address from the forwarding headers,
+// or returns "" when there is none that parses as an IP.
+func forwardedClientIP(r *http.Request) string {
+	// Cloudflare overwrites CF-Connecting-IP at its edge, so it cannot be
+	// chosen by the caller even though it arrives as a request header.
+	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+		if ip := parseIPValue(cf); ip != nil {
+			return ip.String()
+		}
+	}
+
+	xff := r.Header.Get("X-Forwarded-For")
+	if strings.TrimSpace(xff) == "" {
+		return ""
+	}
+	parts := strings.Split(xff, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if ip := parseIPValue(strings.TrimSpace(parts[i])); ip != nil {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
+// parseIPValue accepts a bare IP, a bracketed IPv6 address, or either with a
+// port, and returns nil for anything else.
+func parseIPValue(value string) net.IP {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		value = host
+	}
+	value = strings.Trim(value, "[]")
+	return net.ParseIP(value)
 }
 
 // statusRecorder captures the status code a handler wrote, so the throttle can

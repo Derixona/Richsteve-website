@@ -419,15 +419,11 @@ func effectiveResultSession(db *sql.DB, r *http.Request, requested int) (int, er
 // why it lives in one place.
 func (h *ResultHandler) SaveSubjectResults(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ClassID   int `json:"class_id"`
-		SessionID int `json:"session_id"`
-		TermID    int `json:"term_id"`
-		SubjectID int `json:"subject_id"`
-		Results   []struct {
-			StudentID int     `json:"student_id"`
-			CAScore   float64 `json:"ca_score"`
-			ExamScore float64 `json:"exam_score"`
-		} `json:"results"`
+		ClassID   int          `json:"class_id"`
+		SessionID int          `json:"session_id"`
+		TermID    int          `json:"term_id"`
+		SubjectID int          `json:"subject_id"`
+		Results   []scoreEntry `json:"results"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -728,18 +724,15 @@ func (h *ResultHandler) SetAdminRemark(w http.ResponseWriter, r *http.Request) {
 
 // CompileResults validates and compiles results for a class
 func (h *ResultHandler) CompileResults(w http.ResponseWriter, r *http.Request) {
-	classID := r.URL.Query().Get("class_id")
-	sessionID := r.URL.Query().Get("session_id")
-	termID := r.URL.Query().Get("term_id")
-
-	if classID == "" || sessionID == "" || termID == "" {
+	// Parse and validate the scope the same way the review endpoints do.
+	// Without this, a non-numeric class_id became 0 and was passed to the
+	// service, which reported "get class name: sql: no rows in result set"
+	// and turned a malformed request into a 500.
+	classIDInt, sessionIDInt, termIDInt, ok := resultScopeParams(r)
+	if !ok {
 		writeJSONError(w, http.StatusBadRequest, "Class, session, and term are required")
 		return
 	}
-
-	classIDInt, _ := strconv.Atoi(classID)
-	sessionIDInt, _ := strconv.Atoi(sessionID)
-	termIDInt, _ := strconv.Atoi(termID)
 
 	// Validate completion
 	complete, missingCount, missingSubjects, err := h.ResultService.ValidateResultCompletion(classIDInt, sessionIDInt, termIDInt)
@@ -843,6 +836,11 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Validate the relationship, not only the existence of the three IDs.
+	if _, _, _, err := h.resultContextNames(req.ClassID, req.SessionID, req.TermID); err != nil {
+		writeAcademicLookupError(w, err, "publish results: result context lookup")
+		return
+	}
 	// Publish results
 	if err := h.ResultService.PublishResults(req.ClassID, req.SessionID, req.TermID, userID); err != nil {
 		// Two outcomes, deliberately answered differently. A class that is not

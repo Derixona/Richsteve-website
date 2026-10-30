@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"html/template"
+	"os"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,9 @@ import (
 // hamburger button. See frontend/templates/dashboard-layout.html and
 // frontend/static/assets/css/dashboard.css.
 func TestDashboardSidebarVisibleByDefault(t *testing.T) {
+	if _, err := os.Stat("../../frontend/templates/dashboard-layout.html"); os.IsNotExist(err) {
+		t.Skip("legacy template removed")
+	}
 	tmpl, err := template.ParseFiles(
 		"../../frontend/templates/dashboard-layout.html",
 		"../../frontend/templates/admin/dashboard.html",

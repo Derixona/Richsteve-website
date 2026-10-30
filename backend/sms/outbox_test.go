@@ -234,6 +234,9 @@ func TestDrainOnceDeliversAPendingRowAndMarksItSent(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "recipient", "body", "attempts"}).
 			AddRow(7, "+2348031234567", "A receipt.", 0))
 	mock.ExpectExec("UPDATE sms_outbox").
+		WithArgs(StatusFailed, 1, sqlmock.AnyArg(), int64(7), StatusPending, 0).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE sms_outbox").
 		WithArgs(StatusSent, 1, "", sqlmock.AnyArg(), int64(7)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -271,6 +274,9 @@ func TestDrainOnceMarksAFailedRowTerminalAtTheAttemptLimit(t *testing.T) {
 		WithArgs(StatusPending, defaultWorkerBatch).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "recipient", "body", "attempts"}).
 			AddRow(9, "+2348031234567", "A receipt.", 0))
+	mock.ExpectExec("UPDATE sms_outbox").
+		WithArgs(StatusFailed, 1, sqlmock.AnyArg(), int64(9), StatusPending, 0).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("UPDATE sms_outbox").
 		WithArgs(StatusFailed, 1, sqlmock.AnyArg(), nil, int64(9)).
 		WillReturnResult(sqlmock.NewResult(0, 1))

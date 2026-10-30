@@ -101,6 +101,9 @@ func expectRegistrationCore(mock sqlmock.Sqlmock, consent *capturingArg) {
 			sqlmock.AnyArg(), "ada@example.com", sqlmock.AnyArg(),
 			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 			consent,
+			"Chukwuemeka Okoro",  // guardian_name
+			"parent@example.com", // guardian_email
+			"+2348031234567",     // guardian_phone (normalised)
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(11))
 }
@@ -112,13 +115,16 @@ func expectRegistrationCore(mock sqlmock.Sqlmock, consent *capturingArg) {
 // browser does with an unticked box.
 func registrationBodyWithConsent(phone, consent string) string {
 	values := url.Values{
-		"full_name":     {"Ada Okoro"},
-		"email":         {"ada@example.com"},
-		"phone_number":  {phone},
-		"password":      {"correct-horse-battery"},
-		"class":         {"JSS 1A"},
-		"gender":        {"female"},
-		"date_of_birth": {"2012-04-01"},
+		"full_name":      {"Ada Okoro"},
+		"email":          {"ada@example.com"},
+		"phone_number":   {phone},
+		"password":       {"correct-horse-battery"},
+		"class":          {"JSS 1A"},
+		"gender":         {"female"},
+		"date_of_birth":  {"2012-04-01"},
+		"guardian_name":  {"Chukwuemeka Okoro"},
+		"guardian_email": {"parent@example.com"},
+		"guardian_phone": {"08031234567"},
 	}
 	if consent != "" {
 		values.Set("sms_consent", consent)

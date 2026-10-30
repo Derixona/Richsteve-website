@@ -170,18 +170,28 @@ func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 		profile["ProfileAvatar"] = avatar
 	}
 
-	// An approved student's onboarding is not finished until they have both
-	// replaced the one-time password and added a photograph. The modal renders
-	// its photo step through NeedsPhoto so that a student who has already set
-	// their password is shown only the step still outstanding, rather than
-	// being asked to change their password a second time.
-	needsPhoto := role == "student" && selfRegistered && strings.TrimSpace(avatar) == ""
+	// Phase 28: Intelligent Student First-Time Login Setup
+	// An approved student's onboarding requires a valid passport photograph and a
+	// changed password. If the student already uploaded a valid passport during
+	// registration, NeedsPhoto is false (Scenario A: password change only). If missing,
+	// NeedsPhoto is true (Scenario B: passport upload + password change).
+	trimmedAvatar := strings.TrimSpace(avatar)
+	passportExists := trimmedAvatar != "" && trimmedAvatar != defaultAvatar && !strings.HasSuffix(trimmedAvatar, "default-avatar.svg") &&
+		(strings.HasPrefix(trimmedAvatar, "/static/uploads/") || strings.HasPrefix(trimmedAvatar, "http://") || strings.HasPrefix(trimmedAvatar, "https://"))
+
+	needsPhoto := role == "student" && !passportExists
+	needsPassword := firstLogin
+	needsSetup := (role == "student" && (needsPassword || needsPhoto)) || (role != "student" && firstLogin)
+
 	profile["NeedsPhoto"] = needsPhoto
-	// NeedsPassword is reported separately so the modal can show only the step
-	// the user still has outstanding: a student who has already replaced their
-	// one-time password is not asked to do it again.
-	profile["NeedsPassword"] = firstLogin
-	profile["NeedsSetup"] = firstLogin || needsPhoto
+	profile["NeedsPassword"] = needsPassword
+	profile["NeedsSetup"] = needsSetup
+	profile["PassportExists"] = passportExists
+	if passportExists {
+		profile["SetupScenario"] = "A"
+	} else {
+		profile["SetupScenario"] = "B"
+	}
 
 	// The feedback queue badge. It is filled in for the main admin only,
 	// because the page it counts for is admin-only -- putting a number on a
@@ -218,6 +228,9 @@ var tmplCache sync.Map
 // sidebar shows the user's real name, role, avatar, and setup state on every
 // page.
 func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []string, name string, data map[string]interface{}) {
+	if renderReactPublic(w, r, data) {
+		return
+	}
 	if data == nil {
 		data = map[string]interface{}{}
 	}
@@ -228,6 +241,10 @@ func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []str
 				data[key] = value
 			}
 		}
+	}
+
+	if renderReactPortal(w, r, data) {
+		return
 	}
 
 	paths := make([]string, 0, len(files))
@@ -316,6 +333,7 @@ func (h *PageHandler) Home(w http.ResponseWriter, r *http.Request) {
 	// the same pending row, subject to the same office review.
 	data := h.registrationPanelData()
 	data["Title"] = "Home"
+	data["StatisticsAvailable"] = err == nil
 	data["TotalStudents"] = totalStudents
 	data["TotalTeachers"] = totalTeachers
 	data["TotalParents"] = totalParents
@@ -1770,13 +1788,25 @@ type childSummary struct {
 // looks like a fact about their account rather than a fault on this server.
 func (h *PageHandler) linkedChildren(parentID int) ([]childSummary, error) {
 	children := make([]childSummary, 0)
+	// Phase 23.1: Only verified relationships grant access to student records.
+	// We query with verification_status = 'verified', falling back to the
+	// pre-migration schema if the column does not exist yet.
 	rows, err := h.DB.Query(`
 		SELECT s.id, s.full_name, s.reg_number, s.class, COALESCE(s.avatar_path, '')
 		FROM students s
 		JOIN parent_children pc ON s.id = pc.student_id
-		WHERE pc.parent_id = $1
+		WHERE pc.parent_id = $1 AND pc.verification_status = 'verified'
 		ORDER BY s.full_name
 	`, parentID)
+	if err != nil && (strings.Contains(err.Error(), "verification_status") || strings.Contains(err.Error(), "does not exist")) {
+		rows, err = h.DB.Query(`
+			SELECT s.id, s.full_name, s.reg_number, s.class, COALESCE(s.avatar_path, '')
+			FROM students s
+			JOIN parent_children pc ON s.id = pc.student_id
+			WHERE pc.parent_id = $1
+			ORDER BY s.full_name
+		`, parentID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1806,7 +1836,7 @@ func (h *PageHandler) linkedChildren(parentID int) ([]childSummary, error) {
 // "<no value>" into the topbar and two stat cards, and the recent-results table
 // silently came out empty. The page looked broken rather than misconfigured,
 // which is exactly the kind of defect a shared builder prevents.
-func (h *PageHandler) parentDashboardView(parent models.Parent, title string) (map[string]interface{}, error) {
+func (h *PageHandler) parentDashboardView(parent models.Parent, title string, requestedChildID ...int) (map[string]interface{}, error) {
 	children, err := h.linkedChildren(parent.ID)
 	if err != nil {
 		return nil, err
@@ -1817,9 +1847,22 @@ func (h *PageHandler) parentDashboardView(parent models.Parent, title string) (m
 		childName = children[0].FullName
 		childClass = children[0].Class
 		childID = children[0].ID
+
+		// If a specific child was requested, switch to that child if verified:
+		if len(requestedChildID) > 0 && requestedChildID[0] > 0 {
+			targetID := requestedChildID[0]
+			for _, c := range children {
+				if c.ID == targetID {
+					childName = c.FullName
+					childClass = c.Class
+					childID = c.ID
+					break
+				}
+			}
+		}
 	}
 
-	// Payment status for the first linked child, derived from the child's
+	// Payment status for the selected linked child, derived from the child's
 	// outstanding BALANCE for the current session and term.
 	//
 	// This previously asked a different question -- "is there a successful
@@ -1841,7 +1884,7 @@ func (h *PageHandler) parentDashboardView(parent models.Parent, title string) (m
 		}
 	}
 
-	// Real recent published results for the first linked child -- replaces
+	// Real recent published results for the selected linked child -- replaces
 	// the previous hardcoded Mathematics/English rows.
 	type recentResultRow struct {
 		Subject, Grade string
@@ -1877,6 +1920,7 @@ func (h *PageHandler) parentDashboardView(parent models.Parent, title string) (m
 		"FeeTotalPaid":   feeBalance.TotalPaid,
 		"FeeOutstanding": feeBalance.Outstanding,
 		"FeeStatus":      string(feeBalance.Status),
+		"SelectedChildID": childID,
 		"CurrentSession": currentSessionName(h.DB), "CurrentTerm": currentTermName(h.DB),
 	}, nil
 }
@@ -1895,7 +1939,14 @@ func (h *PageHandler) renderParentDashboard(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	view, err := h.parentDashboardView(parent, title)
+	var requestedChildID int
+	if raw := r.URL.Query().Get("child_id"); raw != "" {
+		if id, err := strconv.Atoi(raw); err == nil && id > 0 {
+			requestedChildID = id
+		}
+	}
+
+	view, err := h.parentDashboardView(parent, title, requestedChildID)
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to load the parent's children", err)
 		return
