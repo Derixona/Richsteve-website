@@ -505,9 +505,14 @@ type historyProfile struct {
 	RegisteredAt      string `json:"registered_at"`
 	GraduatedAt       string `json:"graduated_at"`
 	GraduationSession string `json:"graduation_session"`
-	DepartedAt        string `json:"departed_at"`
-	DepartureReason   string `json:"departure_reason"`
-	DepartureNotes    string `json:"departure_notes"`
+	DepartedAt           string `json:"departed_at"`
+	DepartureReason      string `json:"departure_reason"`
+	DepartureNotes       string `json:"departure_notes"`
+	GuardianName         string `json:"guardian_name"`
+	GuardianEmail        string `json:"guardian_email"`
+	GuardianPhone        string `json:"guardian_phone"`
+	GuardianRelationship string `json:"guardian_relationship"`
+	Session              string `json:"session"`
 }
 
 // historyParent is a guardian linked to the student through parent_children.
@@ -567,7 +572,10 @@ func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http
 		       COALESCE(s.email, ''), COALESCE(s.phone_number, ''),
 		       COALESCE(s.avatar_path, ''), s.created_at,
 		       s.graduated_at, COALESCE(a.name, ''),
-		       s.departed_at, COALESCE(s.departure_reason, ''), COALESCE(s.departure_notes, '')
+		       s.departed_at, COALESCE(s.departure_reason, ''), COALESCE(s.departure_notes, ''),
+		       COALESCE(s.guardian_name, ''), COALESCE(s.guardian_email, ''),
+		       COALESCE(s.guardian_phone, ''), COALESCE(s.guardian_relationship, ''),
+		       COALESCE(s.session, '')
 		FROM students s
 		LEFT JOIN academic_sessions a ON a.id = s.graduation_session_id
 		WHERE s.id = $1
@@ -577,6 +585,9 @@ func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http
 		&student.AvatarPath, &registered,
 		&graduatedAt, &student.GraduationSession,
 		&departedAt, &reason, &student.DepartureNotes,
+		&student.GuardianName, &student.GuardianEmail,
+		&student.GuardianPhone, &student.GuardianRelationship,
+		&student.Session,
 	); err != nil {
 		if err != sql.ErrNoRows {
 			log.Printf("student history lookup failed for %d: %v", studentID, err)
