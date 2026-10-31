@@ -120,7 +120,9 @@ func isPublicReactRoute(path string) bool {
 		clean = "/"
 	}
 	switch clean {
-	case "/", "/login", "/register", "/gallery", "/feedback", "/admissions", "/contact":
+	case "/", "/login", "/register", "/apply", "/gallery", "/feedback", "/admissions", "/contact",
+		"/about", "/quality-education", "/experienced-teachers", "/safe-environment", "/holistic-development",
+		"/academics", "/academics/early-years", "/academics/primary", "/academics/junior-secondary", "/academics/senior-secondary":
 		return true
 	default:
 		return false

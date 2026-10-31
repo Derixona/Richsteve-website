@@ -308,41 +308,25 @@ func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []str
 // A single query with three scalar sub-selects fetches all three counts in one
 // round trip (important on Neon, where each round trip carries latency).
 func (h *PageHandler) Home(w http.ResponseWriter, r *http.Request) {
-	var totalStudents, totalTeachers, totalParents int
-	err := h.DB.QueryRow(`
-		SELECT
-			(SELECT COUNT(*) FROM students WHERE role = 'student' AND status = 'active'),
-			(SELECT COUNT(*) FROM teachers),
-			(SELECT COUNT(*) FROM parents)
-	`).Scan(&totalStudents, &totalTeachers, &totalParents)
-	if err != nil {
-		// Statistics are decorative -- a failure here must not take down the
-		// whole public home page. Log it and render with zeros.
-		log.Printf("Database error: failed to load home statistics: %v", err)
-	}
-
-	// The hero carries the student application panel, so the home page renders
-	// the SAME form /register does rather than a picture of it. Its inputs come
-	// from registrationPanelData, which is also what /register calls -- one
-	// definition of "is the intake open?", so the two pages cannot disagree.
-	//
-	// The alternative -- a panel that merely links to /register -- would have
-	// been less code, but it also would have meant the reference design's most
-	// prominent element was decoration. A visitor who fills that panel in is
-	// applying: the submit goes to the same endpoint as the full page, creating
-	// the same pending row, subject to the same office review.
+	// Phase 31.29: Public student, teacher, and parent counters removed from homepage.
+	// Only load active session and class availability for intake readiness.
 	data := h.registrationPanelData()
 	data["Title"] = "Home"
-	data["StatisticsAvailable"] = err == nil
-	data["TotalStudents"] = totalStudents
-	data["TotalTeachers"] = totalTeachers
-	data["TotalParents"] = totalParents
-
-	// See RegisterPage: the application panel reflects a setting the office can
-	// change at any moment, so this page must not be cached either.
 	w.Header().Set("Cache-Control", "no-store")
-
 	h.render(w, r, nil, "home", data)
+}
+
+func (h *PageHandler) ApplyPage(w http.ResponseWriter, r *http.Request) {
+	data := h.registrationPanelData()
+	data["Title"] = "Apply to Richsteve Academy"
+	w.Header().Set("Cache-Control", "no-store")
+	h.render(w, r, nil, "home", data)
+}
+
+func (h *PageHandler) PublicPage(title string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h.render(w, r, nil, "home", map[string]interface{}{"Title": title})
+	}
 }
 
 func (h *PageHandler) Gallery(w http.ResponseWriter, r *http.Request) {

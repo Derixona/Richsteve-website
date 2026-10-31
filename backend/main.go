@@ -147,6 +147,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	studentAttendanceHandler := handlers.NewStudentAttendanceHandler(db)
 	caHandler := handlers.NewContinuousAssessmentHandler(db)
 	noticeHandler := handlers.NewNoticeHandler(db)
+	royaltyHandler := handlers.NewRoyaltyHandler(db)
 	paymentHandler.PaystackService = services.NewPaystackService()
 
 	r := mux.NewRouter()
@@ -222,6 +223,29 @@ func newRouter(db *sql.DB) *mux.Router {
 	r.HandleFunc("/admissions/", pageHandler.Admissions).Methods("GET")
 	r.HandleFunc("/contact", pageHandler.Contact).Methods("GET")
 	r.HandleFunc("/contact/", pageHandler.Contact).Methods("GET")
+
+	// Phase 31.29: Dedicated public information pages
+	registerPublicPage := func(path, title string) {
+		r.HandleFunc(path, pageHandler.PublicPage(title)).Methods("GET")
+		if !strings.HasSuffix(path, "/") {
+			r.HandleFunc(path+"/", pageHandler.PublicPage(title)).Methods("GET")
+		}
+	}
+	registerPublicPage("/about", "About Us")
+	registerPublicPage("/quality-education", "Quality Education")
+	registerPublicPage("/experienced-teachers", "Experienced Teachers")
+	registerPublicPage("/safe-environment", "Safe Environment")
+	registerPublicPage("/holistic-development", "Holistic Development")
+	registerPublicPage("/academics", "Academic Programmes")
+	registerPublicPage("/academics/early-years", "Early Years (Nursery)")
+	registerPublicPage("/academics/primary", "Primary Education")
+	registerPublicPage("/academics/junior-secondary", "Junior Secondary")
+	registerPublicPage("/academics/senior-secondary", "Senior Secondary")
+
+	// Dedicated Student Application Page
+	r.HandleFunc("/apply", pageHandler.ApplyPage).Methods("GET")
+	r.HandleFunc("/apply/", pageHandler.ApplyPage).Methods("GET")
+	r.HandleFunc("/apply", registrationHandler.PublicRegisterStudent).Methods("POST")
 	adminPage := func(path string, handler http.HandlerFunc) {
 		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireRole("admin")(handler))).Methods("GET")
 		if !strings.HasSuffix(path, "/") {
@@ -419,10 +443,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	// server-to-server path that records a payment when the student's browser
 	// never comes back.
 	r.HandleFunc("/payment/webhook", paymentHandler.PaystackWebhook).Methods("POST")
+	r.HandleFunc("/api/royalty/current", royaltyHandler.GetCurrentRoyalty).Methods("GET")
 
 	// Protected API routes
 	protected := r.PathPrefix("/").Subrouter()
 	protected.Use(middleware.AuthMiddleWare(db))
+	protected.Handle("/api/royalty/publish", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.PublishRoyalty))).Methods("POST")
 	protected.HandleFunc("/change-password", authHandler.ChangePassword).Methods("PUT")
 	protected.HandleFunc("/logout", authHandler.Logout).Methods("POST")
 	// Sending mail goes through the school's SMTP account, so it is limited to
