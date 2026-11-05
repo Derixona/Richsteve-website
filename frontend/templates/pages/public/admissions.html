@@ -1,0 +1,45 @@
+{{define "content"}}
+<div class="container public-page">
+    <div class="reveal-wrap reveal-fade-up">
+        <header class="page-title">
+            <p class="eyebrow">Join Our Community</p>
+            <h1>Admissions at Richsteve Academy</h1>
+            <p>We welcome applications from motivated learners into Nursery, Primary 1–6, JSS 1–3, and SS 1–3.</p>
+        </header>
+    </div>
+    <div class="reveal-wrap reveal-fade-up">
+        <section class="card public-content-card">
+            <h2>Application Guidelines &amp; Requirements</h2>
+            <p>Applying to Richsteve Academy is completed through our streamlined online registration system. Please review the required details below before beginning your application.</p>
+            <div class="three-columns feature-grid">
+                <article class="card">
+                    <h3>01. Online Application</h3>
+                    <p>Complete the student application with accurate biographical information, intended class, and guardian contact details.</p>
+                </article>
+                <article class="card navy">
+                    <h3>02. Document Uploads</h3>
+                    <p>Upload a clear passport photograph and previous academic result/transcript for transfer verification.</p>
+                </article>
+                <article class="card">
+                    <h3>03. Office Review</h3>
+                    <p>Our administrative office reviews submitted credentials. Upon approval, login credentials and admission confirmations are issued.</p>
+                </article>
+            </div>
+            <h2>Required Information</h2>
+            <ul class="public-checklist">
+                <li><strong>Student Full Name:</strong> Accurate official name as required on educational records.</li>
+                <li><strong>Intended Class:</strong> Selection of class level (Nursery, Primary 1–6, JSS 1–3, SS 1–3).</li>
+                <li><strong>Parent/Guardian Information:</strong> Full name, reachable phone number, email address, and relationship.</li>
+                <li><strong>Passport Photograph:</strong> Clear front-facing student photograph (JPEG/PNG).</li>
+                <li><strong>Previous Academic Record:</strong> Copy of the student’s most recent term report or transcript (PDF/JPEG/PNG).</li>
+            </ul>
+            <div class="notice" style="margin-top:24px">
+                <strong>Active Academic Session:</strong> {{if .Page.ActiveSession}}{{.Page.ActiveSession}}{{else}}Current Academic Session{{end}} · {{if .Page.RegistrationOpen}}<span style="color:#166534;font-weight:600">Online Applications are Currently OPEN</span>{{else}}<span style="color:#8e1717;font-weight:600">Applications are Temporarily Closed</span>{{end}}
+            </div>
+            <div class="actions" style="margin-top:32px">
+                <a class="button" href="/apply">→ Apply Now Online</a><a class="button secondary" href="/contact">Inquire With Admissions Office</a>
+            </div>
+        </section>
+    </div>
+</div>
+{{end}}

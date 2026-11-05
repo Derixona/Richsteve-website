@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -364,5 +365,80 @@ func TestStoreRejectsAnAssetStoredWithTheWrongDeliveryType(t *testing.T) {
 	}
 	if !deleted {
 		t.Error("the mis-stored asset was left in place rather than removed")
+	}
+}
+
+func TestCloudinaryMissingVariablesNamesOnlyWhatIsUnset(t *testing.T) {
+	t.Setenv(envCloudinaryCloudName, "cloud")
+	t.Setenv(envCloudinaryAPIKey, "")
+	t.Setenv(envCloudinaryAPISecret, "")
+	got := CloudinaryMissingVariables()
+	if len(got) != 2 || got[0] != envCloudinaryAPIKey || got[1] != envCloudinaryAPISecret {
+		t.Fatalf("got %v", got)
+	}
+	t.Setenv(envCloudinaryAPIKey, "k")
+	t.Setenv(envCloudinaryAPISecret, "s")
+	if got := CloudinaryMissingVariables(); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func documentTestService(t *testing.T, status int, contentType, body string) *CloudinaryService {
+	t.Helper()
+	svc := newTestService(t, http.NotFoundHandler())
+	svc.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		header := http.Header{}
+		header.Set("Content-Type", contentType)
+		return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})}
+	return svc
+}
+
+// A PDF is delivered on the document path only. The avatar path still refuses it, so a
+// document cannot be served through the route that has weaker access rules.
+func TestOpenDocumentDeliversAPDFAndOpenStillRefusesIt(t *testing.T) {
+	svc := documentTestService(t, http.StatusOK, "application/pdf", "%PDF-1.4")
+	body, contentType, err := svc.OpenDocument(context.Background(), "documents/r")
+	if err != nil {
+		t.Fatalf("OpenDocument: %v", err)
+	}
+	defer body.Close()
+	if contentType != "application/pdf" {
+		t.Fatalf("content type %q", contentType)
+	}
+	if _, _, err := svc.Open(context.Background(), "documents/r"); err == nil {
+		t.Fatal("Open relayed a PDF")
+	}
+}
+
+func TestOpenDocumentRefusesAnythingElse(t *testing.T) {
+	for _, contentType := range []string{"text/html", "image/svg+xml", "application/octet-stream", ""} {
+		svc := documentTestService(t, http.StatusOK, contentType, "x")
+		if _, _, err := svc.OpenDocument(context.Background(), "documents/r"); err == nil {
+			t.Errorf("relayed %q from this origin", contentType)
+		}
+	}
+}
+
+// The account-level PDF restriction shows up as a 401. It must be an error naming the
+// status, with no URL in it, since the URL carries the signature.
+func TestARestrictedPDFIsAClearErrorWithoutTheSignedURL(t *testing.T) {
+	svc := documentTestService(t, http.StatusUnauthorized, "text/html", "denied")
+	_, _, err := svc.OpenDocument(context.Background(), "documents/r")
+	if err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "http") || strings.Contains(err.Error(), "s--") {
+		t.Fatalf("the error exposes the URL: %v", err)
+	}
+}
+
+func TestAnUnreachableStoreIsAnError(t *testing.T) {
+	svc := newTestService(t, http.NotFoundHandler())
+	svc.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("network down")
+	})}
+	if _, _, err := svc.OpenDocument(context.Background(), "documents/r"); err == nil {
+		t.Fatal("no error when Cloudinary is unreachable")
 	}
 }

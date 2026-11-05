@@ -13,6 +13,7 @@ import { MakePayment, PaymentHistory } from './payments';
 import { Emails, VisitorFeedback } from './messages';
 import { Modal } from './modal';
 import { Noticeboard } from './Noticeboard';
+import { RoyaltyManager, GalleryManager, NotificationQueue } from './ContentManagers';
 import { ThemeProvider, ThemeToggle, AppearanceSettings, useTheme } from './theme';
 import { StudentFirstLoginModal } from './StudentFirstLoginModal';
 import { StudentAttendancePage } from './StudentAttendancePage';
@@ -42,6 +43,9 @@ const menus: Record<string, string[][]> = {
         ['Archived Students', 'graduated-students'],
         ['Emails', 'emails'],
         ['Visitor Feedback', 'feedback'],
+        ['Royalty Showcase', 'royalty'],
+        ['School Gallery', 'gallery'],
+        ['Notification Queue', 'notification-queue'],
         ['Noticeboard', 'noticeboard'],
         ['Settings', 'settings'],
     ],
@@ -127,7 +131,7 @@ function PasswordForm({ onSaved }: {
             setBusy(false);
         }
     }
-    return <form onSubmit={save} aria-busy={busy}><h2>Password</h2><p>Use your current password to authorize this change.</p>{error && <Notice error>{error}</Notice>}{success && <Notice>{success}</Notice>}<fieldset disabled={busy}><legend className="sr-only">Change password</legend><Field label="Current password *"><input name="current" type="password" required autoComplete="current-password"/></Field><Field label="New password *" hint="At least 6 characters."><input name="new" type="password" minLength={6} required autoComplete="new-password"/></Field><Field label="Confirm new password *"><input name="confirm" type="password" minLength={6} required autoComplete="new-password"/></Field><button type="submit">{busy ? 'Saving…' : 'Update Password'}</button></fieldset></form>;
+    return <form onSubmit={save} aria-busy={busy}><h2>Password</h2><p>Use your current password to authorize this change.</p>{error && <Notice error>{error}</Notice>}{success && <Notice>{success}</Notice>}<fieldset disabled={busy}><legend className="sr-only">Change password</legend><Field label="Current password *"><input name="current" type="password" required autoComplete="current-password"/></Field><Field label="New password *" hint="At least 8 characters."><input name="new" type="password" minLength={8} required autoComplete="new-password"/></Field><Field label="Confirm new password *"><input name="confirm" type="password" minLength={8} required autoComplete="new-password"/></Field><button type="submit">{busy ? 'Saving…' : 'Update Password'}</button></fieldset></form>;
 }
 function AvatarForm({ onSaved }: {
     onSaved?: (src: string) => void;
@@ -258,6 +262,12 @@ function PortalContent() {
         content = <Emails />;
     else if (page.Path === '/admin/feedback')
         content = <VisitorFeedback />;
+    else if (cleanPagePath === '/admin/royalty')
+        content = <RoyaltyManager />;
+    else if (cleanPagePath === '/admin/gallery')
+        content = <GalleryManager />;
+    else if (cleanPagePath === '/admin/notification-queue')
+        content = <NotificationQueue />;
     else if (page.Path.endsWith('/promotion'))
         content = <Promotion />;
     else if (page.Path.endsWith('/graduated-students'))

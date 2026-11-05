@@ -1,4 +1,5 @@
 export interface PageData {
+    ContactEmail?: string;
     Role?: "admin" | "staff" | "teacher" | "student" | "parent";
     ProfileName?: string;
     ProfileRoleLabel?: string;
@@ -57,6 +58,8 @@ export interface PageData {
     Submitted?: boolean;
 }
 export const page: PageData = JSON.parse(document.getElementById('rccu-page')?.textContent || '{}');
+/** General enquiries address, from the server (SCHOOL_CONTACT_EMAIL). Account recovery never uses it. */
+export const contactEmail = () => page.ContactEmail || 'richsteve503@gmail.com';
 export const asset = (name: string) => `/static/assets/img/${name}`;
 export const href = (path: string) => {
     const [base, hash] = path.split('#');

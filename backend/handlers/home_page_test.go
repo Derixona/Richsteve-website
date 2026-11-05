@@ -28,10 +28,9 @@ import (
 //     else in the suite would notice.
 //   - its data comes from registrationPanelData, so a renamed key (.Classes,
 //     .RegistrationOpen, .ActiveSession) fails here rather than in production.
-//   - the three live counters (.TotalStudents, .TotalTeachers, .TotalParents)
-//     are read from the database and rendered into data-count attributes; a
-//     handler that stopped setting them would render "0" for every one of them
-//     and look plausible.
+//   - Phase 31.29 removed the public student, teacher and parent counters. They
+//     must stay gone: every test here runs on a mock that refuses any query it was
+//     not told to expect, so a handler that started counting again would fail.
 //
 // EVERY ASSERTION BELOW RUNS ON THE RENDERED DOCUMENT WITH ITS HTML COMMENTS
 // REMOVED, and that is not tidiness. These templates document themselves
@@ -39,11 +38,6 @@ import (
 // note on the application panel contains the literal text `id="apply"`.
 // Scanning the raw source would therefore find a match in a comment and pass
 // even after the real attribute had been deleted.
-
-// statsSQL is an unambiguous substring of the three-count query in
-// PageHandler.Home. Matched with QuoteMeta because the parentheses and the
-// asterisk would otherwise be read as regular-expression syntax.
-const statsSQL = "(SELECT COUNT(*) FROM students WHERE role = 'student' AND status = 'active')"
 
 // htmlComment matches an HTML comment, including a multi-line one. Template
 // comments ({{/* ... */}}) are already gone by this point -- html/template
@@ -54,8 +48,7 @@ var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 // returns the response recorder plus the rendered document with HTML comments
 // removed.
 //
-// The query order is Home's own and sqlmock matches in order: the three live
-// counters first, then the class list, then the registration window (see
+// The query order is Home's own and sqlmock matches in order: the class list, then the registration window (see
 // PageHandler.Home and registrationPanelData). A reordering would be a real
 // change in the handler, so these tests depend on it deliberately -- the same
 // reasoning as renderRegisterPageViaHandler.
@@ -79,14 +72,7 @@ func renderHome(t *testing.T, queue func(sqlmock.Sqlmock)) (*httptest.ResponseRe
 	return rec, htmlComment.ReplaceAllString(rec.Body.String(), "")
 }
 
-// expectHomeStats queues the three live counters.
-func expectHomeStats(mock sqlmock.Sqlmock, students, teachers, parents int) {
-	mock.ExpectQuery(regexp.QuoteMeta(statsSQL)).
-		WillReturnRows(sqlmock.NewRows([]string{"students", "teachers", "parents"}).
-			AddRow(students, teachers, parents))
-}
-
-func parseReactBootstrap(body string) (map[string]interface{}, bool) {
+func parsePageData(body string) (map[string]interface{}, bool) {
 	marker := `id="rccu-page" type="application/json">`
 	start := strings.Index(body, marker)
 	if start == -1 {
@@ -111,12 +97,11 @@ func parseReactBootstrap(body string) (map[string]interface{}, bool) {
 // cannot apply from it.
 func TestHomePageRendersTheSharedApplicationForm(t *testing.T) {
 	_, body := renderHome(t, func(mock sqlmock.Sqlmock) {
-		expectHomeStats(mock, 120, 14, 96)
 		expectClasses(mock, "Primary 1", "JSS 1")
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["ActiveSession"] != "2027/2028" {
 			t.Errorf("the home page does not name the active academic session, got %v", data["ActiveSession"])
 		}
@@ -177,12 +162,11 @@ func TestHomePageRendersTheSharedApplicationForm(t *testing.T) {
 // those links would quietly do nothing.
 func TestHomePageCarriesTheAnchorTheHeaderAppliesThrough(t *testing.T) {
 	_, body := renderHome(t, func(mock sqlmock.Sqlmock) {
-		expectHomeStats(mock, 1, 1, 1)
 		expectClasses(mock, "JSS 1")
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["Path"] != "/" {
 			t.Fatalf("expected Path /, got %v", data["Path"])
 		}
@@ -221,12 +205,11 @@ func TestHomePageCarriesTheAnchorTheHeaderAppliesThrough(t *testing.T) {
 // screen.
 func TestHomePageSaysClosedWhenTheWindowIsShut(t *testing.T) {
 	_, body := renderHome(t, func(mock sqlmock.Sqlmock) {
-		expectHomeStats(mock, 1, 1, 1)
 		expectClasses(mock, "JSS 1")
 		expectWindow(mock, 3, "2027/2028", false)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["RegistrationOpen"] != false {
 			t.Error("RegistrationOpen must be false when the window is shut")
 		}
@@ -251,7 +234,6 @@ func TestHomePageSaysClosedWhenTheWindowIsShut(t *testing.T) {
 // opened. no-store keeps that answer on the server, where it belongs.
 func TestHomePageIsNeverCached(t *testing.T) {
 	rec, _ := renderHome(t, func(mock sqlmock.Sqlmock) {
-		expectHomeStats(mock, 1, 1, 1)
 		expectClasses(mock, "JSS 1")
 		expectWindow(mock, 3, "2027/2028", true)
 	})
@@ -280,12 +262,11 @@ func TestHomePageIsNeverCached(t *testing.T) {
 // the prose that documents the ids would satisfy the search by itself.
 func TestEveryFragmentLinkOnThePublicPagesResolves(t *testing.T) {
 	_, body := renderHome(t, func(mock sqlmock.Sqlmock) {
-		expectHomeStats(mock, 1, 1, 1)
 		expectClasses(mock, "JSS 1")
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
-	if _, ok := parseReactBootstrap(body); ok {
+	if _, ok := parsePageData(body); ok {
 		return // In React, fragment targets and links live in React components and are verified by React/browser tests.
 	}
 

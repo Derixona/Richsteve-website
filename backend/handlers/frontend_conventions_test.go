@@ -136,14 +136,14 @@ func TestTemplatesParse(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
 		}
-		if _, err := template.New(filepath.Base(path)).Parse(string(content)); err != nil {
+		if _, err := template.New(filepath.Base(path)).Funcs(templateFuncs).Parse(string(content)); err != nil {
 			t.Errorf("%s does not parse: %v", path, err)
 		}
 	}
 }
 
 // TestNoBrowserDialogs enforces the house rule that user feedback goes through
-// the shared notify.js helpers (showToast / openModal / confirmAction) rather
+// the shared helpers in static/js/core/ui.js (Modal / confirmAction) rather
 // than the browser's own alert() and confirm() dialogs, which block the page
 // and cannot be styled.
 func TestNoBrowserDialogs(t *testing.T) {
@@ -160,7 +160,7 @@ func TestNoBrowserDialogs(t *testing.T) {
 			// confirmAction is the sanctioned replacement, not a violation.
 			cleaned := strings.ReplaceAll(line, "confirmAction", "")
 			if banned.MatchString(cleaned) {
-				t.Errorf("%s:%d uses a browser dialog; use showToast/openModal/confirmAction instead:\n\t%s",
+				t.Errorf("%s:%d uses a browser dialog; use Modal/confirmAction from core/ui.js instead:\n\t%s",
 					path, i+1, strings.TrimSpace(line))
 			}
 		}
@@ -174,7 +174,8 @@ func TestNoBrowserDialogs(t *testing.T) {
 func TestNoStockFaceAsPlaceholder(t *testing.T) {
 	for _, path := range frontendFiles(t, ".html", ".js") {
 		// The public pages may legitimately show the proprietor's portrait.
-		if strings.Contains(filepath.ToSlash(path), "/templates/public/") {
+		// So may the public gallery's bundled set, which captions it as the proprietor.
+		if strings.Contains(filepath.ToSlash(path), "/templates/pages/public/") || strings.HasSuffix(filepath.ToSlash(path), "/js/components/gallery.js") {
 			continue
 		}
 		content, err := os.ReadFile(path)

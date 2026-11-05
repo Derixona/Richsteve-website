@@ -3,7 +3,7 @@ package helpers
 import (
 	"database/sql"
 	"fmt"
-	"os"
+	"school-backend/internal/testdb"
 	"strings"
 	"sync"
 	"testing"
@@ -29,10 +29,8 @@ import (
 func scratchDB(t *testing.T) *sql.DB {
 	t.Helper()
 
-	dsn := strings.TrimSpace(os.Getenv("REGNUMBER_TEST_DATABASE_URL"))
-	if dsn == "" {
-		t.Skip("set REGNUMBER_TEST_DATABASE_URL to a throwaway database to run the allocator scenarios")
-	}
+	// This test creates and drops tables, so it needs the destructive opt-in.
+	dsn := testdb.Destructive(t, "REGNUMBER_TEST_DATABASE_URL")
 
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {

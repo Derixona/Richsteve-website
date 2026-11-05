@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { submit, portalDestination } from './api';
+import { submit, submitWithProgress, portalDestination } from './api';
 import { Field, Notice, Title } from './components';
 import { asset, href, page } from './types';
 import { TypewriterHeading } from './TypewriterHeading';
@@ -13,6 +13,7 @@ export function Registration() {
     } | null>(null);
     const [shake, setShake] = useState(false);
     const [regSuccess, setRegSuccess] = useState(false);
+    const [uploadPercent, setUploadPercent] = useState<number | null>(null);
 
     // Form field states for real-time validation and progress calculation
     const [fullName, setFullName] = useState('');
@@ -239,7 +240,8 @@ export function Registration() {
                 form.set('academic_result_exception_requested', 'true');
                 form.set('academic_exception_reason', academicExceptionReason);
             }
-            const res = await submit<{ reg_number: string; message: string }>('/register', form);
+            setUploadPercent(0);
+            const res = await submitWithProgress<{ reg_number: string; message: string }>('/register', form, setUploadPercent);
             setRegSuccess(true);
             setTimeout(() => {
                 setSuccess(res);
@@ -251,6 +253,7 @@ export function Registration() {
         }
         finally {
             setBusy(false);
+            setUploadPercent(null);
         }
     }
     if (success)
@@ -275,7 +278,7 @@ export function Registration() {
                             <p>Your registration number: <strong>{success.reg_number}</strong></p>
                             <p>{success.message}</p>
                             <p>Keep this reference. Your application awaits office review. Login credentials will be emailed after approval.</p>
-                            <p>Application acceptance does not confirm photo storage. You may be asked to add a photo after approval.</p>
+                            <p>Your passport photograph and documents were received with your application.</p>
                         </Notice>
                         <a className="button secondary" href={href('/login')}>Return to login</a>
                     </section>
@@ -492,12 +495,12 @@ export function Registration() {
                 id="academic-result-file"
                 name="academic_result"
                 heading="Upload Previous Academic Result *"
-                subtext="PDF, JPG, JPEG or PNG — Maximum 10 MB"
+                subtext="PDF, JPG, JPEG or PNG — Maximum 5 MB"
                 dropText="Drag & Drop Your Result Here"
-                maxSizeNotice="Max. file size 10MB"
+                maxSizeNotice="Max. file size 5MB"
                 browseText="Browse Files"
                 accept=".pdf,image/jpeg,image/png,image/gif"
-                maxSizeBytes={10 * 1024 * 1024}
+                maxSizeBytes={5 * 1024 * 1024}
                 file={resultFile}
                 previewUrl={resultPreview}
                 fileType={resultFileType}
@@ -577,6 +580,12 @@ export function Registration() {
             Submit registration
             {/* → Submit registration */}
         </AnimatedActionButton>
+        {uploadPercent !== null && (
+            <div role="status" aria-live="polite" className="registration-upload-status">
+                <progress max={100} value={uploadPercent} aria-label="Application upload progress" />
+                <span>{uploadPercent < 100 ? `Uploading your application… ${uploadPercent}%` : 'Saving your application and documents… please keep this page open.'}</span>
+            </div>
+        )}
         <small>No password is needed to apply. Credentials will be issued following administrative review and verification.</small>
         </fieldset></form></section>)}
         </div>
@@ -774,7 +783,7 @@ export function Login() {
                                             <input name="remember" type="checkbox" />
                                             <span>Remember me</span>
                                         </label>
-                                        <a href="mailto:richsteve503@gmail.com?subject=Login%20Password%20Assistance" className="auth-forgot-link">
+                                        <a href={href('/forgot-password')} className="auth-forgot-link">
                                             Forgot password?
                                         </a>
                                     </div>

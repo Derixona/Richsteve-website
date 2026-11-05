@@ -1,6 +1,7 @@
 .env
 
 # Compiled binaries -- never commit these, only source.
+/app
 /school-backend
 richsteve-server
 *.exe

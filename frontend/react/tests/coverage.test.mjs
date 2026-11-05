@@ -31,7 +31,7 @@ test('protected React routes exactly match original page guards and mapping', ()
   assert.match(main, /r.Handle\("\/admin\/settings", middleware.AuthMiddleWare\(db\)\(middleware.RequireRole\("admin"\)/);
   registered.set('/admin/settings','admin');
   const rendered = new Map([...renderer.matchAll(/"(\/(?:admin|admin-staff|student|teacher|parent)\/[^" ]+)": "([^"]+)"/g)].map(m => [m[1],m[2]]));
-  assert.equal(registered.size,40);
+  assert.equal(registered.size,43);
   assert.deepEqual([...rendered].sort(),[...registered].sort());
   for (const path of registered.keys()) assert.ok(mapping.includes('`'+path+'`'), `Missing route: ${path}`);
 });

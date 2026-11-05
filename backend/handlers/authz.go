@@ -28,7 +28,7 @@ func canAccessStudent(db *sql.DB, r *http.Request, studentID string) bool {
 		}
 		var count int
 		if err := db.QueryRow(
-			"SELECT COUNT(*) FROM parent_children WHERE parent_id = $1 AND student_id = $2",
+			"SELECT COUNT(*) FROM parent_children WHERE parent_id = $1 AND student_id = $2 AND verification_status = 'verified'",
 			userID, studentID,
 		).Scan(&count); err != nil {
 			return false

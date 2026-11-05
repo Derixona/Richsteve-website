@@ -137,6 +137,10 @@ func writeJSONError(w http.ResponseWriter, status int, message string) {
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var creds LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&creds); err != nil {
+		if isBodyTooLarge(err) {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "The request is too large.")
+			return
+		}
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
@@ -521,17 +525,23 @@ func (h *AuthHandler) matchParentAccount(identifier, password string) (*authenti
 	return &authenticatedIdentity{userID: strconv.Itoa(parentID), role: helpers.RoleParent, name: fullName}, nil
 }
 
+// currentSessionToken is the session token this request presented.
+func currentSessionToken(r *http.Request) string {
+	header := strings.TrimSpace(r.Header.Get("Authorization"))
+	if strings.HasPrefix(header, "Bearer ") {
+		return strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+	}
+	if authCookie, err := r.Cookie("auth_token"); err == nil {
+		return strings.TrimSpace(authCookie.Value)
+	}
+	return ""
+}
+
 // Logout removes the user's token from the active token store and clears the auth cookie.
 // It receives the request and deletes the current bearer token or cookie value if it is present.
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 
-	header := strings.TrimSpace(r.Header.Get("Authorization"))
-	var token string
-	if strings.HasPrefix(header, "Bearer ") {
-		token = strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-	} else if authCookie, err := r.Cookie("auth_token"); err == nil {
-		token = strings.TrimSpace(authCookie.Value)
-	}
+	token := currentSessionToken(r)
 	if token == "" {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
@@ -580,8 +590,8 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "Old and new passwords are required")
 		return
 	}
-	if len(strings.TrimSpace(req.NewPassword)) < 6 {
-		writeJSONError(w, http.StatusBadRequest, "New password must be at least 6 characters")
+	if len(strings.TrimSpace(req.NewPassword)) < helpers.MinPasswordLength {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("New password must be at least %d characters", helpers.MinPasswordLength))
 		return
 	}
 
@@ -636,8 +646,19 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The new password and the end of every other session commit together, so the
+	// password cannot change while someone holding the old one stays signed in for
+	// up to the 24 hours left on their token (audit RSA-009).
+	tx, err := h.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		log.Printf("change password: begin failed for %s %s: %v", role, userID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update password")
+		return
+	}
+	defer tx.Rollback() //nolint:errcheck
+
 	tableName := role + "s"
-	result, err := h.DB.Exec("UPDATE "+tableName+" SET password_hashed = $1, is_first_login = $2 WHERE id = $3", newHash, false, userID)
+	result, err := tx.Exec("UPDATE "+tableName+" SET password_hashed = $1, is_first_login = $2 WHERE id = $3", newHash, false, userID)
 	if err != nil {
 		log.Printf("change password update failed for %s %s: %v", role, userID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update password")
@@ -645,6 +666,16 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
 		writeJSONError(w, http.StatusUnauthorized, "Your account could not be found. Please log in again.")
+		return
+	}
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = $1 AND role = $2 AND token <> $3`, userID, tokenRole, currentSessionToken(r)); err != nil {
+		log.Printf("change password: session revocation failed for %s %s: %v", role, userID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update password")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		log.Printf("change password: commit failed for %s %s: %v", role, userID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update password")
 		return
 	}
 	if role == "student" {

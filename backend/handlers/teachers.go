@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
-	"school-backend/email"
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
@@ -63,12 +62,13 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusConflict, "Email already registered")
 		return
 	}
-	tempPassword, err := helpers.GenerateTempPassword()
+	// Sealed with a secret nobody knows; the teacher activates from an emailed link.
+	sealedPassword, err := helpers.GenerateTempPassword()
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "password error")
 		return
 	}
-	hashedPassword, err := helpers.HashPassword(tempPassword)
+	hashedPassword, err := helpers.HashPassword(sealedPassword)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Password error")
 		return
@@ -120,8 +120,19 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusInternalServerError, "Failed to Register Teacher")
 		return
 	}
-	if err := email.SendOneTimePassword(teacher, tempPassword); err != nil {
-		log.Printf("Warning: Could not send email to %s: %v", teacher.Email, err)
+	var teacherID int
+	if err := h.DB.QueryRow("SELECT id FROM teachers WHERE email = $1", teacher.Email).Scan(&teacherID); err != nil {
+		log.Printf("event=activation_email_failed role=teacher stage=lookup error=%q", err)
+		w.Header().Set("Content-type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(struct {
+			Message string `json:"message"`
+		}{Message: "Account created but email could not be sent."})
+		return
+	}
+	callerID, _ := middleware.UserIDFromContext(r)
+	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleTeacher, strconv.Itoa(teacherID), teacher.FullName, teacher.Email, callerID); err != nil {
+		log.Printf("event=activation_email_failed role=teacher user=%d error=%q", teacherID, err)
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(struct {
@@ -133,7 +144,7 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
-	}{Message: "Teacher registered successfully"})
+	}{Message: "Teacher registered. An activation link has been emailed to them."})
 }
 
 // isEmployeeNumberConflict reports whether err is a UNIQUE violation on
@@ -449,10 +460,13 @@ func (h *TeacherHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save avatar")
 		return
 	}
+	previousAvatar := currentAvatarPath(h.DB, "SELECT COALESCE(avatar_path, '') FROM teachers WHERE id = $1", userID)
 	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = $1 WHERE id = $2 AND role = 'teacher'", avatarPath, userID); err != nil {
+		deleteUploadQuietly(r.Context(), avatarPath)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update avatar")
 		return
 	}
+	deleteUploadQuietly(r.Context(), previousAvatar)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"avatar_path": avatarPath})
 }

@@ -36,8 +36,8 @@ import (
 // "teacher_1_1700000000_name.jpg" from the admin's upload of the same picture.
 // Matching the path stored on the account row also means a file is served only
 // while it is some account's CURRENT avatar, so a photograph that has since
-// been replaced stops being reachable at its old URL -- nothing is deleted, the
-// old URL simply stops naming an avatar.
+// been replaced stops being reachable at its old URL, and the upload handler then
+// removes the replaced file.
 type AvatarHandler struct {
 	DB *sql.DB
 
@@ -351,7 +351,7 @@ func (h *AvatarHandler) parentLinkedToStudent(userID, studentID string) (bool, e
 
 	var linked bool
 	err = h.DB.QueryRow(
-		"SELECT EXISTS(SELECT 1 FROM parent_children WHERE parent_id = $1 AND student_id = $2)",
+		"SELECT EXISTS(SELECT 1 FROM parent_children WHERE parent_id = $1 AND student_id = $2 AND verification_status = 'verified')",
 		parentIDInt, studentIDInt,
 	).Scan(&linked)
 	if err != nil {

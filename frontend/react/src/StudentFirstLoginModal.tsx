@@ -113,8 +113,8 @@ export function StudentFirstLoginModal({
                 setShake(true);
                 return;
             }
-            if (newPassword.length < 6) {
-                setError('New password must be at least 6 characters.');
+            if (newPassword.length < 8) {
+                setError('New password must be at least 8 characters.');
                 setShake(true);
                 return;
             }
@@ -369,12 +369,12 @@ export function StudentFirstLoginModal({
                                 </div>
 
                                 <div className="setup-password-field">
-                                    <Field label="New Password *" hint="Must be at least 6 characters and different from temporary password.">
+                                    <Field label="New Password *" hint="Must be at least 8 characters and different from temporary password.">
                                         <div className="password-input-wrapper">
                                             <input
                                                 name="new_password"
                                                 type={showNew ? 'text' : 'password'}
-                                                minLength={6}
+                                                minLength={8}
                                                 required
                                                 autoComplete="new-password"
                                                 value={newPassword}
@@ -399,7 +399,7 @@ export function StudentFirstLoginModal({
                                             <input
                                                 name="confirm_password"
                                                 type={showConfirm ? 'text' : 'password'}
-                                                minLength={6}
+                                                minLength={8}
                                                 required
                                                 autoComplete="new-password"
                                                 value={confirmPassword}

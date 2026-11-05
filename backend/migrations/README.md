@@ -4,8 +4,9 @@ These SQL files define the complete schema for the Richsteve Academy School
 Management System on PostgreSQL. They replace the old MySQL schema that used
 to live in `database/migrations.sql` and `database/teacher_features.sql`.
 
-They are applied **automatically at server startup** — see "How migrations are
-applied" below. Every statement is idempotent (`CREATE TABLE IF NOT EXISTS`,
+They are **never applied at server startup**: `go run . -migrate` applies them as an
+explicit, separately authorized step, and a deployed server refuses to start while any
+is unapplied (see `docs/migrations/PRODUCTION_MIGRATION_RUNBOOK.md`). Every statement is idempotent (`CREATE TABLE IF NOT EXISTS`,
 `ADD COLUMN IF NOT EXISTS`, `ON CONFLICT DO NOTHING`, etc.) so migrations can
 be safely re-run.
 

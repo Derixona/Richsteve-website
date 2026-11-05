@@ -93,7 +93,7 @@ test('Homepage and core routes mount the advanced UI enhancements', () => {
     assert.ok(mainSrc.includes('<StickyPaperCard'));
     assert.ok(mainSrc.includes('<ScrollReveal'));
     assert.ok(mainSrc.includes('<EducationalParticleField'));
-    assert.ok(mainSrc.includes('<CurvedGallery'));
+    assert.ok(!mainSrc.includes('<CurvedGallery'), 'no hidden gallery on the homepage (RSA-019)');
 
     // Phase 26: Particles completely removed from forms (login and registration)
     assert.ok(!formsSrc.includes('<EducationalParticleField'));
@@ -1276,7 +1276,7 @@ test('Phase 31.12: Theme System Architecture, Admin Onboard & Database Safety Ve
     assert.ok(cssSrc.includes('[data-theme="dark"] .portal .score-bars > div span'), 'Score bars text readable in dark mode');
 
     // 26-30: Database Safety & Controlled Migrations
-    assert.ok(backendGoSrc.includes('DISABLE_RUNTIME_SCHEMA_FALLBACK'), 'Academic management DDL gated against silent production execution');
+    assert.ok(backendGoSrc.includes('RuntimeSchemaFallbackEnabled'), 'Academic management DDL gated against silent production execution');
 });
 
 test('Phase 31.15: RCCU Onboard Routing and Navigation Fixes', () => {

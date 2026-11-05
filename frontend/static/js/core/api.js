@@ -1,0 +1,69 @@
+/** JSON requests to this same server. Session cookies carry authentication; nothing is stored in the browser. */
+function guardPath(path) {
+    if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Invalid request destination.');
+}
+
+export async function submit(path, body) {
+    guardPath(path);
+    const isForm = body instanceof FormData;
+    let response;
+    try {
+        response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: isForm ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' }, body: isForm ? body : JSON.stringify(body) });
+    } catch {
+        throw new Error('Unable to connect. Check your connection before trying again. If you submitted an application, contact the office before resubmitting.');
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(result?.error || result?.message || (response.status === 429 ? 'Too many attempts. Please wait before trying again.' : 'The request could not be completed. Please try again.'));
+    if (!result) throw new Error('The server returned an unexpected response. Please contact the office before resubmitting.');
+    return result;
+}
+
+/** submit() for a body with files: XMLHttpRequest, because fetch cannot report upload progress. */
+export function submitWithProgress(path, body, onProgress) {
+    try { guardPath(path); } catch (error) { return Promise.reject(error); }
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', path);
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('Accept', 'application/json');
+        xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+        xhr.onerror = () => reject(new Error('Unable to connect. Your application may not have been submitted. Check your connection before trying again, or contact the office.'));
+        xhr.onload = () => {
+            let result = null;
+            try { result = JSON.parse(xhr.responseText); } catch { result = null; }
+            if (xhr.status < 200 || xhr.status >= 300) {
+                reject(new Error(result?.error || result?.message || (xhr.status === 429 ? 'Too many attempts. Please wait before trying again.' : 'The request could not be completed. Please try again.')));
+                return;
+            }
+            if (!result) { reject(new Error('The server returned an unexpected response. Please contact the office before resubmitting.')); return; }
+            resolve(result);
+        };
+        xhr.send(body);
+    });
+}
+
+const PORTALS = ['/admin/dashboard', '/admin-staff/dashboard', '/teacher/dashboard', '/student/dashboard', '/parent/dashboard'];
+
+/** Only ever navigates to a known portal, whatever the response says. */
+export function portalDestination(value) {
+    if (!PORTALS.includes(value)) throw new Error('Your account has no recognized portal. Contact the school office.');
+    return value;
+}
+
+export async function request(path, method = 'GET', body, signal) {
+    guardPath(path);
+    const isForm = body instanceof FormData;
+    let response;
+    try {
+        response = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', signal, headers: body && !isForm ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' }, body: isForm ? body : body ? JSON.stringify(body) : undefined });
+    } catch (error) {
+        if (error.name === 'AbortError') throw error;
+        throw new Error('Unable to connect. Your changes have not been confirmed. Please try again.');
+    }
+    const result = await response.json().catch(() => { throw new Error('The server returned an unreadable response. Your changes have not been confirmed.'); });
+    if (!response.ok) {
+        const detail = Array.isArray(result?.errors) ? ' ' + result.errors.map(e => e.error || e.message || JSON.stringify(e)).join('; ') : '';
+        throw new Error((result?.error || (response.status === 401 ? 'Your session has expired. Please sign in again.' : response.status === 403 ? 'You do not have permission to perform this action.' : 'The request could not be completed.')) + detail);
+    }
+    return result;
+}

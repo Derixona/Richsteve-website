@@ -93,8 +93,20 @@ interface Pending {
     PassportConfirmationType?: string;
     UniformExceptionReason?: string;
     AcademicResultPath?: string;
+    DocumentURL?: string;
+    AdmissionType?: string;
+    PreviousSchool?: string;
     AcademicExceptionRequested?: boolean;
     AcademicExceptionReason?: string;
+}
+interface UndeliveredLogin {
+    student_id: number;
+    full_name: string;
+    reg_number: string;
+    email: string;
+    status: string;
+    attempts: number;
+    last_error: string;
 }
 export function PendingRegistrations() {
     const resource = useResource<Pending[]>('/registration/pending'), [search, setSearch] = useState(''), [decision, setDecision] = useState<{
@@ -105,6 +117,29 @@ export function PendingRegistrations() {
     const [uniformExceptionApproved, setUniformExceptionApproved] = useState(false);
     const [academicResultVerified, setAcademicResultVerified] = useState(false);
     const [academicExceptionApproved, setAcademicExceptionApproved] = useState(false);
+
+    const undelivered = useResource<UndeliveredLogin[]>('/registration/undelivered');
+    const [deliveryFailed, setDeliveryFailed] = useState(false);
+    const [resending, setResending] = useState(0);
+
+    async function resend(studentID: number) {
+        setResending(studentID);
+        setError('');
+        setMessage('');
+        setDeliveryFailed(false);
+        try {
+            const result = await request<{ message: string }>(`/registration/${studentID}/resend-credentials`, 'POST');
+            setMessage(result.message);
+        }
+        catch (err) {
+            setMessage((err as Error).message);
+            setDeliveryFailed(true);
+        }
+        finally {
+            setResending(0);
+            undelivered.reload();
+        }
+    }
 
     function resetVerification() {
         setPhotoVerified(false);
@@ -141,11 +176,14 @@ export function PendingRegistrations() {
         try {
             const result = await request<{
                 message: string;
+                notification_status?: string;
             }>(`/registration/${decision.student.ID}/${decision.action}`, 'POST');
             setMessage(result.message || 'Application updated.');
+            setDeliveryFailed(result.notification_status === 'failed');
             setDecision(null);
             resetVerification();
             resource.reload();
+            undelivered.reload();
         }
         catch (err) {
             setError((err as Error).message);
@@ -154,7 +192,7 @@ export function PendingRegistrations() {
             setBusy(false);
         }
     }
-    return <div className="stack"><p>Review applications submitted through the public registration form.</p>{message && <Notice>{message}</Notice>}<section className="card"><div className="actions"><button className="secondary" onClick={resource.reload} disabled={resource.loading || busy}>Refresh</button></div><Field label="Find an application"><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, registration number, student email, or guardian details"/></Field><ResourceState resource={resource}/>{resource.data && <Table label="Pending registrations" headers={['Applicant', 'Reg Number', 'Email / Phone', 'Parent / Guardian', 'Class / Session', 'Submitted', 'Actions']} rows={resource.data.filter(s => `${s.FullName} ${s.RegNumber} ${s.Email} ${s.GuardianName || ''} ${s.GuardianEmail || ''}`.toLowerCase().includes(search.toLowerCase())).map(s => [s.FullName, s.RegNumber, <>{s.Email}<br />{s.PhoneNumber || 'No phone provided'}</>, <>{s.GuardianName || '—'}<br /><small>{s.GuardianEmail || 'No email'}{s.GuardianPhone ? ` · ${s.GuardianPhone}` : ''}</small></>, `${s.Class} · ${s.Session}`, new Date(s.SubmittedAt).toLocaleDateString(), <div className="actions"><button onClick={() => { resetVerification(); setDecision({ student: s, action: 'approve' }); }}>Approve</button><button className="secondary" onClick={() => { resetVerification(); setDecision({ student: s, action: 'reject' }); }}>Reject</button></div>])}/>}</section>{decision && <Modal title={decision.action === 'approve' ? 'Approve this application?' : 'Reject this application?'} onClose={() => {
+    return <div className="stack"><p>Review applications submitted through the public registration form.</p>{message && <Notice error={deliveryFailed}>{message}</Notice>}{undelivered.data && undelivered.data.length > 0 && <section className="card"><h2>Activation links not yet delivered</h2><p>These students are admitted but cannot sign in until the email reaches them. Delivery is retried automatically; you can also retry now. Each retry replaces the earlier link.</p><Table label="Undelivered activation links" headers={['Student', 'Reg Number', 'Email', 'Attempts', 'Last problem', 'Action']} rows={undelivered.data.map(n => [n.full_name, n.reg_number, n.email, n.attempts, n.last_error || 'Waiting for first attempt', <button className="secondary" style={{ whiteSpace: 'nowrap' }} disabled={resending !== 0} onClick={() => resend(n.student_id)}>{resending === n.student_id ? 'Sending…' : 'Resend'}</button>])}/></section>}<section className="card"><div className="actions"><button className="secondary" onClick={resource.reload} disabled={resource.loading || busy}>Refresh</button></div><Field label="Find an application"><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, registration number, student email, or guardian details"/></Field><ResourceState resource={resource}/>{resource.data && <Table label="Pending registrations" headers={['Applicant', 'Reg Number', 'Email / Phone', 'Parent / Guardian', 'Class / Session', 'Submitted', 'Actions']} rows={resource.data.filter(s => `${s.FullName} ${s.RegNumber} ${s.Email} ${s.GuardianName || ''} ${s.GuardianEmail || ''}`.toLowerCase().includes(search.toLowerCase())).map(s => [s.FullName, s.RegNumber, <>{s.Email}<br />{s.PhoneNumber || 'No phone provided'}</>, <>{s.GuardianName || '—'}<br /><small>{s.GuardianEmail || 'No email'}{s.GuardianPhone ? ` · ${s.GuardianPhone}` : ''}</small></>, `${s.Class} · ${s.Session}`, new Date(s.SubmittedAt).toLocaleDateString(), <div className="actions"><button onClick={() => { resetVerification(); setDecision({ student: s, action: 'approve' }); }}>Approve</button><button className="secondary" onClick={() => { resetVerification(); setDecision({ student: s, action: 'reject' }); }}>Reject</button></div>])}/>}</section>{decision && <Modal title={decision.action === 'approve' ? 'Approve this application?' : 'Reject this application?'} onClose={() => {
                 if (!busy)
                     setDecision(null);
             }}><p><strong>{decision.student.FullName}</strong> · {decision.student.RegNumber}</p>{decision.student.GuardianName && <p><strong>Parent / Guardian:</strong> {decision.student.GuardianName} ({decision.student.GuardianEmail || 'No email'}{decision.student.GuardianPhone ? ` · ${decision.student.GuardianPhone}` : ''})</p>}{decision.action === 'approve' && (
@@ -197,7 +235,7 @@ export function PendingRegistrations() {
                         {decision.student.AcademicResultPath ? (
                             <div style={{ fontSize: '0.84rem' }}>
                                 <p style={{ margin: '0 0 6px 0', color: '#334155' }}>
-                                    Academic document uploaded: <a href={decision.student.AcademicResultPath} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600, color: 'var(--navy)', textDecoration: 'underline' }}>View Document</a>
+                                    Academic document uploaded: <a href={decision.student.DocumentURL} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600, color: 'var(--navy)', textDecoration: 'underline' }}>View Document</a>
                                 </p>
                                 <label className="check" style={{ marginTop: '8px', fontSize: '0.82rem', fontWeight: 600, display: 'flex', gap: '6px' }}>
                                     <input type="checkbox" checked={academicResultVerified} onChange={e => setAcademicResultVerified(e.target.checked)} />
@@ -215,12 +253,12 @@ export function PendingRegistrations() {
                             </div>
                         ) : (
                             <div style={{ fontSize: '0.82rem', color: '#b91c1c', fontWeight: 600 }}>
-                                ⚠️ No academic result document uploaded and no exception requested. Admission approval is blocked.
+                                ⚠️ No academic result is on file and no exception was requested. Applications made before document storage was fixed may have lost theirs: contact the applicant before approving.
                             </div>
                         )}
                     </div>
                 </>
-            )}<p>{decision.action === 'approve' ? `This admits the student, emails one-time login credentials to ${decision.student.Email}, and queues notification to guardian ${decision.student.GuardianName || ''} (${decision.student.GuardianEmail || ''}). If student credential delivery fails, the application remains pending.` : 'This permanently removes the pending application. The applicant must register again. This does not remove an admitted student.'}</p>{error && <Notice error>{error}</Notice>}<div className="actions"><button disabled={busy || (decision.action === 'approve' && (!photoVerified || (Boolean(decision.student.UniformExceptionReason) && !uniformExceptionApproved) || (Boolean(decision.student.AcademicResultPath) && !academicResultVerified) || (Boolean(decision.student.AcademicExceptionReason) && !academicExceptionApproved)))} onClick={decide}>{busy ? 'Processing…' : decision.action === 'approve' ? 'Approve and email credentials' : 'Reject application'}</button><button className="secondary" disabled={busy} onClick={() => setDecision(null)}>Cancel</button></div></Modal>}</div>;
+            )}<p>{decision.action === 'approve' ? `This admits the student, emails an activation link to ${decision.student.Email}, and queues a notice to guardian ${decision.student.GuardianName || ''} (${decision.student.GuardianEmail || ''}). If the email cannot be delivered the student stays admitted but cannot sign in until it is, and it appears under "Activation links not yet delivered" for you to resend.` : 'This permanently removes the pending application. The applicant must register again. This does not remove an admitted student.'}</p>{error && <Notice error>{error}</Notice>}<div className="actions"><button disabled={busy || (decision.action === 'approve' && (!photoVerified || (Boolean(decision.student.UniformExceptionReason) && !uniformExceptionApproved) || (Boolean(decision.student.AcademicResultPath) && !academicResultVerified) || (Boolean(decision.student.AcademicExceptionReason) && !academicExceptionApproved)))} onClick={decide}>{busy ? 'Processing…' : decision.action === 'approve' ? 'Approve and email activation link' : 'Reject application'}</button><button className="secondary" disabled={busy} onClick={() => setDecision(null)}>Cancel</button></div></Modal>}</div>;
 }
 interface Term {
     id: number;

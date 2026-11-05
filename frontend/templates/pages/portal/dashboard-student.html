@@ -1,0 +1,62 @@
+{{define "content"}}{{$d := .Page}}<div class="stack">
+    {{template "notice" (printf "%v · %v · %v" $d.Session $d.Term $d.Class)}}
+    <div class="metric-grid">
+        <section class="card"><p>Published subject records</p><strong>{{unavailable $d.PublishedCount}}</strong></section>
+        <section class="card"><p>Average across published results</p><strong>{{if $d.PublishedCount}}{{unavailable $d.AverageScore}}{{else}}—{{end}}</strong></section>
+        <section class="card"><p>Current term average</p><strong>{{if $d.HasTermAverage}}{{unavailable $d.TermAverage}}{{else}}—{{end}}</strong></section>
+        <section class="card"><p>Outstanding fees</p><strong>{{unavailable $d.FeeOutstandingCard}}</strong></section>
+    </div>
+    <section class="card">
+        <h2>Quick actions</h2>
+        <div class="actions">
+            <a class="button secondary" href="/student/result">My Results</a>
+            <a class="button secondary" href="/student/payment">Make Payment</a>
+            <a class="button secondary" href="/student/payment-history">Payment History</a>
+            <a class="button secondary" href="/student/timetable">Timetable</a>
+            <a class="button secondary" href="/student/settings">Settings</a>
+        </div>
+    </section>
+    <section class="card">
+        <h2>Fee summary</h2>
+        <p>{{$d.PaymentStatus}}</p>
+        {{if $d.FeesAvailable}}
+        <div class="table-scroll" role="region" aria-label="Fee summary" tabindex="0"><table class="compact"><thead><tr><th scope="col">Metric</th><th scope="col">Amount</th></tr></thead><tbody>
+            <tr><th scope="row">Total due</th><td>{{naira $d.FeeTotalDue}}</td></tr>
+            <tr><th scope="row">Approved paid</th><td>{{naira $d.FeeTotalPaid}}</td></tr>
+            <tr><th scope="row">Outstanding</th><td>{{naira $d.FeeOutstanding}}</td></tr>
+        </tbody></table></div>
+        {{end}}
+    </section>
+    <section class="card">
+        <h2>Published subject scores · {{$d.ScoreTermLabel}}</h2>
+        {{if $d.SubjectScores}}
+        <div class="column-chart" aria-hidden="true">
+            {{range $d.SubjectScores}}<div><strong>{{.Total}}</strong><div><i style="height: {{percent .Total}}%"></i></div><span>{{.Subject}}</span></div>
+            {{end}}
+        </div>
+        <div class="table-scroll" role="region" aria-label="Published subject scores · {{$d.ScoreTermLabel}}" tabindex="0"><table class="compact"><thead><tr><th scope="col">Category</th><th scope="col">Value</th></tr></thead><tbody>
+            {{range $d.SubjectScores}}<tr><th scope="row">{{.Subject}}</th><td>{{.Total}}</td></tr>
+            {{end}}
+        </tbody></table></div>
+        {{else}}<p>These figures are unavailable or there are no records yet.</p>{{end}}
+    </section>
+    <section class="card">
+        <h2>Continuous assessment and examination</h2>
+        <p>Current term averages · CA / 30: {{if $d.HasTermAverage}}{{$d.CAAverage}}{{else}}—{{end}} · Exam / 70: {{if $d.HasTermAverage}}{{$d.ExamAverage}}{{else}}—{{end}}</p>
+        {{if $d.SubjectScores}}
+        <div class="table-scroll" role="region" aria-label="Current subject scores" tabindex="0"><table><thead><tr><th scope="col">Subject</th><th scope="col">CA</th><th scope="col">Exam</th><th scope="col">Total</th><th scope="col">Grade</th></tr></thead><tbody>
+            {{range $d.SubjectScores}}<tr><th scope="row">{{.Subject}}</th><td>{{.CA}}</td><td>{{.Exam}}</td><td>{{.Total}}</td><td>{{.Grade}}</td></tr>
+            {{end}}
+        </tbody></table></div>
+        {{else}}<p>No records to display.</p>{{end}}
+    </section>
+    <section class="card">
+        <h2>Recent published results</h2>
+        {{if $d.RecentResults}}
+        <div class="table-scroll" role="region" aria-label="Recent results" tabindex="0"><table><thead><tr><th scope="col">Subject</th><th scope="col">Total</th><th scope="col">Grade</th><th scope="col">Term</th></tr></thead><tbody>
+            {{range $d.RecentResults}}<tr><th scope="row">{{.Subject}}</th><td>{{.TotalScore}}</td><td>{{.Grade}}</td><td>{{.Term}}</td></tr>
+            {{end}}
+        </tbody></table></div>
+        {{else}}<p>No records to display.</p>{{end}}
+    </section>
+</div>{{end}}

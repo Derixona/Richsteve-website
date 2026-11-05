@@ -222,15 +222,9 @@ func TestRegisterParentAddsAChildToAnExistingParent(t *testing.T) {
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM parent_children WHERE parent_id = \$1 AND student_id = \$2`).
 		WithArgs(7, 12).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	// LinkParentToStudent verifies both ends exist, then links.
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM parents WHERE id = \$1`).
-		WithArgs(7).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM students WHERE id = \$1`).
-		WithArgs(12).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	// The handler already resolved both ends, and the link is recorded as verified.
 	mock.ExpectExec(`INSERT INTO parent_children`).
-		WithArgs(7, 12).
+		WithArgs(7, 12, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	rec := httptest.NewRecorder()
@@ -345,14 +339,8 @@ func TestRegisterParentStillCreatesTheFirstAccountAndLinksTheChild(t *testing.T)
 			// agreed, and agreeing cannot be inferred from a phone number.
 			false).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(21))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM parents WHERE id = \$1`).
-		WithArgs(21).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM students WHERE id = \$1`).
-		WithArgs(11).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectExec(`INSERT INTO parent_children`).
-		WithArgs(21, 11).
+		WithArgs(21, 11, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	rec := httptest.NewRecorder()
@@ -389,9 +377,9 @@ func TestParentCanReadTheirOwnChildren(t *testing.T) {
 	// string "7" and not the number.
 	mock.ExpectQuery(`JOIN parent_children pc`).
 		WithArgs("7").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "reg_number", "email", "class", "session", "avatar_path"}).
-			AddRow(11, "Ada Okoro", "RC-011", "ada@example.com", "JSS 1", "2025/2026", "/static/uploads/students/a.jpg").
-			AddRow(12, "Chidi Okoro", "RC-012", "chidi@example.com", "JSS 3", "2025/2026", nil))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "reg_number", "email", "class", "session", "avatar_path", "verification_status"}).
+			AddRow(11, "Ada Okoro", "RC-011", "ada@example.com", "JSS 1", "2025/2026", "/static/uploads/students/a.jpg", "verified").
+			AddRow(12, "Chidi Okoro", "RC-012", "chidi@example.com", "JSS 3", "2025/2026", nil, "verified"))
 
 	req := httptest.NewRequest(http.MethodGet, "/parent/7/children?id=7", nil)
 	req = middleware.WithIdentity(req, "7", "parent")
@@ -473,8 +461,8 @@ func TestAdminAndStaffMayReadAnyParentsChildren(t *testing.T) {
 			handler := &ParentHandler{DB: db}
 			mock.ExpectQuery(`JOIN parent_children pc`).
 				WithArgs("9").
-				WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "reg_number", "email", "class", "session", "avatar_path"}).
-					AddRow(11, "Ada Okoro", "RC-011", "ada@example.com", "JSS 1", "2025/2026", nil))
+				WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "reg_number", "email", "class", "session", "avatar_path", "verification_status"}).
+					AddRow(11, "Ada Okoro", "RC-011", "ada@example.com", "JSS 1", "2025/2026", nil, "verified"))
 
 			req := httptest.NewRequest(http.MethodGet, "/parent/9/children?id=9", nil)
 			req = middleware.WithIdentity(req, "admin", role)

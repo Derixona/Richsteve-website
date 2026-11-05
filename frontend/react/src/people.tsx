@@ -4,7 +4,8 @@ import { Field, Notice } from './components';
 import { Table } from './dashboards';
 import { Modal } from './modal';
 import { ResourceState, useResource } from './office';
-import { page, href } from './types';
+import { page, href, asset } from './types';
+
 export interface Person {
     id: number;
     full_name: string;
@@ -20,6 +21,65 @@ export interface Person {
     is_present?: boolean;
     status?: string;
     child_reg_number?: string;
+    avatar_path?: string;
+    gender?: string;
+    guardian_name?: string;
+    guardian_email?: string;
+    guardian_phone?: string;
+    guardian_relationship?: string;
+    result_path?: string;
+    verification_status?: string;
+}
+
+export function getStudentAvatarUrl(avatarPath?: string): string {
+    if (!avatarPath) return asset('default-avatar.svg');
+    if (avatarPath.startsWith('http://') || avatarPath.startsWith('https://') || avatarPath.startsWith('/')) {
+        return avatarPath;
+    }
+    return asset(avatarPath);
+}
+/**
+ * Parent accounts come out of the admission record: the office creates one here once it
+ * has verified the guardian's relationship with the family, as the guardian's notice asks
+ * them to arrange. The guardian gets their own activation link, for their own account.
+ * If that email already has an account, the child is linked and its login is left alone.
+ */
+function GuardianAccountAction({ fullName, email, phone, regNumber }: {
+    fullName: string;
+    email: string;
+    phone: string;
+    regNumber: string;
+}) {
+    const [verified, setVerified] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
+    async function create() {
+        setBusy(true);
+        setError('');
+        setMessage('');
+        try {
+            const result = await request<{ message: string }>('/parent/register', 'POST', { full_name: fullName, email, phone_number: phone, child_reg_number: regNumber });
+            // Not reloading the record here: that would unmount this and lose the message,
+            // which may be the only sign that the activation email failed.
+            setMessage(result.message);
+        }
+        catch (err) {
+            setError((err as Error).message);
+        }
+        finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <div style={{ marginTop: '16px' }}>
+            <h4>Parent Portal Access</h4>
+            {message && <Notice>{message}</Notice>}
+            {error && <Notice error>{error}</Notice>}
+            <label className="check">
+                <input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} />
+                <span>I have verified that this person is the student's parent or guardian.</span>
+            </label>
+            <button className="secondary" disabled={!verified || busy} onClick={create}>{busy ? 'Sending…' : `Create or link parent account for ${email}`}</button>
+        </div>
+    );
 }
 export function AccountRegistration() {
     const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
@@ -86,7 +146,7 @@ export function AccountRegistration() {
                 <p>Teachers are onboarded by the school administrator.</p>
                 <p>Students apply through the public admissions form.</p>
                 <p>Parent/Guardian accounts are created through the student admission process and activated after the required verification.</p>
-                <p>A one-time password is generated and emailed by the server. Subject assignments are managed from the Teachers page after registration.</p>
+                <p>No password is chosen or sent. Each new account owner receives a single-use activation link at their own email address, and chooses their own password. Subject assignments are managed from the Teachers page after registration.</p>
                 <a href={href(page.Role === 'staff' ? '/admin-staff/pending-students' : '/admin/pending-students')}>Review pending applications →</a>
             </aside>
         </div>
@@ -101,6 +161,11 @@ interface StudentHistoryData {
         departed_at: string;
         graduated_at: string;
         graduation_session: string;
+        guardian_name?: string;
+        guardian_email?: string;
+        guardian_phone?: string;
+        guardian_relationship?: string;
+        academic_result_on_file?: boolean;
     };
     parents: Person[];
     history: {
@@ -119,10 +184,215 @@ interface StudentHistoryData {
         admin_remark: string;
     }[];
 }
-export function StudentHistory({ id, onClose }: {
+
+export function StudentCard({
+    student,
+    onViewDetails
+}: {
+    student: Person;
+    onViewDetails: (student: Person) => void;
+}) {
+    const avatarUrl = getStudentAvatarUrl(student.avatar_path);
+    const statusText = student.status ? (student.status.charAt(0).toUpperCase() + student.status.slice(1)) : 'Active';
+    const statusClass = (student.status || 'active').toLowerCase();
+
+    return (
+        <article className="student-card" data-student-id={student.id}>
+            <div className="student-card-passport-wrap">
+                <img
+                    src={avatarUrl}
+                    alt={`${student.full_name}'s passport`}
+                    className="student-card-passport"
+                    loading="lazy"
+                    onError={(e) => {
+                        if (!e.currentTarget.src.endsWith('default-avatar.svg')) {
+                            e.currentTarget.src = asset('default-avatar.svg');
+                        }
+                    }}
+                />
+            </div>
+            <h3 className="student-card-name" title={student.full_name}>{student.full_name}</h3>
+            <div className="student-card-class-status">
+                <span>{student.class || 'Unassigned'}</span>
+                <span className="dot-sep" aria-hidden="true">·</span>
+                <span className={`student-status-badge status-${statusClass}`}>{statusText}</span>
+            </div>
+            <div className="student-card-reg">{student.reg_number || 'Pending'}</div>
+            <div className="student-card-actions">
+                <button
+                    type="button"
+                    className="button student-card-btn"
+                    onClick={() => onViewDetails(student)}
+                >
+                    View Details
+                </button>
+            </div>
+        </article>
+    );
+}
+
+export function StudentHistory({
+    id,
+    studentFallback,
+    onClose,
+    onDepart,
+    onRemove,
+    canManage = true
+}: {
     id: number;
+    studentFallback?: Person | null;
     onClose: () => void;
-}) { const resource = useResource<StudentHistoryData>(`/promotion/history?student_id=${id}`), d = resource.data; return <Modal title={d?.student.full_name || 'Student record'} onClose={onClose}><ResourceState resource={resource}/>{d && <><p>{d.student.reg_number} · {d.student.class} · {d.student.status_label}</p><p>{d.student.email} · {d.student.phone_number || 'No phone provided'}</p><p>Registered: {d.student.registered_at}</p>{d.student.departed_at && <Notice>Departure: {d.student.departed_at} · {d.student.departure_reason}<p>{d.student.departure_notes}</p></Notice>}{d.student.graduated_at && <Notice>Graduated: {d.student.graduated_at} · {d.student.graduation_session}</Notice>}<h3>Linked parents</h3><Table label="Linked parents" headers={['Name', 'Email', 'Phone']} rows={(d.parents || []).map(p => [p.full_name, p.email, p.phone_number])}/><h3>Academic history</h3><Table label="Academic history" headers={['Previous class', 'New class', 'Session', 'Date', 'Status']} rows={(d.history || []).map(h => [h.previous_class, h.new_class, h.session, h.promoted_at, h.status])}/><h3>Published results</h3><Table label="Published historical results" headers={['Subject', 'Total', 'Grade', 'Session', 'Term']} rows={(d.results || []).map(r => [r.subject, r.total_score, r.grade, r.session, r.term])}/></>}</Modal>; }
+    onDepart?: () => void;
+    onRemove?: () => void;
+    canManage?: boolean;
+}) {
+    const resource = useResource<StudentHistoryData>(`/promotion/history?student_id=${id}`);
+    const d = resource.data;
+    const student = d?.student || studentFallback;
+    const avatarUrl = getStudentAvatarUrl(d?.student.avatar_path || studentFallback?.avatar_path);
+
+    return (
+        <Modal title={student?.full_name || 'Student record'} onClose={onClose}>
+            <ResourceState resource={resource} />
+            {student && (
+                <div className="student-detail-profile">
+                    {/* A. STUDENT INFORMATION */}
+                    <div className="student-history-profile-header">
+                        <div className="student-modal-avatar-wrap">
+                            <img
+                                className="student-modal-avatar"
+                                src={avatarUrl}
+                                alt={`${student.full_name}'s passport`}
+                                onError={(e) => {
+                                    if (!e.currentTarget.src.endsWith('default-avatar.svg')) {
+                                        e.currentTarget.src = asset('default-avatar.svg');
+                                    }
+                                }}
+                            />
+                        </div>
+                        <div className="student-modal-info">
+                            <h3>{student.full_name}</h3>
+                            <p><strong>Registration Number:</strong> {student.reg_number || '—'}</p>
+                            <p><strong>Class &amp; Session:</strong> {student.class || '—'} {student.session ? `· ${student.session}` : ''}</p>
+                            <p>
+                                <strong>Status:</strong>{' '}
+                                <span className={`student-status-badge status-${(student.status || 'active').toLowerCase()}`}>
+                                    {d?.student.status_label || student.status || 'Active'}
+                                </span>
+                            </p>
+                            {d?.student.registered_at && <p><strong>Registered:</strong> {d.student.registered_at}</p>}
+                            <p><strong>Contact:</strong> {student.email} · {student.phone_number || 'No phone provided'}</p>
+                        </div>
+                    </div>
+
+                    {d?.student.departed_at && (
+                        <Notice>
+                            <strong>Departure:</strong> {d.student.departed_at} · {d.student.departure_reason}
+                            <p>{d.student.departure_notes}</p>
+                        </Notice>
+                    )}
+                    {d?.student.graduated_at && (
+                        <Notice>
+                            <strong>Graduated:</strong> {d.student.graduated_at} · {d.student.graduation_session}
+                        </Notice>
+                    )}
+
+                    {/* B. PARENT/GUARDIAN INFORMATION */}
+                    <div className="student-guardian-box">
+                        <h3>Parent &amp; Guardian Information</h3>
+                        <div className="student-guardian-grid">
+                            <div className="student-guardian-item">
+                                <span>Guardian Name</span>
+                                <strong>{d?.student.guardian_name || 'Not provided'}</strong>
+                            </div>
+                            <div className="student-guardian-item">
+                                <span>Relationship</span>
+                                <strong>{d?.student.guardian_relationship || 'Parent/Guardian'}</strong>
+                            </div>
+                            <div className="student-guardian-item">
+                                <span>Guardian Phone</span>
+                                <strong>{d?.student.guardian_phone || 'Not provided'}</strong>
+                            </div>
+                            <div className="student-guardian-item">
+                                <span>Guardian Email</span>
+                                <strong>{d?.student.guardian_email || 'Not provided'}</strong>
+                            </div>
+                        </div>
+
+                        {d?.parents && d.parents.length > 0 && (
+                            <div style={{ marginTop: '16px' }}>
+                                <h4>Linked Parent Accounts</h4>
+                                <Table
+                                    label="Linked parents"
+                                    headers={['Name', 'Email', 'Phone']}
+                                    rows={d.parents.map(p => [p.full_name, p.email, p.phone_number || '—'])}
+                                />
+                            </div>
+                        )}
+                        {d?.student.guardian_email && student?.reg_number && (
+                            <GuardianAccountAction
+                                fullName={d.student.guardian_name || ''}
+                                email={d.student.guardian_email}
+                                phone={d.student.guardian_phone || ''}
+                                regNumber={student.reg_number}
+                            />
+                        )}
+                    </div>
+
+                    {/* C. ADMISSION DOCUMENTS */}
+                    <div className="student-guardian-box">
+                        <h3>Admission Documents &amp; Verification</h3>
+                        <p style={{ margin: '6px 0 12px', fontSize: '0.92rem' }}>
+                            Passport photographs and previous academic results are reviewed by the school office during intake approval.
+                        </p>
+                        {d?.student.academic_result_on_file
+                            ? <a className="button secondary" href={`/registration/${d.student.id}/document`} target="_blank" rel="noopener noreferrer">Open academic result</a>
+                            : <p style={{ margin: 0, fontSize: '0.9rem' }}>No academic result is on file for this student.</p>}
+                    </div>
+
+                    {/* D. ACADEMIC INFORMATION */}
+                    {d?.history && d.history.length > 0 && (
+                        <>
+                            <h3>Academic History</h3>
+                            <Table
+                                label="Academic history"
+                                headers={['Previous class', 'New class', 'Session', 'Date', 'Status']}
+                                rows={d.history.map(h => [h.previous_class, h.new_class, h.session, h.promoted_at, h.status])}
+                            />
+                        </>
+                    )}
+
+                    {d?.results && d.results.length > 0 && (
+                        <>
+                            <h3>Published Results</h3>
+                            <Table
+                                label="Published historical results"
+                                headers={['Subject', 'Total', 'Grade', 'Session', 'Term']}
+                                rows={d.results.map(r => [r.subject, r.total_score, r.grade, r.session, r.term])}
+                            />
+                        </>
+                    )}
+
+                    {/* E. ADMINISTRATIVE ACTIONS */}
+                    {canManage && (onDepart || onRemove) && (
+                        <div className="student-modal-admin-actions">
+                            {onDepart && (
+                                <button type="button" className="button secondary" onClick={onDepart}>
+                                    Record Departure
+                                </button>
+                            )}
+                            {onRemove && (
+                                <button type="button" className="button secondary remove-btn" onClick={onRemove}>
+                                    Remove Student
+                                </button>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+        </Modal>
+    );
+}
 function Departure({ student, onClose, onSaved }: {
     student: Person;
     onClose: () => void;
@@ -182,7 +452,23 @@ function ParentChildren({ parent }: {
             setBusy(false);
         }
     }
-    return <><h3>Linked children</h3><ResourceState resource={children}/>{children.data && <Table label="Linked children" headers={['Student', 'Reg Number', 'Class', 'Session']} rows={children.data.map(c => [c.full_name, c.reg_number, c.class, c.session])}/>}<ResourceState resource={students}/>{error && <Notice error>{error}</Notice>}{message && <Notice>{message}</Notice>}<form onSubmit={link}><fieldset disabled={busy || students.loading}><Field label="Add an existing child"><select name="student" required defaultValue=""><option value="">Select student</option>{students.data?.filter(s => !children.data?.some(c => c.id === s.id)).map(s => <option key={s.id} value={s.id}>{s.full_name} · {s.reg_number}</option>)}</select></Field><button type="submit">{busy ? 'Linking…' : 'Link child'}</button></fieldset></form></>;
+    async function verifyLink(studentID: number) {
+        setBusy(true);
+        setError('');
+        setMessage('');
+        try {
+            const result = await request<{ message: string }>('/parent/verify-link', 'POST', { parent_id: parent.id, student_id: studentID });
+            setMessage(result.message);
+            children.reload();
+        }
+        catch (err) {
+            setError((err as Error).message);
+        }
+        finally {
+            setBusy(false);
+        }
+    }
+    return <><h3>Linked children</h3><ResourceState resource={children}/>{children.data && <Table label="Linked children" headers={['Student', 'Reg Number', 'Class', 'Session', 'Relationship']} rows={children.data.map(c => [c.full_name, c.reg_number, c.class, c.session, c.verification_status === 'verified' ? 'Verified' : <button className="secondary" disabled={busy} onClick={() => verifyLink(c.id)}>Verify (parent cannot see this child yet)</button>])}/>}<ResourceState resource={students}/>{error && <Notice error>{error}</Notice>}{message && <Notice>{message}</Notice>}<form onSubmit={link}><fieldset disabled={busy || students.loading}><Field label="Add an existing child"><select name="student" required defaultValue=""><option value="">Select student</option>{students.data?.filter(s => !children.data?.some(c => c.id === s.id)).map(s => <option key={s.id} value={s.id}>{s.full_name} · {s.reg_number}</option>)}</select></Field><button type="submit">{busy ? 'Linking…' : 'Link child'}</button></fieldset></form></>;
 }
 interface Assignment {
     id: number;
@@ -305,15 +591,157 @@ export function Directory({ kind }: {
         const link = document.createElement('a'); link.href = url; link.download = 'rccu-students.csv'; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
-    const actions = (person: Person) => <div className="actions"><button className="secondary" onClick={() => setDetail(person)}>View details</button>{kind === 'student' && <button className="secondary" onClick={() => setDeparting(person)}>Record departure</button>}<button className="secondary" onClick={() => { setError(''); setDeleting(person); }}>{kind === 'student' ? 'Remove' : 'Delete'}</button></div>;
+    async function resendActivation(person: Person) {
+        setError('');
+        setMessage('');
+        try {
+            const result = await request<{ message: string }>(`/account/${kind}/${person.id}/resend-activation`, 'POST');
+            setMessage(result.message);
+        }
+        catch (err) {
+            setError((err as Error).message);
+        }
+    }
+    const parentActions = (person: Person) => (
+        <div className="actions">
+            <button className="secondary" onClick={() => setDetail(person)}>View details</button>
+            <button className="secondary" onClick={() => resendActivation(person)}>Resend activation</button>
+            <button className="secondary" onClick={() => { setError(''); setDeleting(person); }}>Delete</button>
+        </div>
+    );
+    const teacherActions = (person: Person) => (
+        <div className="actions">
+            <button className="secondary" onClick={() => setDetail(person)}>View details</button>
+            <button className="secondary" onClick={() => resendActivation(person)}>Resend activation</button>
+            <button className="secondary" onClick={() => { setError(''); setDeleting(person); }}>Delete</button>
+        </div>
+    );
     const attendanceControl = (person: Person) => <label className="check"><input aria-label={`Mark ${person.full_name} present`} type="checkbox" checked={!!person.is_present} disabled={busy} onChange={e => attendance(person, e.target.checked)}/>{person.is_present ? 'Present' : 'Not marked'}</label>;
-    return <div className="stack">{message && <Notice>{message}</Notice>}{error && !deleting && <Notice error>{error}</Notice>}<section className="card">
-        <h2>{kind === 'teacher' ? 'Teaching team' : kind === 'student' ? 'Active student directory' : 'Parent directory'}</h2>
-        <div className="actions"><button className="secondary" disabled={resource.loading || busy} onClick={resource.reload}>Refresh</button>{kind === 'teacher' && <a className="button" href={href('/admin/onboard')}>Onboard</a>}{kind === 'student' && <button className="secondary" disabled={!filtered.length || resource.loading} onClick={exportStudents}>Export CSV</button>}</div>
-        <div className="form-grid"><Field label="Search directory"><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, email or registration number"/></Field>{kind === 'student' && <Field label="Filter by class"><select value={classFilter} onChange={e => setClassFilter(e.target.value)}><option value="">All classes</option>{[...new Set(resource.data?.map(person => person.class).filter(Boolean))].sort().map(name => <option key={name} value={name}>{name}</option>)}</select></Field>}</div>
-        <ResourceState resource={resource}/>
-        {resource.data && (kind === 'teacher' ? <div className="teacher-list">{filtered.length ? filtered.map(person => <article className="teacher-card" key={person.id}><h3>{person.full_name}</h3><p>{person.employee_number} · {person.employee_role}<br/>{person.subject || 'Subject not assigned'}<br/>{person.email} · {person.phone_number || 'No phone provided'}</p>{attendanceControl(person)}{actions(person)}</article>) : <p>No teachers match your search.</p>}</div> : <Table label={`${kind} directory`} headers={['Name', 'Reference', 'Email / Phone', kind === 'student' ? 'Class / Session' : 'Child reference', 'Actions']} rows={filtered.map(person => [person.full_name, person.reg_number || person.employee_number || '—', <>{person.email}<br />{person.phone_number || '—'}</>, kind === 'student' ? `${person.class} · ${person.session}` : person.child_reg_number || 'See linked children', actions(person)])}/>)}</section>{detail && (kind === 'student' ? <StudentHistory id={detail.id} onClose={() => setDetail(null)}/> : <PersonDetail kind={kind} person={detail} onClose={() => setDetail(null)}/>)}{departing && <Departure student={departing} onClose={() => setDeparting(null)} onSaved={resource.reload}/>} {deleting && <Modal title={kind === 'student' ? 'Remove this student?' : `Delete this ${kind}?`} onClose={() => {
-                if (!busy)
-                    setDeleting(null);
-            }}><p><strong>{deleting.full_name}</strong> · {deleting.email}</p><p>{kind === 'student' ? 'This deactivates the student and revokes portal access. Academic and payment history is preserved.' : kind === 'parent' ? 'This deletes the parent account and its child links, and revokes its sessions. Student records are preserved.' : 'This deletes the employee account and revokes its sessions. Existing result records are preserved.'}</p>{error && <Notice error>{error}</Notice>}<div className="actions"><button disabled={busy} onClick={remove}>{busy ? 'Processing…' : 'Confirm'}</button><button className="secondary" disabled={busy} onClick={() => setDeleting(null)}>Cancel</button></div></Modal>}</div>;
+
+    return (
+        <div className="stack">
+            {message && <Notice>{message}</Notice>}
+            {error && !deleting && <Notice error>{error}</Notice>}
+            <section className="card">
+                <h2>{kind === 'teacher' ? 'Teaching team' : kind === 'student' ? 'Active student directory' : 'Parent directory'}</h2>
+                <div className="actions">
+                    <button className="secondary" disabled={resource.loading || busy} onClick={resource.reload}>Refresh</button>
+                    {kind === 'teacher' && <a className="button" href={href('/admin/onboard')}>Onboard</a>}
+                    {kind === 'student' && <button className="secondary" disabled={!filtered.length || resource.loading} onClick={exportStudents}>Export CSV</button>}
+                </div>
+                <div className="form-grid">
+                    <Field label="Search directory">
+                        <input
+                            type="search"
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                            placeholder={kind === 'student' ? 'Name or registration number' : 'Name, email or phone'}
+                        />
+                    </Field>
+                    {kind === 'student' && (
+                        <Field label="Filter by class">
+                            <select value={classFilter} onChange={e => setClassFilter(e.target.value)}>
+                                <option value="">All classes</option>
+                                {[...new Set(resource.data?.map(person => person.class).filter(Boolean))].sort().map(name => (
+                                    <option key={name} value={name}>{name}</option>
+                                ))}
+                            </select>
+                        </Field>
+                    )}
+                </div>
+                <ResourceState resource={resource} />
+                {resource.data && (
+                    kind === 'student' ? (
+                        filtered.length ? (
+                            <div className="student-card-grid">
+                                {filtered.map(person => (
+                                    <StudentCard
+                                        key={person.id}
+                                        student={person}
+                                        onViewDetails={s => setDetail(s)}
+                                    />
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="empty-directory-notice">
+                                <p>No students match your search or selected class.</p>
+                            </div>
+                        )
+                    ) : kind === 'teacher' ? (
+                        <div className="teacher-list">
+                            {filtered.length ? filtered.map(person => (
+                                <article className="teacher-card" key={person.id}>
+                                    <h3>{person.full_name}</h3>
+                                    <p>
+                                        {person.employee_number} · {person.employee_role}<br />
+                                        {person.subject || 'Subject not assigned'}<br />
+                                        {person.email} · {person.phone_number || 'No phone provided'}
+                                    </p>
+                                    {attendanceControl(person)}
+                                    {teacherActions(person)}
+                                </article>
+                            )) : <p>No teachers match your search.</p>}
+                        </div>
+                    ) : (
+                        <Table
+                            label={`${kind} directory`}
+                            headers={['Name', 'Reference', 'Email / Phone', 'Child reference', 'Actions']}
+                            rows={filtered.map(person => [
+                                person.full_name,
+                                person.reg_number || person.employee_number || '—',
+                                <>{person.email}<br />{person.phone_number || '—'}</>,
+                                person.child_reg_number || 'See linked children',
+                                parentActions(person)
+                            ])}
+                        />
+                    )
+                )}
+            </section>
+            {detail && (
+                kind === 'student' ? (
+                    <StudentHistory
+                        id={detail.id}
+                        studentFallback={detail}
+                        onClose={() => setDetail(null)}
+                        onDepart={() => {
+                            setDeparting(detail);
+                            setDetail(null);
+                        }}
+                        onRemove={() => {
+                            setError('');
+                            setDeleting(detail);
+                            setDetail(null);
+                        }}
+                        canManage={page.Role === 'admin' || page.Role === 'staff'}
+                    />
+                ) : (
+                    <PersonDetail kind={kind} person={detail} onClose={() => setDetail(null)} />
+                )
+            )}
+            {departing && <Departure student={departing} onClose={() => setDeparting(null)} onSaved={resource.reload} />}
+            {deleting && (
+                <Modal
+                    title={kind === 'student' ? 'Remove this student?' : `Delete this ${kind}?`}
+                    onClose={() => {
+                        if (!busy)
+                            setDeleting(null);
+                    }}
+                >
+                    <p><strong>{deleting.full_name}</strong> · {deleting.email}</p>
+                    <p>
+                        {kind === 'student'
+                            ? 'This deactivates the student and revokes portal access. Academic and payment history is preserved.'
+                            : kind === 'parent'
+                            ? 'This deletes the parent account and its child links, and revokes its sessions. Student records are preserved.'
+                            : 'This deletes the employee account and revokes its sessions. Existing result records are preserved.'}
+                    </p>
+                    {error && <Notice error>{error}</Notice>}
+                    <div className="actions">
+                        <button disabled={busy} onClick={remove}>{busy ? 'Processing…' : 'Confirm'}</button>
+                        <button className="secondary" disabled={busy} onClick={() => setDeleting(null)}>Cancel</button>
+                    </div>
+                </Modal>
+            )}
+        </div>
+    );
 }

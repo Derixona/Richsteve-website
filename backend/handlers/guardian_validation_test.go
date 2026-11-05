@@ -156,10 +156,14 @@ func TestListPendingStudentsIncludesGuardianInformation(t *testing.T) {
 		"id", "full_name", "email", "phone_number", "class", "session",
 		"gender", "reg_number", "avatar_path", "created_at",
 		"guardian_name", "guardian_email", "guardian_phone", "guardian_relationship",
+		"academic_result_path", "passport_confirmation_type", "uniform_exception_reason",
+		"academic_result_exception_requested", "academic_result_exception_reason",
+		"admission_type", "previous_school",
 	}).AddRow(
 		15, "Ada Okoro", "ada@example.com", "08030000000", "JSS 1A", "2026/2027",
 		"female", "RCCU/2026/0015", "", now,
 		"Chukwuemeka Okoro", "parent@example.com", "+2348031234567", "Parent/Guardian",
+		"/static/uploads/documents/result_abc.pdf", "compliant", "", false, "", "transfer", "Old School",
 	)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, full_name, email, COALESCE(phone_number, ''), class, session,`)).
@@ -180,12 +184,21 @@ func TestListPendingStudentsIncludesGuardianInformation(t *testing.T) {
 		GuardianEmail        string
 		GuardianPhone        string
 		GuardianRelationship string
+		DocumentURL          string
+		PreviousSchool       string
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &pending); err != nil {
 		t.Fatalf("failed to decode JSON response: %v", err)
 	}
 	if len(pending) != 1 {
 		t.Fatalf("expected 1 pending registration, got %d", len(pending))
+	}
+	// The reviewer is pointed at the guarded route, never at the stored path.
+	if pending[0].DocumentURL != "/registration/15/document" {
+		t.Errorf("DocumentURL = %q", pending[0].DocumentURL)
+	}
+	if pending[0].PreviousSchool != "Old School" {
+		t.Errorf("PreviousSchool = %q", pending[0].PreviousSchool)
 	}
 	if pending[0].GuardianName != "Chukwuemeka Okoro" {
 		t.Errorf("expected GuardianName 'Chukwuemeka Okoro', got %q", pending[0].GuardianName)

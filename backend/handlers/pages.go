@@ -228,7 +228,7 @@ var tmplCache sync.Map
 // sidebar shows the user's real name, role, avatar, and setup state on every
 // page.
 func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []string, name string, data map[string]interface{}) {
-	if renderReactPublic(w, r, data) {
+	if renderPublicPage(w, r, data) {
 		return
 	}
 	if data == nil {
@@ -243,7 +243,7 @@ func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []str
 		}
 	}
 
-	if renderReactPortal(w, r, data) {
+	if renderPortalPage(w, r, data) {
 		return
 	}
 
@@ -252,7 +252,7 @@ func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []str
 		paths = append(paths, filepath.Join(".", file))
 	}
 	if len(paths) == 0 {
-		writePageError(w, http.StatusInternalServerError, "Page rendering unavailable: React frontend build missing (frontend/static/react/index.html not found). Please ensure frontend assets are built with 'npm run build'.", fmt.Errorf("render(%q) called with an empty file list and React shell was unavailable", name))
+		writePageError(w, http.StatusInternalServerError, "Page rendering unavailable: no frontend page matches this route.", fmt.Errorf("render(%q) called with an empty file list and no frontend page matched", name))
 		return
 	}
 
@@ -1975,6 +1975,14 @@ func (h *PageHandler) News(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/parent/news.html"}, "dashboard-layout", map[string]interface{}{"Title": "School News", "Role": "parent", "UserName": parent.FullName})
+}
+
+// AdminMediaPage renders an admin-only public-content page (royalty, gallery).
+func (h *PageHandler) AdminMediaPage(title string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		role, _ := middleware.RoleFromContext(r)
+		h.render(w, r, nil, "", map[string]interface{}{"Title": title, "Role": role})
+	}
 }
 
 func (h *PageHandler) Noticeboard(w http.ResponseWriter, r *http.Request) {

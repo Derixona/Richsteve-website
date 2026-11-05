@@ -1,8 +1,11 @@
 package middleware
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -275,5 +278,45 @@ func TestStatusRecorderCapturesImplicitOK(t *testing.T) {
 	}
 	if sr.status != http.StatusOK {
 		t.Errorf("status = %d, want %d", sr.status, http.StatusOK)
+	}
+}
+
+// A distributed attack on one account comes from many addresses, which the
+// per-address limit cannot see.
+func TestLoginIsLimitedPerAccountAcrossAddresses(t *testing.T) {
+	refused := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	h := loginRateLimitWith(newLoginThrottle())(refused)
+	send := func(i int, identifier string) int {
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"`+identifier+`","password":"x"}`))
+		req.RemoteAddr = fmt.Sprintf("8.8.%d.%d:1", i/250, i%250)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := 0; i < loginMaxAccountFailures; i++ {
+		if got := send(i, "Victim@Example.com"); got != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: %d", i, got)
+		}
+	}
+	if got := send(1000, "victim@example.com"); got != http.StatusTooManyRequests {
+		t.Fatalf("the account limit did not apply, ignoring case: %d", got)
+	}
+	if got := send(1001, "someone-else@example.com"); got != http.StatusUnauthorized {
+		t.Fatalf("another account was affected: %d", got)
+	}
+}
+
+// The handler still receives the whole body.
+func TestLoginBodySurvivesTheAccountCheck(t *testing.T) {
+	var got string
+	echo := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = string(b)
+	})
+	body := `{"email":"a@example.com","password":"secret"}`
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(body))
+	loginRateLimitWith(newLoginThrottle())(echo).ServeHTTP(httptest.NewRecorder(), req)
+	if got != body {
+		t.Fatalf("handler read %q", got)
 	}
 }

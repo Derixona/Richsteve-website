@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
-	"school-backend/email"
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
@@ -244,7 +243,6 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		FullName       string `json:"full_name"`
 		PhoneNumber    string `json:"phone_number"`
 		Email          string `json:"email"`
-		Password       string `json:"password"`
 		ChildRegNumber string `json:"child_reg_number"`
 
 		// SMSConsent is the office ticking the consent box on the guardian's
@@ -259,10 +257,9 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	}
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Email = strings.TrimSpace(req.Email)
-	req.Password = strings.TrimSpace(req.Password)
 	req.ChildRegNumber = strings.TrimSpace(req.ChildRegNumber)
-	if req.FullName == "" || req.Email == "" || req.Password == "" || req.ChildRegNumber == "" {
-		writeJSONError(w, http.StatusBadRequest, "Name, email, password, and child registration number are required")
+	if req.FullName == "" || req.Email == "" || req.ChildRegNumber == "" {
+		writeJSONError(w, http.StatusBadRequest, "Name, email, and child registration number are required")
 		return
 	}
 	userName := req.Email
@@ -292,11 +289,8 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	// a many-to-many table, so the correct answer for a parent who already exists
 	// is to link the new child to that account.
 	//
-	// Reusing the account is also what keeps that parent's login working. The
-	// submitted password is deliberately NOT applied here: it was typed to create
-	// an account, and silently resetting the password of an account someone
-	// already uses would lock them out of it. Nothing on the existing row changes
-	// except the new parent_children link, so the children already linked to it
+	// Reusing the account is also what keeps that parent's login working: nothing on
+	// the existing row changes except the new parent_children link, so the children already linked to it
 	// are untouched.
 	var existingParentID int
 	err := h.DB.QueryRow("SELECT id FROM parents WHERE email = $1 OR user_name = $1", req.Email).Scan(&existingParentID)
@@ -313,9 +307,10 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !alreadyLinked {
-			// Idempotent by construction (ON CONFLICT DO NOTHING), so a duplicate
-			// registration of the same pair is a no-op rather than an error.
-			if err := parentService.LinkParentToStudent(existingParentID, childID); err != nil {
+			// Idempotent by construction, so a duplicate registration of the same
+			// verified pair is a no-op rather than an error.
+			callerID, _ := middleware.UserIDFromContext(r)
+			if err := parentService.LinkVerifiedParentToStudent(existingParentID, childID, callerID); err != nil {
 				log.Printf("failed to link child %d to existing parent %d: %v", childID, existingParentID, err)
 				writeJSONError(w, http.StatusInternalServerError, "Failed to link the child to the existing parent")
 				return
@@ -343,7 +338,15 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedPassword, err := helpers.HashPassword(req.Password)
+	// The office no longer chooses a parent's password, and none is emailed. The account
+	// is sealed with a secret nobody knows until the parent activates it from the link
+	// sent to their own address. A "password" in the request is ignored.
+	sealedPassword, err := helpers.GenerateTempPassword()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to secure the account")
+		return
+	}
+	hashedPassword, err := helpers.HashPassword(sealedPassword)
 	if err != nil {
 		writePasswordHashError(w, err, "register parent")
 		return
@@ -354,7 +357,6 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		PhoneNumber:    req.PhoneNumber,
 		Email:          req.Email,
 		UserName:       userName,
-		TempPassword:   req.Password,
 		PasswordHashed: hashedPassword,
 		IsFirstLogin:   true,
 		Role:           "parent",
@@ -393,20 +395,24 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	// indistinguishable from the school never having linked them at all. Retrying
 	// the same registration now heals it: the email is on file by then, so the
 	// branch above links the child to the account that exists.
-	if err := parentService.LinkParentToStudent(parentID, childID); err != nil {
+	callerID, _ := middleware.UserIDFromContext(r)
+	// Only the office reaches this route, and registering a parent from a student's
+	// record is the office stating it has verified the relationship.
+	if err := parentService.LinkVerifiedParentToStudent(parentID, childID, callerID); err != nil {
 		log.Printf("parent %d was created but linking child %d (%s) failed: %v", parentID, childID, parent.ChildRegNumber, err)
 		writeJSONError(w, http.StatusInternalServerError,
 			"The parent account was created, but linking the child to it failed. Please submit the same registration again.")
 		return
 	}
 
-	if err := email.SendWelcomeEmailToParent(parent); err != nil {
-		log.Printf("Warning: Could not send email to %s: %v", parent.Email, err)
+	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleParent, strconv.Itoa(parentID), parent.FullName, parent.Email, callerID); err != nil {
+		log.Printf("event=activation_email_failed role=parent user=%d error=%q", parentID, err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(struct {
-			Message string `json:"message"`
-		}{Message: "Account created but email could not be sent."})
+			Message  string `json:"message"`
+			ParentID int    `json:"parent_id"`
+		}{Message: "Account created, but the activation email could not be sent. Please resend it.", ParentID: parentID})
 		return
 	}
 
@@ -414,7 +420,7 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
-	}{Message: "Parent registered successfully"})
+	}{Message: "Parent registered. An activation link has been emailed to them."})
 }
 
 // DeleteParent removes a parent account. This is a destructive action, so it
@@ -470,10 +476,13 @@ func (h *ParentHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save avatar")
 		return
 	}
+	previousAvatar := currentAvatarPath(h.DB, "SELECT COALESCE(avatar_path, '') FROM parents WHERE id = $1", userID)
 	if _, err := h.DB.Exec("UPDATE parents SET avatar_path = $1 WHERE id = $2", avatarPath, userID); err != nil {
+		deleteUploadQuietly(r.Context(), avatarPath)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update avatar")
 		return
 	}
+	deleteUploadQuietly(r.Context(), previousAvatar)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"avatar_path": avatarPath})
 }
@@ -557,11 +566,17 @@ func (h *ParentHandler) GetParentChildren(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// The office sees every link and its status, so it can verify one. A parent sees only
+	// what has been verified: an unverified link grants nothing.
+	onlyVerified := ""
+	if role, _ := middleware.RoleFromContext(r); role != "admin" && role != "staff" {
+		onlyVerified = " AND pc.verification_status = 'verified'"
+	}
 	rows, err := h.DB.Query(`
-		SELECT s.id, s.full_name, s.reg_number, s.email, s.class, s.session, s.avatar_path
+		SELECT s.id, s.full_name, s.reg_number, s.email, s.class, s.session, s.avatar_path, pc.verification_status
 		FROM students s
 		JOIN parent_children pc ON s.id = pc.student_id
-		WHERE pc.parent_id = $1 AND s.is_active = TRUE
+		WHERE pc.parent_id = $1 AND s.is_active = TRUE`+onlyVerified+`
 		ORDER BY s.full_name
 	`, parentID)
 	if err != nil {
@@ -571,19 +586,20 @@ func (h *ParentHandler) GetParentChildren(w http.ResponseWriter, r *http.Request
 	defer rows.Close()
 
 	type ChildInfo struct {
-		ID         int     `json:"id"`
-		FullName   string  `json:"full_name"`
-		RegNumber  string  `json:"reg_number"`
-		Email      string  `json:"email"`
-		Class      string  `json:"class"`
-		Session    string  `json:"session"`
-		AvatarPath *string `json:"avatar_path"`
+		ID                 int     `json:"id"`
+		FullName           string  `json:"full_name"`
+		RegNumber          string  `json:"reg_number"`
+		Email              string  `json:"email"`
+		Class              string  `json:"class"`
+		Session            string  `json:"session"`
+		AvatarPath         *string `json:"avatar_path"`
+		VerificationStatus string  `json:"verification_status"`
 	}
 
 	var children []ChildInfo
 	for rows.Next() {
 		var child ChildInfo
-		if err := rows.Scan(&child.ID, &child.FullName, &child.RegNumber, &child.Email, &child.Class, &child.Session, &child.AvatarPath); err != nil {
+		if err := rows.Scan(&child.ID, &child.FullName, &child.RegNumber, &child.Email, &child.Class, &child.Session, &child.AvatarPath, &child.VerificationStatus); err != nil {
 			writeRowsError(w, "linked children", err)
 			return
 		}
@@ -686,7 +702,8 @@ func (h *ParentHandler) LinkParentToChild(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := parentService.LinkParentToStudent(req.ParentID, req.StudentID); err != nil {
+	callerID, _ := middleware.UserIDFromContext(r)
+	if err := parentService.LinkVerifiedParentToStudent(req.ParentID, req.StudentID, callerID); err != nil {
 		log.Printf("failed to link student %d to parent %d: %v", req.StudentID, req.ParentID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to link parent to student")
 		return
@@ -699,6 +716,42 @@ func (h *ParentHandler) LinkParentToChild(w http.ResponseWriter, r *http.Request
 		"parent_id":  req.ParentID,
 		"student_id": req.StudentID,
 	})
+}
+
+// VerifyParentLink is the office confirming a link that already exists but was never
+// verified, which is every link made before this release. Until it is verified the parent
+// cannot see that child. Who verified it, and when, is recorded on the link.
+func (h *ParentHandler) VerifyParentLink(w http.ResponseWriter, r *http.Request) {
+	role, ok := middleware.RoleFromContext(r)
+	if !ok || (role != "admin" && role != "staff") {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+	callerID, _ := middleware.UserIDFromContext(r)
+	var req struct {
+		ParentID  int `json:"parent_id"`
+		StudentID int `json:"student_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ParentID <= 0 || req.StudentID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Parent ID and Student ID are required")
+		return
+	}
+	result, err := h.DB.Exec(`
+		UPDATE parent_children SET verification_status = 'verified', verified_at = NOW(), verified_by = $1
+		WHERE parent_id = $2 AND student_id = $3 AND verification_status <> 'verified'`,
+		callerID, req.ParentID, req.StudentID)
+	if err != nil {
+		log.Printf("verifying the link of parent %d and student %d failed: %v", req.ParentID, req.StudentID, err)
+		writeJSONError(w, http.StatusInternalServerError, "The link could not be verified")
+		return
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+		writeJSONError(w, http.StatusNotFound, "There is no unverified link between this parent and student")
+		return
+	}
+	log.Printf("event=parent_link_verified by=%q parent=%d student=%d", callerID, req.ParentID, req.StudentID)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Relationship verified. This parent can now see the child."})
 }
 
 // UnlinkParentFromChild removes the parent-child relationship

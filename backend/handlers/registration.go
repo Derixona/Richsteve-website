@@ -58,14 +58,13 @@ const registrationClosedMessage = "Student registration is currently closed. " +
 // generic wording above; both end the same way.
 const contactOfficeTail = "Please contact the school office for admission enquiries."
 
-// notifyStudentAndParent is the mail seam for the registration flow.
-//
-// It is a variable rather than a direct call so the approval path can be
-// exercised without an SMTP server. That matters more here than anywhere else
-// in the codebase: on approval the one-time password exists ONLY inside the
-// message that is sent, so a test that cannot observe the message cannot check
-// the single most important thing this flow does -- and could not prove the
-// converse either, that a failed delivery leaves the account untouched.
+// maxPendingApplicationsPerGuardian allows for a large family while stopping a script.
+const maxPendingApplicationsPerGuardian = 10
+
+// notifyStudentAndParent is the mail seam for ordinary notices in the registration
+// flow, so they can be exercised without an SMTP server. It copies the message to a
+// linked parent, so it must NEVER carry anything that grants access to an account:
+// those go through sendAccountEmail, which has one recipient.
 //
 // Production always uses helpers.NotifyStudentAndParent. Nothing outside a
 // test assigns this.
@@ -90,7 +89,7 @@ var notifyStudentAndParent = helpers.NotifyStudentAndParent
 // password field on the form at all. Credentials are issued by the school
 // office after review; see ApproveStudent.
 func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter, r *http.Request) {
-	capAvatarUploadBody(w, r)
+	r.Body = http.MaxBytesReader(w, r.Body, maxRegistrationBodyBytes)
 
 	// ---------------------------------------------------------------------
 	// THE REGISTRATION WINDOW GATE. This is the authoritative check for
@@ -126,6 +125,11 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	// Accept both multipart (form + optional photo) and plain urlencoded
 	// posts, so the endpoint still works if the photo field is dropped.
 	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
+		if isBodyTooLarge(err) {
+			writeJSONError(w, http.StatusRequestEntityTooLarge,
+				"Your files are too large. The passport photograph and the academic result must each be 5 MB or smaller.")
+			return
+		}
 		// ParseForm is the fallback for a non-multipart body; if that also
 		// fails the request really is malformed.
 		if err := r.ParseForm(); err != nil {
@@ -163,9 +167,9 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 
 	// No password is read from the request, because the public form does not
 	// ask for one. An applicant cannot choose their own credentials: the
-	// school office issues a one-time password only after approving the
-	// application (ApproveStudent), and the student sets a real password at
-	// first login. See the doc comment on PublicRegisterStudent.
+	// school office admits the application (ApproveStudent), the student receives an
+	// activation link, and they choose a password there. See the doc comment on
+	// PublicRegisterStudent.
 	if fullName == "" || email == "" || className == "" {
 		writeJSONError(w, http.StatusBadRequest, "Full name, email, and class are required")
 		return
@@ -184,7 +188,7 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	// submitted with novalidate and the script posts it with fetch(), so the
 	// browser's own type="email" check never runs. An applicant could therefore
 	// complete registration with "not-an-email", and the account would be
-	// created, reviewed, and approved -- at which point the one-time password,
+	// created, reviewed, and approved -- at which point the activation link,
 	// which exists ONLY inside the email that is sent (see ApproveStudent),
 	// went into an address no mail server can deliver to. The office held a
 	// pending row they could not admit, and the student held an account they
@@ -326,6 +330,12 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 				return
 			}
 		}
+		// Check what the files actually ARE before anything is stored, so a bad
+		// file is the applicant's to fix while they are still looking at the form.
+		if problem := validateRegistrationFiles(r); problem != "" {
+			writeJSONError(w, http.StatusBadRequest, problem)
+			return
+		}
 	}
 
 	// The class must come from the school-controlled class list -- never an
@@ -382,6 +392,30 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 		return
 	}
 
+	// One family may apply for several children, but one guardian address submitting a
+	// stream of applications is a script. This reads the real table, so it holds across
+	// restarts and instances, which the per-address limiter on the route does not. If
+	// the count cannot be read, the applicant is not punished for it.
+	var guardianRecent int
+	if err := h.DB.QueryRow(`SELECT COUNT(*) FROM students WHERE LOWER(guardian_email) = LOWER($1) AND status = 'pending' AND created_at > NOW() - INTERVAL '1 day'`, guardianEmail).Scan(&guardianRecent); err == nil && guardianRecent >= maxPendingApplicationsPerGuardian {
+		log.Printf("event=rate_limited path=%q scope=guardian", r.URL.Path)
+		w.Header().Set("Retry-After", "3600")
+		writeJSONError(w, http.StatusTooManyRequests, "Too many applications have been received for this parent or guardian today. Please contact the school office.")
+		return
+	}
+
+	// Files go first, under unguessable names, so the row below only ever refers
+	// to something that has really been stored. If storing fails, nothing has been
+	// created and the applicant is told plainly (audit RSA-003): a student must
+	// never believe a document was submitted when it was not.
+	stored, err := storeRegistrationFiles(r)
+	if err != nil {
+		log.Printf("registration: storing the uploaded files failed for %q: %v", email, err)
+		writeJSONError(w, http.StatusServiceUnavailable,
+			"We could not save your uploaded files, so your application has NOT been submitted. Please try again in a few minutes.")
+		return
+	}
+
 	// Registration numbers come from a durable Postgres sequence. On the
 	// astronomically unlikely chance of a collision with a pre-existing
 	// (e.g. legacy/manually seeded) reg_number, retry with a fresh one instead
@@ -427,6 +461,7 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 		}
 	}
 	if insertErr != nil {
+		stored.discard(r)
 		log.Printf("public student registration failed for %q: %v", email, insertErr)
 		if strings.Contains(insertErr.Error(), "guardian_name") || strings.Contains(insertErr.Error(), "42703") {
 			writeJSONError(w, http.StatusInternalServerError, "Registration temporarily unavailable: Database schema upgrade (Migration 025: Guardian Automation) required. Contact system administrator.")
@@ -436,28 +471,33 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 		return
 	}
 
-	// The photo is saved only AFTER the row exists, so the filename can use the
-	// real student ID (matching the naming every other avatar upload uses). A
-	// failure here is logged but must not fail the registration -- the account
-	// is already created and the student can upload a photo later.
-	avatarPath := h.saveRegistrationAvatar(r, newStudentID)
-	if avatarPath != "" {
-		if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", avatarPath, newStudentID); err != nil {
-			log.Printf("Warning: registration avatar saved but not recorded for student %d: %v", newStudentID, err)
+	// Record the files and the applicant's exception requests against the row. If
+	// this fails the application is withdrawn whole: a pending row that has lost its
+	// documents is exactly the silent failure this flow must not have.
+	if err := h.recordApplicationDetails(r, newStudentID, stored, applicationDetails{
+		passportConfirmationType: passportConfirmationType,
+		uniformExceptionReason:   uniformExceptionReason,
+		academicException:        academicException,
+		academicExceptionReason:  academicExceptionReason,
+		admissionType:            admissionType,
+		previousSchool:           previousSchool,
+	}); err != nil {
+		log.Printf("registration: recording the details of student %d failed: %v", newStudentID, err)
+		if _, delErr := h.DB.Exec("DELETE FROM students WHERE id = $1 AND status = 'pending'", newStudentID); delErr != nil {
+			log.Printf("registration: could not withdraw incomplete application %d: %v", newStudentID, delErr)
 		}
-	}
-
-	resultPath := h.saveRegistrationResult(r, newStudentID)
-	if resultPath != "" {
-		log.Printf("registration academic result saved for student %d: %s", newStudentID, resultPath)
+		stored.discard(r)
+		writeJSONError(w, http.StatusServiceUnavailable,
+			"We could not save your application details, so your application has NOT been submitted. Please try again in a few minutes.")
+		return
 	}
 
 	body := fmt.Sprintf(
 		"Dear %s,\n\nThank you for registering with Richsteve Academy.\n"+
 			"Reg Number: %s\nClass: %s\nAcademic Session: %s\n\n"+
 			"Your registration has been received and is awaiting approval by the school office. "+
-			"Once it has been approved, we will email you a one-time password. "+
-			"You will choose your own password the first time you log in.\n\n"+
+			"Once it has been approved, we will email you a link to activate your account "+
+			"and choose your own password.\n\n"+
 			"Regards,\nRichsteve Academy",
 		fullName, regNumber, className, sessionName,
 	)
@@ -496,59 +536,118 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	})
 }
 
-// saveRegistrationAvatar writes the optional photo uploaded with the form and
-// returns its public path, or "" when no usable photo was supplied.
-//
-// It reuses validateAvatarFile, so the same extension, sniffed-MIME and
-// decodability checks that guard every other upload apply here too.
-func (h *StudentRegistrationHandler) saveRegistrationAvatar(r *http.Request, studentID int) string {
-	file, header, err := r.FormFile("avatar")
-	if err != nil {
-		return "" // no photo supplied -- entirely optional
-	}
-	defer file.Close()
-
-	if err := validateAvatarFile(file, header.Filename); err != nil {
-		log.Printf("registration avatar rejected for student %d: %v", studentID, err)
-		return ""
-	}
-
-	filename := fmt.Sprintf("student_%d_%d_%s", studentID, time.Now().Unix(), sanitizeFilename(header.Filename))
-
-	// StoreUpload decides the backing store; see upload_storage.go. A failure
-	// here is non-fatal by design: the photograph is optional at registration,
-	// and losing it must not cost the applicant their place.
-	avatarPath, err := StoreUpload(r.Context(), "avatars", filename, file)
-	if err != nil {
-		log.Printf("failed to store avatar for student %d: %v", studentID, err)
-		return ""
-	}
-	return avatarPath
+// registrationFiles is what storeRegistrationFiles put in storage.
+type registrationFiles struct {
+	avatarPath   string
+	documentPath string
 }
 
-func (h *StudentRegistrationHandler) saveRegistrationResult(r *http.Request, studentID int) string {
+// discard removes stored files after the application they belong to failed.
+func (f registrationFiles) discard(r *http.Request) {
+	deleteUploadQuietly(r.Context(), f.avatarPath)
+	deleteUploadQuietly(r.Context(), f.documentPath)
+}
+
+// validateRegistrationFiles returns the first problem with the uploaded files as a
+// sentence for the applicant, or "". The same checks guard every other photograph.
+func validateRegistrationFiles(r *http.Request) string {
+	if file, header, err := r.FormFile("avatar"); err == nil {
+		defer file.Close()
+		if header.Size > maxAvatarUploadBytes {
+			return "The passport photograph must be 5 MB or smaller."
+		}
+		if err := validateAvatarFile(file, header.Filename); err != nil {
+			return "The passport photograph could not be accepted: " + err.Error()
+		}
+	}
+	if file, header, err := r.FormFile("academic_result"); err == nil {
+		defer file.Close()
+		if err := validateAdmissionDocument(file, header); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
+// storeRegistrationFiles writes the validated files. On any failure it removes what
+// it had already stored, so a failed application leaves nothing behind.
+func storeRegistrationFiles(r *http.Request) (registrationFiles, error) {
+	var stored registrationFiles
 	if r.MultipartForm == nil {
-		return ""
+		return stored, nil
 	}
-	file, header, err := r.FormFile("academic_result")
-	if err != nil {
-		return ""
+	save := func(field, subdir, prefix string) (string, error) {
+		file, header, err := r.FormFile(field)
+		if err != nil {
+			return "", nil // absence was already judged by the validation above
+		}
+		defer file.Close()
+		token, err := uploadToken()
+		if err != nil {
+			return "", err
+		}
+		// The applicant's own file name is not kept: it is untrusted, it can exceed
+		// the column, and the reviewer is served a name built from the student id.
+		filename := fmt.Sprintf("%s_%s%s", prefix, token, strings.ToLower(filepath.Ext(header.Filename)))
+		return StoreUpload(r.Context(), subdir, filename, file)
 	}
-	defer file.Close()
+	var err error
+	if stored.avatarPath, err = save("avatar", "avatars", "student"); err != nil {
+		return registrationFiles{}, err
+	}
+	if stored.documentPath, err = save("academic_result", admissionDocumentsSubdir, "result"); err != nil {
+		stored.discard(r)
+		return registrationFiles{}, err
+	}
+	return stored, nil
+}
 
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if ext != ".pdf" && ext != ".jpg" && ext != ".jpeg" && ext != ".png" {
-		log.Printf("registration academic result rejected: invalid extension %s for student %d", ext, studentID)
-		return ""
-	}
+// applicationDetails are the form's answers that live in columns added after the
+// original INSERT was written (migrations 026 and 031).
+type applicationDetails struct {
+	passportConfirmationType string
+	uniformExceptionReason   string
+	academicException        bool
+	academicExceptionReason  string
+	admissionType            string
+	previousSchool           string
+}
 
-	filename := fmt.Sprintf("result_student_%d_%d_%s", studentID, time.Now().Unix(), sanitizeFilename(header.Filename))
-	docPath, err := StoreUpload(r.Context(), "documents", filename, file)
-	if err != nil {
-		log.Printf("failed to store academic result for student %d: %v", studentID, err)
-		return ""
+// recordApplicationDetails stores those answers and the file references. Until this
+// existed the academic result's path was only written to a log, so no reviewer could
+// ever have found the document, and every exception request was thrown away.
+func (h *StudentRegistrationHandler) recordApplicationDetails(r *http.Request, studentID int, stored registrationFiles, details applicationDetails) error {
+	if stored.avatarPath != "" {
+		if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", stored.avatarPath, studentID); err != nil {
+			return err
+		}
 	}
-	return docPath
+	if r.MultipartForm == nil {
+		return nil
+	}
+	passportType := details.passportConfirmationType
+	if passportType == "" {
+		passportType = "compliant"
+	}
+	uniformStatus := "not_requested"
+	if passportType == "uniform_exception" {
+		uniformStatus = "pending_review"
+	}
+	academicStatus := "not_requested"
+	if details.academicException {
+		academicStatus = "pending_review"
+	}
+	_, err := h.DB.Exec(`
+		UPDATE students
+		SET academic_result_path = $1, passport_confirmation_type = $2,
+		    uniform_exception_reason = $3, uniform_exception_status = $4,
+		    academic_result_exception_requested = $5, academic_result_exception_reason = $6,
+		    academic_result_exception_status = $7, admission_type = $8, previous_school = $9
+		WHERE id = $10`,
+		stored.documentPath, passportType, details.uniformExceptionReason, uniformStatus,
+		details.academicException, details.academicExceptionReason, academicStatus,
+		details.admissionType, details.previousSchool, studentID)
+	return err
 }
 
 // pendingStudent is one row of the approval queue.
@@ -567,6 +666,16 @@ type pendingStudent struct {
 	GuardianEmail    string
 	GuardianPhone    string
 	GuardianRelationship string
+	// DocumentURL is where the office opens the academic result; empty means none is
+	// on file. AcademicResultPath is its truthy twin, kept for the review screen.
+	AcademicResultPath         string
+	DocumentURL                string
+	PassportConfirmationType   string
+	UniformExceptionReason     string
+	AcademicExceptionRequested bool
+	AcademicExceptionReason    string
+	AdmissionType              string
+	PreviousSchool             string
 }
 
 // ListPendingStudents returns every self-registration awaiting approval.
@@ -576,7 +685,10 @@ func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, 
 		SELECT id, full_name, email, COALESCE(phone_number, ''), class, session,
 		       COALESCE(gender, ''), reg_number, COALESCE(avatar_path, ''), created_at,
 		       COALESCE(guardian_name, ''), COALESCE(guardian_email, ''),
-		       COALESCE(guardian_phone, ''), COALESCE(guardian_relationship, '')
+		       COALESCE(guardian_phone, ''), COALESCE(guardian_relationship, ''),
+		       academic_result_path, passport_confirmation_type, uniform_exception_reason,
+		       academic_result_exception_requested, academic_result_exception_reason,
+		       admission_type, previous_school
 		FROM students
 		WHERE status = 'pending'
 		ORDER BY created_at ASC
@@ -586,7 +698,7 @@ func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, 
 		rows, err = h.DB.Query(`
 			SELECT id, full_name, email, COALESCE(phone_number, ''), class, session,
 			       COALESCE(gender, ''), reg_number, COALESCE(avatar_path, ''), created_at,
-			       '', '', '', ''
+			       '', '', '', '', '', '', '', FALSE, '', '', ''
 			FROM students
 			WHERE status = 'pending'
 			ORDER BY created_at ASC
@@ -603,9 +715,14 @@ func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, 
 		var p pendingStudent
 		if err := rows.Scan(&p.ID, &p.FullName, &p.Email, &p.PhoneNumber, &p.Class, &p.Session,
 			&p.Gender, &p.RegNumber, &p.AvatarPath, &p.SubmittedAt,
-			&p.GuardianName, &p.GuardianEmail, &p.GuardianPhone, &p.GuardianRelationship); err != nil {
+			&p.GuardianName, &p.GuardianEmail, &p.GuardianPhone, &p.GuardianRelationship,
+			&p.AcademicResultPath, &p.PassportConfirmationType, &p.UniformExceptionReason,
+			&p.AcademicExceptionRequested, &p.AcademicExceptionReason, &p.AdmissionType, &p.PreviousSchool); err != nil {
 			log.Printf("Error scanning pending student: %v", err)
 			continue
+		}
+		if p.AcademicResultPath != "" {
+			p.DocumentURL = fmt.Sprintf("/registration/%d/document", p.ID)
 		}
 		pending = append(pending, p)
 	}
@@ -619,36 +736,19 @@ func (h *StudentRegistrationHandler) ListPendingStudents(w http.ResponseWriter, 
 	_ = json.NewEncoder(w).Encode(pending)
 }
 
-// ApproveStudent admits a pending self-registration, moving it to 'active' so
-// the student can log in.
+// ApproveStudent admits a pending self-registration.
 //
-// Approval is also the moment the student's credentials come into existence.
-// The public form never asked for a password, so the account was created
-// sealed (see PublicRegisterStudent); this is where a one-time password is
-// generated, hashed, stored, and emailed to the address on the application.
-// The plaintext exists only inside the outgoing email -- it is never logged
-// and never stored, and the UPDATE below is the only place it touches the
-// database.
+// THE DECISION AND THE EMAIL ARE TWO DIFFERENT THINGS, and they used to be one: a
+// mail outage meant the school could not admit anybody. Now the office's decision
+// commits first, together with a row recording that login details are owed, and
+// delivery is attempted afterwards (deliverAdmissionCredentials). The account stays
+// sealed by the password nobody knows until a delivery actually succeeds, so an
+// admitted student with no email simply cannot sign in yet -- and the office is told,
+// sees the student on the undelivered list, and can retry. So can the worker.
 //
-// ORDER MATTERS HERE, and it is the opposite of the obvious one. The email is
-// sent BEFORE the account is activated, not after:
-//
-//   - If the mail fails first, nothing has changed. The registration is still
-//     pending, the office sees the failure, and they can simply approve again.
-//   - If the account were activated first and the mail then failed, there
-//     would be an ACTIVE student holding a password that was never delivered
-//     and that nobody -- not the student, not the office -- could read. The
-//     only recovery would be to delete the registration and start over, which
-//     also throws away the application the student filled in.
-//
-// The residual failure is an email that arrives and an UPDATE that then fails,
-// which leaves the student holding a password that does not work yet. That is
-// recoverable: approving again issues a fresh password and a fresh email, and
-// the stale one was never valid for anything.
-//
-// The UPDATE is scoped to status = 'pending', which makes the operation
-// idempotent-safe and prevents this endpoint from being used to "approve" a
-// student who is already active, graduated, or has left the school.
+// The UPDATE is scoped to status = 'pending', and the row is locked first, so a
+// second click or a second officer cannot admit the same student twice or send a
+// second set of credentials.
 func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *http.Request) {
 	adminID, _ := middleware.UserIDFromContext(r)
 
@@ -657,16 +757,13 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 		return
 	}
 
-	// Read the application first, scoped to 'pending'. This is also where an
-	// unknown ID, or one already approved, is rejected -- before any password
-	// is generated and before any mail is sent.
 	tx, err := h.DB.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to approve registration")
 		return
 	}
 	defer tx.Rollback()
-	// Serialize approvals before generating or emailing credentials.
+
 	var student models.Student
 	var guardianName, guardianEmail, guardianPhone string
 	err = tx.QueryRow(
@@ -676,14 +773,6 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 		studentID,
 	).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber, &student.Class, &student.Session,
 		&guardianName, &guardianEmail, &guardianPhone)
-	if err != nil && (strings.Contains(err.Error(), "guardian_name") || strings.Contains(err.Error(), "42703")) {
-		err = tx.QueryRow(
-			`SELECT id, full_name, email, reg_number, class, session, '', '', ''
-			 FROM students WHERE id = $1 AND status = 'pending' FOR UPDATE`,
-			studentID,
-		).Scan(&student.ID, &student.FullName, &student.Email, &student.RegNumber, &student.Class, &student.Session,
-			&guardianName, &guardianEmail, &guardianPhone)
-	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSONError(w, http.StatusNotFound, "No pending registration found with that ID")
 		return
@@ -702,84 +791,52 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 		return
 	}
 
-	oneTimePassword, err := helpers.GenerateTempPassword()
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to issue a login password")
-		return
-	}
-	hashed, err := helpers.HashPassword(oneTimePassword)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to issue a login password")
-		return
-	}
-
-	// Deliver the credentials before activating anything. The plaintext
-	// appears here and nowhere else: not in a log line, not in the response.
-	body := fmt.Sprintf(
-		"Dear %s,\n\nYour registration has been approved.\n"+
-			"Reg Number: %s\nClass: %s\n\n"+
-			"One-time password: %s\n\n"+
-			"Log in at the school website with your email address and this one-time "+
-			"password. You will be asked to choose your own password the first time you "+
-			"log in, after which this one-time password stops working.\n\n"+
-			"If you did not apply to Richsteve Academy, please contact the school office.\n\n"+
-			"Regards,\nRichsteve Academy",
-		student.FullName, student.RegNumber, student.Class, oneTimePassword,
-	)
-	if err := notifyStudentAndParent(h.DB, student, "Registration approved", body); err != nil {
-		// Nothing was changed, so the office can retry. Log the failure and the
-		// identity -- NEVER the password -- so the cause can be diagnosed.
-		log.Printf("approval of student %d (%s) aborted: the notification email could not be sent: %v",
-			studentID, student.Email, err)
-		writeJSONError(w, http.StatusBadGateway,
-			"Could not email the student their login details, so nothing was changed. "+
-				"Check the email settings and try approving again.")
-		return
-	}
-
-	// is_first_login is set back to TRUE deliberately. It is the database
-	// field the first-login setup modal is driven from (see
-	// PageHandler.dashboardProfile), so the student is required to replace the
-	// one-time password with their own before the modal stops appearing.
-	result, err := tx.Exec(`
+	// is_first_login is what activation requires, and the first-login setup is driven
+	// from it. A reviewer approving the application has also ruled on any exception
+	// it asked for.
+	if _, err := tx.Exec(`
 		UPDATE students
-		SET status = 'active', password_hashed = $1, is_first_login = TRUE,
-		    approved_by = $2, approved_at = NOW()
-		WHERE id = $3 AND status = 'pending'
-	`, hashed, adminID, studentID)
-	if err != nil {
+		SET status = 'active', is_first_login = TRUE, approved_by = $1, approved_at = NOW(),
+		    uniform_exception_status = CASE WHEN uniform_exception_status = 'pending_review' THEN 'approved' ELSE uniform_exception_status END,
+		    academic_result_exception_status = CASE WHEN academic_result_exception_status = 'pending_review' THEN 'approved' ELSE academic_result_exception_status END
+		WHERE id = $2 AND status = 'pending'
+	`, adminID, studentID); err != nil {
+		log.Printf("approval of student %d failed: %v", studentID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to approve registration")
 		return
 	}
-	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
-		// Someone else approved or rejected this application between the read
-		// above and this write. Their password is the live one; this one is
-		// void, and saying so is better than reporting a success that did not
-		// happen.
-		writeJSONError(w, http.StatusConflict,
-			"This registration was already handled by someone else. If the student "+
-				"cannot log in, ask them to use the most recent email.")
+	if _, err := tx.Exec(`
+		INSERT INTO admission_notifications (student_id, approved_by) VALUES ($1, $2)
+		ON CONFLICT (student_id) DO NOTHING
+	`, studentID, adminID); err != nil {
+		log.Printf("approval of student %d: recording the notification failed: %v", studentID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to approve registration")
 		return
 	}
-
 	if err := tx.Commit(); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Could not confirm approval. Check the registration state before retrying.")
 		return
 	}
-	// After commit: queue a guardian notification email via parent_email_outbox.
-	// This is a best-effort outbox entry; failure here never affects the
-	// already-committed student approval.
-	//
-	// The notification does NOT automatically create or link a parent account.
-	// That is a separate admin action (confirm guardian relationship) to
-	// prevent unauthorized account linking via email matching alone.
-	// (Phase 23.1 security requirement §3.)
+	log.Printf("admission: student %d approved by %q", studentID, adminID)
+
+	// Queued, and delivered by the worker. Failure never affects the committed
+	// approval. It does NOT create or link a parent account (Phase 23.1 §3).
 	queueGuardianNotificationTx(h.DB, student, guardianName, guardianEmail, guardianPhone)
+
+	outcome, deliveryErr := deliverAdmissionCredentials(r.Context(), h.DB, studentID)
+	response := map[string]string{
+		"notification_status": "sent",
+		"message":             "Student approved. An activation link has been emailed to them, and a notice to the guardian has been queued.",
+	}
+	if outcome != deliverySent {
+		log.Printf("admission: student %d is approved but login details are undelivered: %v", studentID, deliveryErr)
+		response["notification_status"] = "failed"
+		response["message"] = "Student approved, but the login email could NOT be delivered, so they cannot sign in yet. " +
+			"It will be retried automatically, and you can resend it from the list below."
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"message": "Student approved. A one-time password has been emailed to them. The guardian has been notified.",
-	})
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 // queueGuardianNotificationTx queues a guardian notification email via the
@@ -844,10 +901,21 @@ func (h *StudentRegistrationHandler) RejectStudent(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// A rejected applicant's photograph and academic record have no further purpose,
+	// and keeping a child's documents indefinitely is its own problem. Read before the
+	// row goes; cleanup after, because a failed cleanup must not undo the decision.
+	var avatarPath, documentPath string
+	if err := h.DB.QueryRow(`SELECT COALESCE(avatar_path, ''), COALESCE(academic_result_path, '') FROM students WHERE id = $1`, studentID).
+		Scan(&avatarPath, &documentPath); err != nil {
+		log.Printf("rejecting student %d: could not read their stored files: %v", studentID, err)
+	}
+
 	if _, err := h.DB.Exec("DELETE FROM students WHERE id = $1 AND status = 'pending'", studentID); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to reject registration")
 		return
 	}
+	deleteUploadQuietly(r.Context(), avatarPath)
+	deleteUploadQuietly(r.Context(), documentPath)
 
 	log.Printf("pending student registration rejected: id=%d reg=%s email=%s", studentID, regNumber, email)
 

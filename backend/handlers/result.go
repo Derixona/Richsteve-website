@@ -941,7 +941,7 @@ func (h *ResultHandler) GetParentChildResults(w http.ResponseWriter, r *http.Req
 	// Verify parent-child relationship
 	var count int
 	if err := h.DB.QueryRow(
-		"SELECT COUNT(*) FROM parent_children WHERE parent_id = $1 AND student_id = $2",
+		"SELECT COUNT(*) FROM parent_children WHERE parent_id = $1 AND student_id = $2 AND verification_status = 'verified'",
 		userID, childIDInt,
 	).Scan(&count); err != nil || count == 0 {
 		writeJSONError(w, http.StatusForbidden, "Unauthorized access to this child's results")

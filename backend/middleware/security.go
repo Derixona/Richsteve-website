@@ -82,7 +82,8 @@ func SecurityHeaders(next http.Handler) http.Handler {
 // script-src is the directive that matters most and it IS set. Injected script
 // is how an XSS in this application would actually be exploited, so it is
 // narrowed to this origin plus the one third-party script the payment page loads
-// by name. Inline scripts still run ('unsafe-inline') because every template in
+// by name. Inline script no longer runs at all, apart from the one below identified by
+// its hash, because the React shell replaced the templates. Historically, every template in
 // this project carries its page logic inline -- which is precisely why the
 // allow-list, not the inline rule, is what stops a third-party script from being
 // pulled in.
@@ -140,7 +141,13 @@ func SecurityHeaders(next http.Handler) http.Handler {
 // None of this widens what the SECRET key can reach: the secret is never sent
 // to the browser, and adding a host to script-src does not hand it over. There
 // is still no 'unsafe-eval' and no wildcard.
-const contentSecurityPolicy = "script-src 'self' 'unsafe-inline' https://js.paystack.co; " +
+// themeScriptHash allows the one inline script the shell has: the few lines in
+// frontend/templates/layouts/base.html that set the theme before first paint, to avoid a flash of
+// the wrong colours. Nothing else inline can run, so injected markup cannot execute.
+// TestThemeScriptHashMatchesTheShell fails if that script changes without this.
+const themeScriptHash = "sha256-1G67+QLKhu1OV77rECSvb7g7h8MSOiwks/MQaA//ah4="
+
+const contentSecurityPolicy = "script-src 'self' '" + themeScriptHash + "' https://js.paystack.co; " +
 	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
 	"font-src 'self' https://fonts.gstatic.com data:; " +
 	"img-src 'self' data: blob:; " +

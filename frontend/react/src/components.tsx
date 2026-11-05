@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { asset, href } from './types';
+import { contactEmail, asset, href } from './types';
 import { FloatingEducationWave } from './FloatingEducationWave';
 export function Notice({ children, error = false }: {
     children: ReactNode;
@@ -36,13 +36,119 @@ export function Layout({ children }: {
     children: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
+    const navRef = useRef<HTMLElement>(null);
+    const toggleRef = useRef<HTMLButtonElement>(null);
+
     useEffect(() => {
-        const close = (e: KeyboardEvent) => {
-            if (e.key === 'Escape')
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && open) {
                 setOpen(false);
+                toggleRef.current?.focus();
+            }
         };
-        window.addEventListener('keydown', close);
-        return () => window.removeEventListener('keydown', close);
-    }, []);
-    return <><a className="skip" href="#main">Skip to content</a><header className="site-header"><a className="brand" href={href('/')}><img src={asset('Rcculogo.png')} alt=""/><span><strong>Richsteve<br />Academy</strong><small>Utonkon · Benue State</small></span></a><button className="menu-toggle" aria-expanded={open} aria-controls="navigation" onClick={() => setOpen(!open)}>{open ? 'Close menu' : 'Menu'}</button><nav id="navigation" className={open ? 'open' : ''} aria-label="Main navigation">{[['Home', '/'], ['About', '/#about'], ['Academics', '/#academics'], ['Admissions', '/#admissions'], ['Gallery', '/gallery'], ['Contact', '/#contact'], ['Login', '/login']].map(([label, path]) => <a key={label} onClick={() => setOpen(false)} href={href(path)}>{label}</a>)}<a className="button" href={href('/#apply')} onClick={() => setOpen(false)}>Apply Now</a></nav></header><main id="main">{children}</main><FloatingEducationWave /><footer><h2>A place to learn. A future to shape.</h2><p>Richsteve Academy Nursery/Primary Comprehensive College, Utonkon, Ado L.G.A., Benue State</p><nav aria-label="Footer">{[['Home', '/'], ['Gallery', '/gallery'], ['Login', '/login'], ['Feedback', '/feedback']].map(([label, path]) => <a key={label} href={href(path)}>{label}</a>)}</nav><p><a href="tel:+2348065599250">+234-806-559-9250</a> · <a href="mailto:richsteve503@gmail.com">richsteve503@gmail.com</a></p><small>© {new Date().getFullYear()} Richsteve Academy · Learning with purpose</small></footer></>;
+        const onPointerDown = (e: MouseEvent | TouchEvent) => {
+            if (!open) return;
+            const target = e.target as Node;
+            if (navRef.current && !navRef.current.contains(target) &&
+                toggleRef.current && !toggleRef.current.contains(target)) {
+                setOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        document.addEventListener('pointerdown', onPointerDown);
+        return () => {
+            window.removeEventListener('keydown', onKeyDown);
+            document.removeEventListener('pointerdown', onPointerDown);
+        };
+    }, [open]);
+
+    return (
+        <>
+            <a className="skip" href="#main">Skip to content</a>
+            <header className="site-header">
+                <a className="brand" href={href('/')}>
+                    <img src={asset('Rcculogo.png')} alt="Richsteve Academy crest" />
+                    <span>
+                        <strong>Richsteve<br />Academy</strong>
+                        <small>Utonkon · Benue State</small>
+                    </span>
+                </a>
+                <button
+                    ref={toggleRef}
+                    className="menu-toggle"
+                    aria-expanded={open}
+                    aria-controls="navigation"
+                    aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
+                    onClick={() => setOpen(!open)}
+                >
+                    <span className="menu-toggle-icon" aria-hidden="true">{open ? '✕' : '☰'}</span>
+                    <span className="menu-toggle-text">{open ? 'Close' : 'Menu'}</span>
+                </button>
+                {open && (
+                    <div
+                        className="mobile-nav-backdrop"
+                        onClick={() => setOpen(false)}
+                        aria-hidden="true"
+                    />
+                )}
+                <nav
+                    ref={navRef}
+                    id="navigation"
+                    className={`site-nav ${open ? 'open' : ''}`}
+                    aria-label="Main navigation"
+                >
+                    {[
+                        ['Home', '/'],
+                        ['About', '/about'],
+                        ['Academics', '/academics'],
+                        ['Admissions', '/admissions'],
+                        ['Gallery', '/gallery'],
+                        ['Contact', '/contact'],
+                        ['Login', '/login']
+                    ].map(([label, path]) => (
+                        <a
+                            key={label}
+                            onClick={() => setOpen(false)}
+                            href={href(path)}
+                        >
+                            {label}
+                        </a>
+                    ))}
+                    <a
+                        className="button nav-apply-btn"
+                        href={href('/apply')}
+                        onClick={() => setOpen(false)}
+                    >
+                        Apply Now
+                    </a>
+                </nav>
+            </header>
+            <main id="main">{children}</main>
+            <FloatingEducationWave />
+            <footer>
+                <h2>A place to learn. A future to shape.</h2>
+                <p>Richsteve Academy Nursery/Primary Comprehensive College, Utonkon, Ado L.G.A., Benue State</p>
+                <nav aria-label="Footer">
+                    {[
+                        ['Home', '/'],
+                        ['About', '/about'],
+                        ['Academics', '/academics'],
+                        ['Admissions', '/admissions'],
+                        ['Apply', '/apply'],
+                        ['Gallery', '/gallery'],
+                        ['Contact', '/contact'],
+                        ['Login', '/login'],
+                        ['Feedback', '/feedback']
+                    ].map(([label, path]) => (
+                        <a key={label} href={href(path)}>{label}</a>
+                    ))}
+                </nav>
+                <p>
+                    <a href="tel:+2348065599250">+234-806-559-9250</a> ·{' '}
+                    <a href={`mailto:${contactEmail()}`}>{contactEmail()}</a>
+                </p>
+                <small>© {new Date().getFullYear()} Richsteve Academy · Learning with purpose</small>
+            </footer>
+        </>
+    );
 }

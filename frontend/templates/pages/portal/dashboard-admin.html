@@ -1,0 +1,73 @@
+{{define "content"}}{{$d := .Page}}<div class="stack">
+    {{template "notice" (printf "%v · %v" $d.CurrentSession $d.CurrentTerm)}}
+    <div class="metric-grid">
+        <section class="card"><p>Active students</p><strong>{{unavailable $d.TotalStudents}}</strong></section>
+        <section class="card"><p>Teachers present</p><strong>{{dash $d.TeachersPresent}} / {{dash $d.TotalTeachers}}</strong></section>
+        <section class="card"><p>New registrations · last 7 days</p><strong>{{unavailable $d.NewRegistrations}}</strong></section>
+        <section class="card"><p>Waiting payment approval</p><strong>{{unavailable $d.PendingPayments}}</strong></section>
+        <section class="card"><p>Teachers</p><strong>{{unavailable $d.TotalTeachers}}</strong></section>
+        <section class="card"><p>Parents</p><strong>{{unavailable $d.TotalParents}}</strong></section>
+        <section class="card"><p>Approved collections</p><strong>{{unavailable $d.TotalAmountPaid}}</strong></section>
+    </div>
+    <section class="card">
+        <h2>Quick actions</h2>
+        <div class="actions">
+            <a class="button secondary" href="/admin/pending-students">Review {{$d.PendingApplications}} applications</a>
+            <a class="button secondary" href="/admin/payments">Review payments</a>
+            <a class="button secondary" href="/admin/results">Result Review</a>
+            <a class="button secondary" href="/admin/teachers">Teachers</a>
+            <a class="button secondary" href="/admin/emails">Emails</a>
+            <a class="button secondary" href="/admin/fees">Fee Structures</a>
+        </div>
+    </section>
+    <section class="card">
+        <h2>Collections · trailing 12 months</h2>
+        {{if $d.FeeCollectionMonths}}
+        <div class="column-chart" aria-hidden="true">
+            {{range $d.FeeCollectionMonths}}<div><strong>{{.Amount}}</strong><div><i style="height: {{percent .Percent}}%"></i></div><span>{{.FullLabel}}</span></div>
+            {{end}}
+        </div>
+        <div class="table-scroll" role="region" aria-label="Collections · trailing 12 months" tabindex="0"><table class="compact"><thead><tr><th scope="col">Category</th><th scope="col">Value</th></tr></thead><tbody>
+            {{range $d.FeeCollectionMonths}}<tr><th scope="row">{{.FullLabel}}</th><td>{{.Amount}}</td></tr>
+            {{end}}
+        </tbody></table></div>
+        {{else}}<p>These figures are unavailable or there are no records yet.</p>{{end}}
+    </section>
+    <section class="card">
+        <h2>Fee summary</h2>
+        <p>Only gateway-successful, school-approved payments count as settled.</p>
+        <div class="table-scroll" role="region" aria-label="Fee summary" tabindex="0"><table class="compact"><thead><tr><th scope="col">Metric</th><th scope="col">Amount</th></tr></thead><tbody>
+            <tr><th scope="row">Approved collections</th><td>{{or $d.TotalAmountPaid "Unavailable"}}</td></tr>
+            <tr><th scope="row">Collections this month</th><td>{{or $d.CollectionThisMonth "Unavailable"}}</td></tr>
+            <tr><th scope="row">Gateway success · pending approval</th><td>{{or $d.AwaitingApprovalAmt "Unavailable"}}</td></tr>
+        </tbody></table></div>
+    </section>
+    <section class="card">
+        <h2>Active students by class</h2>
+        {{if $d.ClassPopulation}}
+        <div class="column-chart" aria-hidden="true">
+            {{range $d.ClassPopulation}}<div><strong>{{.Count}}</strong><div><i style="height: {{percent .Percent}}%"></i></div><span>{{.ClassName}}</span></div>
+            {{end}}
+        </div>
+        <div class="table-scroll" role="region" aria-label="Active students by class" tabindex="0"><table class="compact"><thead><tr><th scope="col">Category</th><th scope="col">Value</th></tr></thead><tbody>
+            {{range $d.ClassPopulation}}<tr><th scope="row">{{.ClassName}}</th><td>{{.Count}}</td></tr>
+            {{end}}
+        </tbody></table></div>
+        {{else}}<p>These figures are unavailable or there are no records yet.</p>{{end}}
+    </section>
+    <section class="card">
+        <h2>Teacher attendance · today</h2>
+        <p>Changes are confirmed by the school server.</p>
+        <div data-attendance-error></div>
+        <div data-teacher-attendance><p>Loading…</p></div>
+    </section>
+    <section class="card">
+        <h2>Recent registrations</h2>
+        {{if $d.RecentStudents}}
+        <div class="table-scroll" role="region" aria-label="Recent registrations" tabindex="0"><table><thead><tr><th scope="col">Student</th><th scope="col">Reg Number</th><th scope="col">Class</th><th scope="col">Registered</th></tr></thead><tbody>
+            {{range $d.RecentStudents}}<tr><th scope="row">{{.FullName}}</th><td>{{.RegNumber}}</td><td>{{.Class}}</td><td>{{.CreatedAt}}</td></tr>
+            {{end}}
+        </tbody></table></div>
+        {{else}}<p>No records to display.</p>{{end}}
+    </section>
+</div>{{end}}

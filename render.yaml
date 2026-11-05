@@ -1,21 +1,59 @@
 # Render Deployment Configuration for Richsteve Academy (RCCU)
+#
+# Secrets are NOT declared with values here: sync: false makes Render ask for each
+# one in the dashboard and never overwrite it. See .env.production.example and
+# docs/production-remediation/14_RENDER_CONFIGURATION_REPORT.md.
+#
+# The server refuses to start if a required value is missing or unsafe, or if a
+# database migration has not been applied. Render then keeps the previous instance
+# serving. Migrations are never run by this file: they are a separate, authorized step.
+#
+# plan: free sleeps when idle and loses its disk on every restart. All uploads go to
+# Cloudinary, so nothing is lost, but cold starts delay the first request and a
+# Paystack webhook. A paid plan is recommended for a school taking payments; changing
+# it here is a billing decision for the owner.
 services:
   - type: web
     name: richsteve-academy
     env: go
     plan: free
     region: frankfurt
-    buildCommand: cd frontend/react && npm install && npm run build && cd ../../backend && go build -tags netgo -ldflags '-s -w' -o app
+    # Only Go is built. Pages, styles and scripts are served from frontend/ as they are.
+    buildCommand: cd backend && go build -tags netgo -ldflags '-s -w' -o app
     startCommand: cd backend && ./app
+    healthCheckPath: /health
     envVars:
       - key: PORT
         value: 10000
-      - key: AUTO_MIGRATE
-        value: "false"
+      - key: APP_ENV
+        value: production
       - key: APP_DEBUG
         value: "false"
+      - key: APP_BASE_URL
+        value: https://richsteveschool.com.ng
       - key: STATIC_DIR
         value: "../frontend/static"
-      - key: UPLOAD_ROOT
-        value: "../frontend/static/uploads"
-
+      - key: MAIL_PROVIDER
+        value: brevo
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: ADMIN_PASSWORD_HASH_B64
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_PUBLIC_KEY
+        sync: false

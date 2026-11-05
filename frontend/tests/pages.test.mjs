@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { firstValidationError, isBeforeToday, isValidEmail, requiredChecks } from '../static/js/public/registration.js';
+import { csvCell } from '../static/js/portal/people.js';
+import { checkoutURL } from '../static/js/portal/payments.js';
+import { nairaInWords, numberToWords } from '../static/js/portal/receipt.js';
+import { computeOfficialGrade } from '../static/js/portal/result-sheet.js';
+import { visibleToRole } from '../static/js/portal/noticeboard.js';
+import { royaltyPhotoURL } from '../static/js/components/royalty.js';
+
+const complete = () => ({
+    fullName: 'Ada', email: 'ada@example.invalid', phoneNumber: '', className: 'Primary 2', admissionType: 'standard', previousSchool: '',
+    gender: 'female', dateOfBirth: '2016-02-03', guardianName: 'Grace', guardianEmail: 'grace@example.invalid', guardianPhone: '08012345678',
+    smsConsent: false, passportType: 'compliant', uniformReason: '', academicException: false, academicReason: '', hasPhoto: true, hasResult: true,
+});
+
+test('a complete application passes', () => {
+    assert.equal(firstValidationError(complete()), '');
+    assert.equal(requiredChecks(complete()).length, 11);
+    assert.ok(requiredChecks(complete()).every(check => check.valid));
+});
+
+test('registration requires what the school requires', () => {
+    for (const [change, message] of [
+        [{ gender: '' }, /gender/], [{ dateOfBirth: '' }, /date of birth/], [{ dateOfBirth: '2999-01-01' }, /before today/],
+        [{ phoneNumber: 'abc' }, /valid student phone/], [{ smsConsent: true }, /phone number to receive SMS/],
+        [{ guardianName: ' ' }, /full name is required/], [{ guardianEmail: '' }, /email address is required/], [{ guardianEmail: 'no-at' }, /valid parent/], [{ guardianPhone: '' }, /phone number is required/],
+        [{ hasPhoto: false }, /passport photograph is required/], [{ passportType: '' }, /confirm whether/], [{ passportType: 'uniform_exception' }, /school uniform/],
+        [{ hasResult: false }, /academic result is required/], [{ hasResult: false, academicException: true }, /result is unavailable/],
+        [{ fullName: ' ' }, /Incomplete: Full name/], [{ email: 'bad' }, /Incomplete: Email address/], [{ className: '' }, /Incomplete: Class/],
+    ]) assert.match(firstValidationError({ ...complete(), ...change }), message, JSON.stringify(change));
+});
+
+test('conditional items count only when they apply', () => {
+    assert.equal(requiredChecks({ ...complete(), admissionType: 'transfer' }).length, 12);
+    assert.equal(firstValidationError({ ...complete(), admissionType: 'transfer' }), 'Please complete all required fields before submitting. Incomplete: Previous school (Progress: 92%)');
+    assert.equal(requiredChecks({ ...complete(), passportType: 'uniform_exception', uniformReason: 'waiting' }).length, 12);
+    assert.equal(firstValidationError({ ...complete(), hasResult: false, academicException: true, academicReason: 'lost' }), '');
+});
+
+test('email and date helpers', () => {
+    assert.ok(isValidEmail('a@b.co'));
+    for (const value of ['a', 'a@', 'a@b', '@', 'a@b@c.d']) assert.equal(isValidEmail(value), false, value);
+    assert.equal(isBeforeToday(''), false);
+    assert.equal(isBeforeToday('2000-01-01'), true);
+    assert.equal(isBeforeToday(new Date().toISOString().slice(0, 10)), false);
+});
+
+test('a spreadsheet cannot run a student name as a formula', () => {
+    for (const danger of ['=1+1', '+1', '@cmd', '-1', '\tx']) assert.ok(csvCell(danger).startsWith(`"'`), danger);
+    assert.equal(csvCell('Ada "A" Obi'), '"Ada ""A"" Obi"');
+    assert.equal(csvCell(null), '""');
+});
+
+test('checkout only ever leaves for Paystack over HTTPS', () => {
+    assert.equal(checkoutURL('https://checkout.paystack.com/abc'), 'https://checkout.paystack.com/abc');
+    for (const bad of ['http://checkout.paystack.com/abc', 'https://evil.test/checkout.paystack.com', 'https://checkout.paystack.com.evil.test/']) assert.throws(() => checkoutURL(bad), /recognized secure checkout/);
+});
+
+test('receipt amounts in words', () => {
+    assert.equal(numberToWords(0), 'Zero');
+    assert.equal(numberToWords(1234), 'One Thousand, Two Hundred and Thirty-Four');
+    assert.equal(nairaInWords(50000), 'Fifty Thousand Naira Only');
+    assert.equal(nairaInWords(1000.5), 'One Thousand Naira and Fifty Kobo Only');
+    assert.equal(nairaInWords(0), 'Zero Naira Only');
+});
+
+test('report card grade boundaries', () => {
+    for (const [mark, grade] of [[75, 'A'], [74.9, 'B'], [65, 'B'], [55, 'C'], [40, 'D'], [39.9, 'E']]) assert.equal(computeOfficialGrade(mark).grade, grade);
+});
+
+test('notices reach only their audience', () => {
+    const to = audience => ({ audience });
+    assert.ok(visibleToRole(to('all'), 'student'));
+    assert.ok(visibleToRole(to('students'), 'student'));
+    assert.equal(visibleToRole(to('teachers'), 'student'), false);
+    assert.equal(visibleToRole(to('parents'), 'teacher'), false);
+    assert.equal(visibleToRole(to('staff'), 'parent'), false);
+    assert.ok(visibleToRole(to('staff'), 'admin'), 'the main admin sees every notice');
+});
+
+test('an unpublished royalty slot shows no student photograph', () => {
+    assert.equal(royaltyPhotoURL(''), '/static/assets/img/royalty-placeholder.svg');
+    assert.equal(royaltyPhotoURL('/static/uploads/royalty/a.jpg'), '/api/royalty/photo/a.jpg');
+});

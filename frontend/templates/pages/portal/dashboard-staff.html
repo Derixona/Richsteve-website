@@ -1,0 +1,18 @@
+{{define "content"}}{{$d := .Page}}<div class="stack">
+    <div class="metric-grid">
+        <section class="card"><p>Students</p><strong>{{unavailable $d.TotalStudents}}</strong></section>
+        <section class="card"><p>Parents</p><strong>{{unavailable $d.TotalParents}}</strong></section>
+        <section class="card"><p>Published class results</p><strong>{{unavailable $d.ReadyResults}}</strong></section>
+        <section class="card"><p>Results pending review</p><strong>{{unavailable $d.PendingReview}}</strong></section>
+    </div>
+    <section class="card">
+        <h2>Quick actions</h2>
+        <div class="actions">
+            <a class="button secondary" href="/admin-staff/pending-students">Pending Registrations</a>
+            <a class="button secondary" href="/admin-staff/result-entry">Result Review</a>
+            <a class="button secondary" href="/admin-staff/classes">Classes</a>
+            <a class="button secondary" href="/admin-staff/promotion">Promotion</a>
+            <a class="button secondary" href="/admin-staff/attendance-history">Attendance History</a>
+        </div>
+    </section>
+</div>{{end}}
