@@ -1,8 +1,12 @@
 package middleware
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -223,5 +227,34 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 				t.Errorf("expected no Strict-Transport-Security, got %q", got)
 			}
 		})
+	}
+}
+
+// The hash has to match the base layout byte for byte, or the theme script is silently
+// blocked and every page flashes the wrong colours.
+func TestThemeScriptHashMatchesTheShell(t *testing.T) {
+	for _, shell := range []string{"../../frontend/templates/layouts/base.html"} {
+		body, err := os.ReadFile(shell)
+		if err != nil {
+			t.Fatalf("read %s: %v", shell, err)
+		}
+		inline := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindAllSubmatch(body, -1)
+		if len(inline) != 1 {
+			t.Fatalf("%s has %d inline scripts; the CSP allows exactly the one it names", shell, len(inline))
+		}
+		sum := sha256.Sum256(inline[0][1])
+		if got := "sha256-" + base64.StdEncoding.EncodeToString(sum[:]); got != themeScriptHash {
+			t.Errorf("%s: the inline script hashes to %s, the CSP allows %s", shell, got, themeScriptHash)
+		}
+	}
+}
+
+func TestScriptsCannotRunInline(t *testing.T) {
+	rec := httptest.NewRecorder()
+	SecurityHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	policy := rec.Header().Get("Content-Security-Policy")
+	scriptSrc, _, _ := strings.Cut(policy, ";")
+	if strings.Contains(scriptSrc, "unsafe-inline") || strings.Contains(scriptSrc, "unsafe-eval") {
+		t.Fatalf("script-src allows inline or eval: %s", scriptSrc)
 	}
 }

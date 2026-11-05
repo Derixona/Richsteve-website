@@ -158,6 +158,8 @@ func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.
 		return
 	}
 
+	previousAvatar := currentAvatarPath(h.DB, "SELECT COALESCE(avatar_path, '') FROM admin_credentials WHERE account_id = $1", account.contextID)
+
 	// Persist the path so the picture actually survives the request. This
 	// previously only wrote a log line, which is why an uploaded admin avatar
 	// never appeared in the sidebar. password_hashed is left empty when the
@@ -170,9 +172,11 @@ func (h *AdminSettingsHandler) UpdateAdminAvatar(w http.ResponseWriter, r *http.
 		ON CONFLICT (account_id) DO UPDATE SET avatar_path = EXCLUDED.avatar_path, updated_at = NOW()
 	`, account.contextID, avatarPath); err != nil {
 		log.Printf("Warning: admin avatar saved to disk but not recorded: %v", err)
+		deleteUploadQuietly(r.Context(), avatarPath)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
 		return
 	}
+	deleteUploadQuietly(r.Context(), previousAvatar)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -228,8 +232,8 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 		return
 	}
 
-	if len(req.NewPassword) < 6 {
-		writeJSONError(w, http.StatusBadRequest, "Password must be at least 6 characters")
+	if len(req.NewPassword) < helpers.MinPasswordLength {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("Password must be at least %d characters", helpers.MinPasswordLength))
 		return
 	}
 
@@ -258,6 +262,15 @@ func (h *AdminSettingsHandler) ChangeAdminPassword(w http.ResponseWriter, r *htt
 	if err := helpers.SetAdminPasswordOverride(h.DB, account.envID, newHash); err != nil {
 		log.Printf("failed to save password override for %s: %v", account.contextID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to save new password")
+		return
+	}
+
+	// Anyone else holding this account's old password loses their session now, not
+	// when the token runs out (audit RSA-009).
+	role, _ := middleware.RoleFromContext(r)
+	if err := helpers.RevokeOtherSessions(h.DB, account.contextID, role, currentSessionToken(r)); err != nil {
+		log.Printf("password changed for %s, but other sessions could not be ended: %v", account.contextID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Your password was changed, but other devices could not be signed out. Please change it again.")
 		return
 	}
 
@@ -327,12 +340,16 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 		return
 	}
 
+	previousAvatar := currentAvatarPath(h.DB, "SELECT COALESCE(avatar_path, '') FROM students WHERE id = $1", studentID)
+
 	// Update database with avatar path
 	if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", avatarPath, studentID); err != nil {
 		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
+		deleteUploadQuietly(r.Context(), avatarPath)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
 		return
 	}
+	deleteUploadQuietly(r.Context(), previousAvatar)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -340,6 +357,16 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 		"message":     "Avatar updated successfully",
 		"avatar_path": avatarPath,
 	})
+}
+
+// currentAvatarPath reads the photograph an upload is about to replace, so it can be
+// removed once the new one is recorded. A failure here costs only the cleanup.
+func currentAvatarPath(db *sql.DB, query string, id any) string {
+	var previous string
+	if err := db.QueryRow(query, id).Scan(&previous); err != nil {
+		return ""
+	}
+	return previous
 }
 
 // ValidateAvatarFile checks if uploaded file is a valid image.
@@ -476,12 +503,16 @@ func (h *AdminSettingsHandler) UpdateTeacherAvatar(w http.ResponseWriter, r *htt
 		return
 	}
 
+	previousAvatar := currentAvatarPath(h.DB, "SELECT COALESCE(avatar_path, '') FROM teachers WHERE id = $1", teacherID)
+
 	// Update database with avatar path
 	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = $1 WHERE id = $2", avatarPath, teacherID); err != nil {
 		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
+		deleteUploadQuietly(r.Context(), avatarPath)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
 		return
 	}
+	deleteUploadQuietly(r.Context(), previousAvatar)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

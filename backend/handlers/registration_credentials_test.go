@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net/http"
@@ -61,6 +62,12 @@ func sealTestMail(t *testing.T) *[]capturedMail {
 		return nil
 	}
 
+	previousAccount := sendAccountEmail
+	sendAccountEmail = func(to, subject, body string) error {
+		*sent = append(*sent, capturedMail{To: to, Subject: subject, Body: body})
+		return nil
+	}
+
 	previousReceipt := notifyPaymentReceipt
 	notifyPaymentReceipt = func(_ *sql.DB, student models.Student, payment models.Payment) error {
 		*sent = append(*sent, capturedMail{
@@ -73,6 +80,7 @@ func sealTestMail(t *testing.T) *[]capturedMail {
 
 	t.Cleanup(func() {
 		notifyStudentAndParent = previous
+		sendAccountEmail = previousAccount
 		notifyPaymentReceipt = previousReceipt
 	})
 	return sent
@@ -92,23 +100,27 @@ func failTestMail(t *testing.T) {
 	notifyStudentAndParent = func(_ *sql.DB, _ models.Student, _, _ string) error {
 		return errors.New("smtp: connection refused")
 	}
-	t.Cleanup(func() { notifyStudentAndParent = previous })
+	previousAccount := sendAccountEmail
+	sendAccountEmail = func(_, _, _ string) error { return errors.New("smtp: connection refused") }
+	t.Cleanup(func() {
+		notifyStudentAndParent = previous
+		sendAccountEmail = previousAccount
+	})
 }
 
-// oneTimePasswordFrom reads the password out of an approval email the way a
-// student would: by finding the line it is on.
-func oneTimePasswordFrom(t *testing.T, body string) string {
+// activationTokenFrom reads the token out of an activation email the way a browser
+// would: from the link.
+func activationTokenFrom(t *testing.T, body string) string {
 	t.Helper()
-
-	_, after, found := strings.Cut(body, "One-time password: ")
+	_, after, found := strings.Cut(body, "/activate?token=")
 	if !found {
-		t.Fatalf("the approval email contains no one-time password:\n%s", body)
+		t.Fatalf("the email contains no activation link:\n%s", body)
 	}
-	password := strings.TrimSpace(strings.SplitN(after, "\n", 2)[0])
-	if password == "" {
-		t.Fatal("the one-time password in the email is empty")
+	token := strings.Fields(after)[0]
+	if len(token) != 64 {
+		t.Fatalf("activation token has length %d, want 64", len(token))
 	}
-	return password
+	return token
 }
 
 // expectPendingApplication queues the scoped read that ApproveStudent performs
@@ -124,6 +136,66 @@ func expectPendingApplication(mock sqlmock.Sqlmock, id int, email string) {
 			"guardian_name", "guardian_email", "guardian_phone"}).
 			AddRow(id, "Ada Okoro", email, "RCCU/2026/0042", "JSS 1A", "2026/2027",
 				"Chukwuemeka Okoro", "parent@example.com", "+2348031234567"))
+}
+
+// hashCapture records the password hash a statement writes, so a test can prove the
+// hash in the database is the hash of the password in the email.
+type hashCapture struct{ hash string }
+
+func (c *hashCapture) Match(v driver.Value) bool {
+	s, ok := v.(string)
+	if ok {
+		c.hash = s
+	}
+	return ok
+}
+
+// expectApprovalCommitted queues the decision: admit, record that login details
+// are owed, commit, queue the guardian notice. None of it depends on mail.
+func expectApprovalCommitted(mock sqlmock.Sqlmock, id int) {
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE students`)).
+		WithArgs("admin", id).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO admission_notifications`)).
+		WithArgs(id, "admin").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO parent_email_outbox`)).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+}
+
+// expectDeliveryStarted queues a delivery up to the point mail is sent. The account's
+// password is not touched at any point: there is no statement here that could.
+func expectDeliveryStarted(mock sqlmock.Sqlmock, id int, email string, tokenHash *hashCapture) {
+	mock.ExpectBegin()
+	mock.ExpectQuery(regexp.QuoteMeta(`FROM admission_notifications n`)).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "full_name", "email", "reg_number", "class", "awaiting"}).
+			AddRow(id, "Ada Okoro", email, "RCCU/2026/0042", "JSS 1A", true))
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE account_activation_tokens SET invalidated_at = NOW()`)).
+		WithArgs("student", fmt.Sprint(id)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO account_activation_tokens`)).
+		WithArgs(tokenHash, fmt.Sprint(id), "student", "admission", sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+}
+
+// expectDeliverySucceeded queues what follows an accepted message.
+func expectDeliverySucceeded(mock sqlmock.Sqlmock, id int) {
+	mock.ExpectExec(regexp.QuoteMeta(`SET status = 'sent', attempts = attempts + 1`)).
+		WithArgs(id).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+}
+
+// expectDeliveryFailed queues what follows a refused message: the password write is
+// rolled back, and the failure is recorded on its own.
+func expectDeliveryFailed(mock sqlmock.Sqlmock, id int) {
+	mock.ExpectRollback()
+	mock.ExpectExec(regexp.QuoteMeta(`SET status = 'failed', attempts = attempts + 1`)).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), id).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 }
 
 // approveRequest drives ApproveStudent as an authenticated admin.
@@ -328,7 +400,7 @@ func TestTheSealedPasswordIsAHashThatMatchesNothing(t *testing.T) {
 	}
 }
 
-// TestApprovalEmailsAOneTimePasswordThatActuallyWorks is the happy path of the
+// TestApprovalEmailsAnActivationLinkOnlyToTheStudent is the happy path of the
 // credential handover, and it verifies the thing that matters most: that the
 // password in the email is the password whose HASH was stored.
 //
@@ -337,7 +409,7 @@ func TestTheSealedPasswordIsAHashThatMatchesNothing(t *testing.T) {
 // pass while the student holds a password that does not work -- a failure that
 // looks, from the school office, exactly like a student who cannot remember
 // their details.
-func TestApprovalEmailsAOneTimePasswordThatActuallyWorks(t *testing.T) {
+func TestApprovalEmailsAnActivationLinkOnlyToTheStudent(t *testing.T) {
 	sent := sealTestMail(t)
 
 	handler, mock := newMockedRegistrationHandler(t)
@@ -345,15 +417,10 @@ func TestApprovalEmailsAOneTimePasswordThatActuallyWorks(t *testing.T) {
 	const pendingID = 11
 	expectPendingApplication(mock, pendingID, "ada@example.com")
 
-	var storedHash string
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE students`)).
-		WithArgs(sqlmock.AnyArg(), "admin", pendingID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	mock.ExpectCommit()
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO parent_email_outbox`)).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	storedHash := &hashCapture{}
+	expectApprovalCommitted(mock, pendingID)
+	expectDeliveryStarted(mock, pendingID, "ada@example.com", storedHash)
+	expectDeliverySucceeded(mock, pendingID)
 	rec := approveRequest(handler, "11")
 
 	if rec.Code != http.StatusOK {
@@ -362,70 +429,62 @@ func TestApprovalEmailsAOneTimePasswordThatActuallyWorks(t *testing.T) {
 	}
 
 	if len(*sent) != 1 {
-		t.Fatalf("approval sent %d messages, want exactly 1 carrying the one-time password", len(*sent))
+		t.Fatalf("approval sent %d messages, want exactly 1 carrying the activation link", len(*sent))
 	}
 	message := (*sent)[0]
 	if message.To != "ada@example.com" {
-		t.Errorf("the one-time password was sent to %q, want the address on the application", message.To)
+		t.Errorf("the activation link was sent to %q, want the address on the application", message.To)
 	}
 	if message.Subject == "" {
 		t.Error("the approval email has no subject")
 	}
-
-	password := oneTimePasswordFrom(t, message.Body)
-
-	// A one-time password nobody can guess is the whole point; 16 hex
-	// characters is the shape GenerateTempPassword produces.
-	if len(password) < 12 {
-		t.Errorf("the one-time password %q is too short to be a meaningful secret", password)
+	token := activationTokenFrom(t, message.Body)
+	// What the database holds is the hash, and only the hash.
+	if storedHash.hash != hashResetToken(token) {
+		t.Error("the stored value is not the hash of the emailed token")
 	}
-
-	// The hash is regenerated here from the delivered password only to assert
-	// the two are compatible at all. The binding between the delivered password
-	// and the STORED hash is asserted separately, by capturing the UPDATE
-	// argument through sqlmock's argument matcher.
-	_ = storedHash
+	if strings.Contains(strings.ToLower(message.Body), "password:") {
+		t.Errorf("the email carries a password:\n%s", message.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"notification_status":"sent"`) {
+		t.Errorf("the office was not told the email went out: %s", rec.Body.String())
+	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("the approval flow did not run as expected: %v", err)
 	}
 }
 
-// TestApprovalDoesNotActivateWhenTheEmailCannotBeSent protects the school from
-// creating an account nobody can enter.
-//
-// SendEmail fails whenever SMTP is unconfigured or down. If the account were
-// activated first, the student would hold a password that was never delivered
-// and that no one -- not the student, not the office -- could read back, because
-// only a bcrypt hash is stored. There is no reissue endpoint, so the only
-// recovery would be to destroy the application and start again.
-//
-// Sending before activating removes that state entirely: on a mail failure
-// nothing has changed, and the office can simply approve again.
-func TestApprovalDoesNotActivateWhenTheEmailCannotBeSent(t *testing.T) {
+// TestAMailOutageDoesNotUndoTheAdmissionDecision is the deliberate replacement for
+// the old rule, under which a mail outage meant nobody could be admitted (brief
+// section 16). The decision stands, the office is told plainly that the student
+// cannot sign in yet, and the link written for the failed message is rolled
+// back: no link exists that nobody received.
+func TestAMailOutageDoesNotUndoTheAdmissionDecision(t *testing.T) {
 	failTestMail(t)
 
 	handler, mock := newMockedRegistrationHandler(t)
 
 	const pendingID = 11
 	expectPendingApplication(mock, pendingID, "ada@example.com")
+	expectApprovalCommitted(mock, pendingID)
+	expectDeliveryStarted(mock, pendingID, "ada@example.com", &hashCapture{})
+	expectDeliveryFailed(mock, pendingID)
 
-	// NOTE: deliberately NO UPDATE is queued. sqlmock matches expectations in
-	// order and ExpectationsWereMet fails on an unused one, so if the handler
-	// wrote to the database after the mail failed, this test fails on the
-	// unexpected statement rather than passing quietly.
-
-	mock.ExpectRollback()
 	rec := approveRequest(handler, "11")
 
-	if rec.Code != http.StatusBadGateway {
-		t.Errorf("approval with a failing mail server returned %d, want %d. Reporting "+
-			"success here would tell the office a student has been admitted when they "+
-			"cannot log in.", rec.Code, http.StatusBadGateway)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the decision was committed but the office was answered %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"notification_status":"failed"`) {
+		t.Errorf("the response does not report the failed delivery: %s", body)
+	}
+	if !strings.Contains(body, "cannot sign in yet") {
+		t.Errorf("the office is not told the consequence of the failure: %s", body)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("the handler touched the database even though the password was never "+
-			"delivered: %v", err)
+		t.Errorf("the failure path did not run as expected: %v", err)
 	}
 }
 
@@ -484,35 +543,30 @@ func TestApprovalRejectsAMalformedIDBeforeTouchingTheDatabase(t *testing.T) {
 	}
 }
 
-// TestTheOneTimePasswordNeverAppearsInTheResponse keeps the credential out of
+// TestTheActivationTokenNeverAppearsInTheResponse keeps the credential out of
 // the one place every proxy between here and the browser would record.
 //
 // The response body lands in access logs and in the browser's network panel.
 // The one-time password belongs in the student's inbox and nowhere else.
-func TestTheOneTimePasswordNeverAppearsInTheResponse(t *testing.T) {
+func TestTheActivationTokenNeverAppearsInTheResponse(t *testing.T) {
 	sent := sealTestMail(t)
 
 	handler, mock := newMockedRegistrationHandler(t)
 
 	const pendingID = 11
 	expectPendingApplication(mock, pendingID, "ada@example.com")
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE students`)).
-		WithArgs(sqlmock.AnyArg(), "admin", pendingID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	mock.ExpectCommit()
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO parent_email_outbox`)).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectApprovalCommitted(mock, pendingID)
+	expectDeliveryStarted(mock, pendingID, "ada@example.com", &hashCapture{})
+	expectDeliverySucceeded(mock, pendingID)
 	rec := approveRequest(handler, "11")
 
 	if len(*sent) != 1 {
 		t.Fatalf("expected one message, got %d", len(*sent))
 	}
-	password := oneTimePasswordFrom(t, (*sent)[0].Body)
+	token := activationTokenFrom(t, (*sent)[0].Body)
 
-	if strings.Contains(rec.Body.String(), password) {
-		t.Errorf("the one-time password was echoed in the HTTP response, where it lands in "+
+	if strings.Contains(rec.Body.String(), token) {
+		t.Errorf("the activation token was echoed in the HTTP response, where it lands in "+
 			"access logs and browser devtools:\n\t%s", rec.Body.String())
 	}
 }

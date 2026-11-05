@@ -1,0 +1,54 @@
+{{define "content"}}{{$d := .Page}}{{$selected := parentSelectedChild $d}}<div class="stack">
+    {{template "notice" (printf "%v · %v" $d.CurrentSession $d.CurrentTerm)}}
+    <section class="card">
+        <h2>My children</h2>
+        {{if $d.Children}}
+        <p>Students linked to this family account. Select a child to view their details.</p>
+        <div class="child-grid" aria-label="Linked children">
+            {{range $d.Children}}{{$active := eq .ID $selected}}
+            <article class="child-card{{if $active}} active{{end}}"{{if $active}} style="border-left: 4px solid var(--gold); background: rgba(0, 32, 69, 0.03)"{{end}}>
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <h3>{{.FullName}}</h3>
+                    {{if $active}}<span class="badge success" style="font-size:0.75rem;padding:2px 8px">Active</span>{{end}}
+                </div>
+                <p>{{.RegNumber}} · {{.Class}}</p>
+                <div class="actions" style="margin-top:10px">
+                    {{if not $active}}<a class="button secondary" href="/parent/dashboard?child_id={{.ID}}">Switch to student</a>{{end}}
+                    <a class="button" href="/parent/result?child_id={{.ID}}">View results</a>
+                </div>
+            </article>
+            {{end}}
+        </div>
+        {{else}}<p>No children are linked to this account. Contact the school office.</p>{{end}}
+    </section>
+    {{if $d.Children}}
+    <section class="card">
+        <h2>Fee summary · {{$d.ChildName}}</h2>
+        <p>Viewing records for {{$d.ChildName}} ({{or $d.ChildClass "Active"}}).</p>
+        <p>{{$d.PaymentStatus}}</p>
+        {{if or (eq (printf "%v" $d.FeeStatus) "PAID") (eq (printf "%v" $d.FeeStatus) "UNPAID")}}
+        <div class="table-scroll" role="region" aria-label="Child fee summary" tabindex="0"><table class="compact"><thead><tr><th scope="col">Metric</th><th scope="col">Amount</th></tr></thead><tbody>
+            <tr><th scope="row">Total due</th><td>{{naira $d.FeeTotalDue}}</td></tr>
+            <tr><th scope="row">Approved paid</th><td>{{naira $d.FeeTotalPaid}}</td></tr>
+            <tr><th scope="row">Outstanding</th><td>{{naira $d.FeeOutstanding}}</td></tr>
+        </tbody></table></div>
+        {{end}}
+    </section>
+    <section class="card">
+        <h2>Recent published results · {{$d.ChildName}}</h2>
+        {{if $d.RecentResults}}
+        <div class="table-scroll" role="region" aria-label="Child recent results" tabindex="0"><table class="compact"><thead><tr><th scope="col">Subject</th><th scope="col">Total</th><th scope="col">Grade</th></tr></thead><tbody>
+            {{range $d.RecentResults}}<tr><th scope="row">{{.Subject}}</th><td>{{.TotalScore}}</td><td>{{.Grade}}</td></tr>
+            {{end}}
+        </tbody></table></div>
+        {{else}}<p>No records to display.</p>{{end}}
+    </section>
+    {{end}}
+    <section class="card">
+        <h2>Quick actions</h2>
+        <div class="actions">
+            <a class="button secondary" href="/parent/result{{if $selected}}?child_id={{$selected}}{{end}}">Child Results</a>
+            <a class="button secondary" href="/parent/news">School News</a>
+        </div>
+    </section>
+</div>{{end}}

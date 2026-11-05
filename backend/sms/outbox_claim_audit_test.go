@@ -6,8 +6,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"net/http"
-	"net/url"
-	"os"
+	"school-backend/internal/testdb"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -40,14 +39,7 @@ func TestDeliveryRequiresExclusiveDurableClaim(t *testing.T) {
 }
 
 func TestConcurrentWorkersClaimOneDatabaseMessage(t *testing.T) {
-	dsn := os.Getenv("RCCU_AUDIT_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("requires disposable local audit database")
-	}
-	u, err := url.Parse(dsn)
-	if err != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") {
-		t.Fatal("local database required")
-	}
+	dsn := testdb.Isolated(t, "RCCU_AUDIT_TEST_DATABASE_URL")
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)

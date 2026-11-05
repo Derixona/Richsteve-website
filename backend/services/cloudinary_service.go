@@ -130,6 +130,18 @@ func NewCloudinaryServiceFromEnv() (*CloudinaryService, error) {
 	}, nil
 }
 
+// CloudinaryMissingVariables names any of the three variables that are unset, for
+// the deployed-environment startup check (audit RSA-004). Names only, never values.
+func CloudinaryMissingVariables() []string {
+	var missing []string
+	for _, name := range []string{envCloudinaryCloudName, envCloudinaryAPIKey, envCloudinaryAPISecret} {
+		if strings.TrimSpace(os.Getenv(name)) == "" {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
 // defaultUploadPrefix is Cloudinary's API host. It is named rather than
 // inlined because the constructor below takes it as a parameter.
 const defaultUploadPrefix = "https://api.cloudinary.com"
@@ -294,6 +306,20 @@ func (s *CloudinaryService) SignedURL(publicID string) (string, error) {
 // decodes every file as an image, so a non-image here means the asset was
 // replaced or the account is misconfigured -- neither is something to pass on.
 func (s *CloudinaryService) Open(ctx context.Context, publicID string) (io.ReadCloser, string, error) {
+	return s.fetch(ctx, publicID, func(contentType string) bool {
+		return strings.HasPrefix(contentType, "image/")
+	})
+}
+
+// OpenDocument is Open for an admission document, which may also be a PDF. It is
+// separate so that the avatar path keeps refusing anything but an image.
+func (s *CloudinaryService) OpenDocument(ctx context.Context, publicID string) (io.ReadCloser, string, error) {
+	return s.fetch(ctx, publicID, func(contentType string) bool {
+		return contentType == "application/pdf" || contentType == "image/jpeg" || contentType == "image/png"
+	})
+}
+
+func (s *CloudinaryService) fetch(ctx context.Context, publicID string, allowed func(string) bool) (io.ReadCloser, string, error) {
 	if s == nil || s.client == nil {
 		return nil, "", fmt.Errorf("cloudinary: not configured")
 	}
@@ -323,7 +349,7 @@ func (s *CloudinaryService) Open(ctx context.Context, publicID string) (io.ReadC
 	}
 
 	contentType := strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])
-	if !strings.HasPrefix(strings.ToLower(contentType), "image/") {
+	if !allowed(strings.ToLower(contentType)) {
 		resp.Body.Close()
 		return nil, "", fmt.Errorf("cloudinary: refusing to proxy content type %q", contentType)
 	}

@@ -92,7 +92,7 @@ func (ns *NotificationService) SendStudentAndParentNotification(studentID int, s
 
 // GetStudentParents retrieves all parent IDs linked to a student
 func (ns *NotificationService) GetStudentParents(studentID int) ([]int, error) {
-	query := "SELECT parent_id FROM parent_children WHERE student_id = $1"
+	query := "SELECT parent_id FROM parent_children WHERE student_id = $1 AND verification_status = 'verified'"
 	rows, err := ns.DB.Query(query, studentID)
 	if err != nil {
 		return nil, fmt.Errorf("query parents: %w", err)

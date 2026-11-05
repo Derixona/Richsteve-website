@@ -106,8 +106,14 @@ func newApprovalTestHandler(t *testing.T) (*PaymentHandler, sqlmock.Sqlmock) {
 // here unless the body happened to say so, and the body in every test below
 // that matters deliberately says something else.
 func expectApprovalDecision(mock sqlmock.Sqlmock, decision string, affected int64) {
-	mock.ExpectExec(`UPDATE payments SET approval_status = \$1, approved_by = \$2, approved_at = NOW\(\) WHERE id = \$3 AND payment_status = 'success' AND approval_status IS DISTINCT FROM \$1`).
-		WithArgs(decision, testAdminID, testApprovalPaymentID).
+	expectApprovalDecisionWithReason(mock, decision, "", affected)
+}
+
+// expectApprovalDecisionWithReason is the same statement, which also writes the
+// decision's history row in the same breath (audit RSA-032).
+func expectApprovalDecisionWithReason(mock sqlmock.Sqlmock, decision, reason string, affected int64) {
+	mock.ExpectExec(`WITH prior AS \( SELECT id, approval_status FROM payments WHERE id = \$3 AND payment_status = 'success' AND approval_status IS DISTINCT FROM \$1::varchar AND \(approval_status = 'pending' OR \$4 <> ''\) FOR UPDATE \), history AS \( INSERT INTO payment_approval_events \(payment_id, previous_status, new_status, decided_by, reason\) SELECT id, approval_status, \$1::varchar, \$2::varchar, \$4 FROM prior \) UPDATE payments p SET approval_status = \$1::varchar, approved_by = \$2::varchar, approved_at = NOW\(\) FROM prior WHERE p.id = prior.id`).
+		WithArgs(decision, testAdminID, testApprovalPaymentID, reason).
 		WillReturnResult(sqlmock.NewResult(0, affected))
 }
 
@@ -509,14 +515,15 @@ func TestARejectedPaymentCanStillBeApproved(t *testing.T) {
 	sent := sealTestMail(t)
 	handler, mock := newApprovalTestHandler(t)
 
-	// The row was rejected earlier; the office has now decided the other way.
-	expectApprovalDecision(mock, models.PaymentApprovalApproved, 1)
+	// The row was rejected earlier; the office has now decided the other way, and
+	// says why, because the history has to explain the reversal.
+	expectApprovalDecisionWithReason(mock, models.PaymentApprovalApproved, "bank confirmed the transfer", 1)
 	expectReceiptReadBack(mock)
 	expectReceiptRecipient(mock)
 
 	rec := httptest.NewRecorder()
 	handler.UpdatePaymentStatus(rec, approvalRequest(t, testApprovalPaymentID, testAdminID, "admin",
-		`{"approval_status":"approved"}`))
+		`{"approval_status":"approved","reason":"bank confirmed the transfer"}`))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("approving a previously rejected payment returned %d, want %d: %s",
@@ -526,6 +533,30 @@ func TestARejectedPaymentCanStillBeApproved(t *testing.T) {
 		t.Fatalf("approving a previously rejected payment sent %d notification(s), want "+
 			"exactly 1 -- rejected -> approved is a real change of state and the family is "+
 			"entitled to hear about it.", len(*sent))
+	}
+}
+
+// TestOverturningADecisionRequiresAReason: without a reason the statement moves no
+// row, nothing is written, and the admin is told what is missing.
+func TestOverturningADecisionRequiresAReason(t *testing.T) {
+	sent := sealTestMail(t)
+	handler, mock := newApprovalTestHandler(t)
+
+	expectApprovalDecision(mock, models.PaymentApprovalRejected, 0)
+	expectDecisionNotApplied(mock, models.PaymentStatusSuccess, models.PaymentApprovalApproved)
+
+	rec := httptest.NewRecorder()
+	handler.UpdatePaymentStatus(rec, approvalRequest(t, testApprovalPaymentID, testAdminID, "admin",
+		`{"approval_status":"rejected"}`))
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("overturning an approval with no reason returned %d, want %d: %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "reason") {
+		t.Errorf("the refusal does not say what is missing: %s", rec.Body.String())
+	}
+	if len(*sent) != 0 {
+		t.Errorf("a refused decision sent %d notification(s)", len(*sent))
 	}
 }
 

@@ -1,0 +1,25 @@
+{{define "content"}}
+<div class="container public-page">
+    <header class="page-title">
+        <p class="eyebrow">Welcome</p>
+        <h1>Activate your account</h1>
+        <p>Choose the password you will use to sign in. Nobody else, including the school, will know it.</p>
+    </header>
+    <section class="card password-recovery-card" data-token-form="/account/activate" data-busy-label="Activating…">
+        <div data-missing-token hidden>
+            {{template "notice-error" "This activation link is incomplete. Use \"Forgot password?\" on the sign-in page, or contact the school office."}}
+            <a class="button secondary" href="/forgot-password">Forgot password</a>
+        </div>
+        <div data-form-error></div>
+        <div data-form-done hidden><div data-done-message></div><a class="button" href="/login">Go to sign in</a></div>
+        <form data-token-fields>
+            <fieldset>
+                <legend class="sr-only">Choose a password</legend>
+                <label class="field"><span id="field-1-label">New password *</span><input name="new_password" type="password" required minlength="8" autocomplete="new-password" aria-labelledby="field-1-label" aria-describedby="field-1-hint"><small id="field-1-hint">At least 8 characters.</small></label>
+                <label class="field"><span id="field-2-label">Confirm password *</span><input name="confirm_password" type="password" required minlength="8" autocomplete="new-password" aria-labelledby="field-2-label"></label>
+                <button type="submit">Activate account</button>
+            </fieldset>
+        </form>
+    </section>
+</div>
+{{end}}

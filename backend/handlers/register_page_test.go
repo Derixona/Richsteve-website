@@ -95,7 +95,7 @@ func TestRegisterPageOffersTheFormWhenTheWindowIsOpenAndAClassExists(t *testing.
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["RegistrationOpen"] != true {
 			t.Error("RegistrationOpen must be true when window is open and classes exist")
 		}
@@ -133,7 +133,7 @@ func TestRegisterPageDoesNotClaimClosedWhenNoClassesExist(t *testing.T) {
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["RegistrationUnavailable"] != true {
 			t.Error("RegistrationUnavailable must be true when no classes exist")
 		}
@@ -166,7 +166,7 @@ func TestRegisterPageSaysClosedWhenTheWindowIsActuallyClosed(t *testing.T) {
 		expectWindow(mock, 3, "2027/2028", false)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["RegistrationOpen"] != false {
 			t.Error("RegistrationOpen must be false when window is closed")
 		}
@@ -192,7 +192,7 @@ func TestRegisterPageSaysClosedBetweenSessions(t *testing.T) {
 		mock.ExpectQuery(regexp.QuoteMeta(registrationWindowSQL)).WillReturnError(sql.ErrNoRows)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["RegistrationOpen"] != false {
 			t.Error("RegistrationOpen must be false when between sessions")
 		}
@@ -221,7 +221,7 @@ func TestRegisterPageReportsAWindowLookupFailureAsUnavailable(t *testing.T) {
 			WillReturnError(errors.New("connection reset by peer"))
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["RegistrationUnavailable"] != true {
 			t.Error("RegistrationUnavailable must be true on database lookup error")
 		}
@@ -250,7 +250,7 @@ func TestRegisterPageReportsAClassLookupFailureAsUnavailable(t *testing.T) {
 		expectWindow(mock, 3, "2027/2028", true)
 	})
 
-	if data, ok := parseReactBootstrap(body); ok {
+	if data, ok := parsePageData(body); ok {
 		if data["RegistrationUnavailable"] != true {
 			t.Error("RegistrationUnavailable must be true on class lookup error")
 		}

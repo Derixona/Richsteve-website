@@ -1,6 +1,9 @@
 package middleware
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -65,6 +68,11 @@ func newLoginThrottle() *loginThrottle {
 
 // allow reports whether this client may attempt a login now.
 func (t *loginThrottle) allow(key string) bool {
+	return t.allowUpTo(key, loginMaxFailures)
+}
+
+// allowUpTo is allow with an explicit limit.
+func (t *loginThrottle) allowUpTo(key string, limit int) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -94,7 +102,7 @@ func (t *loginThrottle) allow(key string) bool {
 		t.clients[key] = kept
 	}
 
-	return len(kept) < loginMaxFailures
+	return len(kept) < limit
 }
 
 // recordFailure notes one failed login from this client.
@@ -229,6 +237,41 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 	return s.ResponseWriter.Write(b)
 }
 
+// loginMaxAccountFailures limits guesses against one account from ANY number of
+// addresses, which the per-address limit cannot see. It is deliberately higher than the
+// per-address limit and expires with the same window: anyone can provoke it for a known
+// account, so it must slow a distributed attack without becoming an easy way to keep
+// someone out for long.
+const loginMaxAccountFailures = 30
+
+// loginAccountKey reads the identifier out of the login body, and puts the body back
+// for the handler. A body that is not JSON yields no key; the address limit still applies.
+func loginAccountKey(r *http.Request) string {
+	if r.Body == nil {
+		return ""
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	if err != nil {
+		return ""
+	}
+	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), r.Body))
+	var creds struct {
+		Email string `json:"email"`
+		ID    string `json:"id"`
+	}
+	if json.Unmarshal(body, &creds) != nil {
+		return ""
+	}
+	identifier := strings.TrimSpace(creds.Email)
+	if identifier == "" {
+		identifier = strings.TrimSpace(creds.ID)
+	}
+	if identifier == "" {
+		return ""
+	}
+	return "account:" + strings.ToLower(identifier)
+}
+
 // LoginRateLimit wraps the login handler with the failed-attempt limiter
 // described above.
 //
@@ -246,9 +289,10 @@ func loginRateLimitWith(throttle *loginThrottle) func(http.Handler) http.Handler
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			key := loginThrottleKey(r)
+			accountKey := loginAccountKey(r)
 
-			if !throttle.allow(key) {
-				log.Printf("login: refusing an attempt from %s; too many failed attempts", key)
+			if !throttle.allow(key) || (accountKey != "" && !throttle.allowUpTo(accountKey, loginMaxAccountFailures)) {
+				log.Printf("event=rate_limited path=%q scope=login", r.URL.Path)
 				w.Header().Set("Retry-After", "900")
 				writeAuthError(w, http.StatusTooManyRequests,
 					"Too many failed sign-in attempts. Please wait a few minutes and try again.")
@@ -265,9 +309,15 @@ func loginRateLimitWith(throttle *loginThrottle) func(http.Handler) http.Handler
 			// that a script cannot probe for free with invalid bodies.
 			if recorder.status >= 200 && recorder.status < 300 {
 				throttle.recordSuccess(key)
+				if accountKey != "" {
+					throttle.recordSuccess(accountKey)
+				}
 				return
 			}
 			throttle.recordFailure(key)
+			if accountKey != "" {
+				throttle.recordFailure(accountKey)
+			}
 		})
 	}
 }

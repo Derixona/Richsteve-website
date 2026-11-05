@@ -23,9 +23,9 @@ type Claims struct {
 }
 
 // jwtSecret reads the signing secret from the environment. Callers must
-// ensure godotenv.Load() has already run (database.ConnectDB does this on
-// startup), and must set a real secret in production -- there is no
-// insecure fallback.
+// ensure the environment has been loaded (main does this on startup), and must
+// set a real secret in production -- there is no insecure fallback. Deployed
+// environments require 32 characters; see ValidateDeploymentConfiguration.
 func jwtSecret() ([]byte, error) {
 	secret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
 	if secret == "" {

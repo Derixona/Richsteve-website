@@ -177,17 +177,12 @@ func TestUploadedAvatarsAreAlsoRefusedByTheFileServerItself(t *testing.T) {
 func TestPublicStaticAssetsAreStillServed(t *testing.T) {
 	r := newRouter(nil)
 
-	reactAsset := "/static/react/"
-	if entries, err := os.ReadDir("../frontend/static/react/assets"); err == nil && len(entries) > 0 {
-		reactAsset = "/static/react/assets/" + entries[0].Name()
-	}
-
 	for _, asset := range []string{
-		reactAsset,
+		"/static/js/public.js",
+		"/static/css/styles.css",
 		"/static/assets/img/default-avatar.svg",
 		"/static/assets/img/Rcculogo.png",
-		"/static/assets/design/login-reference.png",
-		"/static/assets/design/home-reference.png",
+		"/static/assets/img/student_background.jpg",
 	} {
 		t.Run(asset, func(t *testing.T) {
 			onDisk := filepath.Join("..", "frontend", "static", filepath.FromSlash(strings.TrimPrefix(asset, "/static/")))
