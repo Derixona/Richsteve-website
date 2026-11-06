@@ -1,36 +1,69 @@
-{{define "shell"}}<div class="portal">
-<a class="skip" href="#workspace">Skip to content</a>
-<aside class="sidebar" id="portal-sidebar">
-    <a class="brand" href="/{{.Portal.Prefix}}/dashboard"><img src="/static/assets/img/Rcculogo.png" alt=""><strong>Richsteve<br>Academy</strong></a>
+{{define "shell"}}
+<div class="portal">
+  <a class="skip" href="#workspace">Skip to content</a>
+  <aside class="sidebar" id="portal-sidebar">
+    <a class="brand" href="/{{.Portal.Prefix}}/dashboard"
+      ><img src="/static/assets/img/Rcculogo.png" alt="" /><strong
+        >Richsteve<br />Academy</strong
+      ></a
+    >
     <p>Utonkon · Benue State</p>
     <button class="drawer-close secondary" type="button">Close menu</button>
     <nav id="portal-navigation" aria-label="Portal navigation">
-        {{range .Portal.Menu}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Badge}}<span> {{.Badge}}</span>{{end}}</a>
+      {{range .Portal.Menu}}<a
+        href="{{.Href}}"
+        {{if
+        .Current}}
+        aria-current="page"
         {{end}}
+        >{{.Label}}{{if .Badge}}<span> {{.Badge}}</span>{{end}}</a
+      >
+      {{end}}
     </nav>
     <div class="profile-card">
-        {{template "avatar" .Portal.Avatar}}
-        <strong>{{.Page.ProfileName}}</strong>
-        <span>{{.Page.ProfileRoleLabel}}</span>
+      {{template "avatar" .Portal.Avatar}}
+      <strong>{{.Page.ProfileName}}</strong>
+      <span>{{.Page.ProfileRoleLabel}}</span>
     </div>
     <button id="logoutBtn" class="logout" type="button">↪ Logout</button>
-</aside>
-<div class="portal-main">
+  </aside>
+  <div class="portal-main">
     <header class="portal-topbar">
-        <button class="portal-menu secondary" type="button" aria-expanded="false" aria-controls="portal-navigation">Menu</button>
-        <div><strong>School management</strong><p>{{.Page.ProfileRoleLabel}} portal</p></div>
-        <div class="portal-topbar-actions">
-            <button type="button" class="appearance-toggle-btn" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode"></button>
-            {{template "avatar" .Portal.Avatar}}
-        </div>
+      <button
+        class="portal-menu secondary"
+        type="button"
+        aria-expanded="false"
+        aria-controls="portal-navigation"
+      >
+        Menu
+      </button>
+      <div>
+        <strong>School management</strong>
+        <p>{{.Page.ProfileRoleLabel}} portal</p>
+      </div>
+      <div class="portal-topbar-actions">
+        <button
+          type="button"
+          class="appearance-toggle-btn"
+          id="theme-toggle"
+          aria-label="Switch to dark mode"
+          title="Switch to dark mode"
+        ></button>
+        {{template "avatar" .Portal.Avatar}}
+      </div>
     </header>
     <main id="workspace" class="workspace">
-        <p class="eyebrow">{{.Page.ProfileRoleLabel}} / Workspace</p>
-        <h1>{{.Page.Title}}</h1>
-        <div id="portal-error" hidden></div>
-        {{template "content" .}}
-        <p class="portal-foot">Richsteve Academy · Utonkon</p>
+      <p class="eyebrow">{{.Page.ProfileRoleLabel}} / Workspace</p>
+      <h1>{{.Page.Title}}</h1>
+      <div id="portal-error" hidden></div>
+      {{template "content" .}}
+      <p class="portal-foot">Richsteve Academy · Utonkon</p>
     </main>
+  </div>
 </div>
-</div>{{end}}
-{{define "avatar"}}<img class="avatar" src="{{if .}}{{.}}{{else}}/static/assets/img/default-avatar.svg{{end}}" alt="Profile photograph" data-avatar>{{end}}
+{{end}} {{define "avatar"}}<img
+  class="avatar"
+  src="{{if .}}{{.}}{{else}}/static/assets/img/default-avatar.svg{{end}}"
+  alt="Profile photograph"
+  data-avatar
+/>{{end}}

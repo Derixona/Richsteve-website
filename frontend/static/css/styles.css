@@ -141,6 +141,7 @@ textarea:focus-visible {
 .site-header nav a {
   font-size: 0.9rem;
   text-decoration: none;
+  
 }
 .menu-toggle {
   display: none;
@@ -7111,13 +7112,13 @@ form details {
 }
 
 .site-header .brand img {
-  height: 40px !important;
-  width: 40px !important;
+  height: 60px !important;
+  width: 60px !important;
   object-fit: contain !important;
 }
 
 .site-header .brand strong {
-  font-size: 1.18rem !important;
+  font-size: 1.2rem !important;
   line-height: 1.15 !important;
 }
 
@@ -7348,6 +7349,21 @@ form details {
 [data-theme="dark"] .site-header nav.open a:not(.button):hover,
 [data-theme="dark"] .site-header nav.open a:not(.button):focus-visible {
   background: #162a47 !important;
+  color: #fed65b !important;
+}
+
+
+/* Dark mode: white header text */
+[data-theme="dark"] .site-header .brand,
+[data-theme="dark"] .site-header .brand strong,
+[data-theme="dark"] .site-header .brand small,
+[data-theme="dark"] .site-header nav a:not(.button) {
+  color: #ffffff !important;
+}
+
+/* Keep a visible hover colour */
+[data-theme="dark"] .site-header nav a:not(.button):hover,
+[data-theme="dark"] .site-header nav a:not(.button):focus-visible {
   color: #fed65b !important;
 }
 
