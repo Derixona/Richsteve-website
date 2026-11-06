@@ -513,6 +513,9 @@ type historyProfile struct {
 	GuardianPhone        string `json:"guardian_phone"`
 	GuardianRelationship string `json:"guardian_relationship"`
 	Session              string `json:"session"`
+	// AcademicResultOnFile says whether the office can open a document, without
+	// handing the stored path to the page.
+	AcademicResultOnFile bool `json:"academic_result_on_file"`
 }
 
 // historyParent is a guardian linked to the student through parent_children.
@@ -574,7 +577,7 @@ func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http
 		       s.graduated_at, COALESCE(a.name, ''),
 		       s.departed_at, COALESCE(s.departure_reason, ''), COALESCE(s.departure_notes, ''),
 		       COALESCE(s.guardian_name, ''), COALESCE(s.guardian_email, ''),
-		       COALESCE(s.guardian_phone, ''), COALESCE(s.guardian_relationship, ''),
+		       COALESCE(s.guardian_phone, ''), COALESCE(s.guardian_relationship, ''), COALESCE(s.academic_result_path, '') <> '',
 		       COALESCE(s.session, '')
 		FROM students s
 		LEFT JOIN academic_sessions a ON a.id = s.graduation_session_id
@@ -586,7 +589,7 @@ func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http
 		&graduatedAt, &student.GraduationSession,
 		&departedAt, &reason, &student.DepartureNotes,
 		&student.GuardianName, &student.GuardianEmail,
-		&student.GuardianPhone, &student.GuardianRelationship,
+		&student.GuardianPhone, &student.GuardianRelationship, &student.AcademicResultOnFile,
 		&student.Session,
 	); err != nil {
 		if err != sql.ErrNoRows {

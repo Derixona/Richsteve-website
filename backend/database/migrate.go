@@ -18,6 +18,9 @@ import (
 // time cannot apply the same migration concurrently.
 const migrationLockID int64 = 8265104472301
 
+// migrationLockTimeout bounds how long a migration may wait for a table lock.
+const migrationLockTimeout = "15s"
+
 // AppliedMigration describes one row of the schema_migrations bookkeeping table.
 type AppliedMigration struct {
 	Version   string
@@ -258,6 +261,12 @@ func RunMigrationsUpTo(db *sql.DB, targetVersion string) error {
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once the tx is committed
 
+	// A migration that has to wait for a lock would otherwise queue every request behind
+	// it, turning a brief change into an outage. Give up instead: the transaction rolls
+	// back whole, the database is as it was, and the step can be retried.
+	if _, err := tx.Exec(`SET LOCAL lock_timeout = '` + migrationLockTimeout + `'`); err != nil {
+		return fmt.Errorf("set migration lock timeout: %w", err)
+	}
 	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock($1)`, migrationLockID); err != nil {
 		return fmt.Errorf("acquire migration lock: %w", err)
 	}
@@ -348,6 +357,23 @@ func autoMigrateEnabled() bool {
 	return false
 }
 
+// VerifySchemaCurrent is the boot check for a deployed server. It is read-only,
+// and it is what replaces schema changes at startup: a release whose migrations
+// have not been applied refuses to start, so the platform keeps the previous
+// instance serving instead of the new code failing request by request against a
+// schema it does not understand. The error names versions and nothing else.
+func VerifySchemaCurrent(db *sql.DB) error {
+	pending, err := PendingMigrations(db)
+	if err != nil {
+		return fmt.Errorf("could not read the migration ledger: %w", err)
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("%d database migration(s) have not been applied: %s; apply them with the authorized migration step before starting this release",
+			len(pending), strings.Join(pending, ", "))
+	}
+	return nil
+}
+
 // PendingMigrations inspects embedded migrations and reports the versions that have
 // not yet been applied to the database, without executing any schema mutations.
 func PendingMigrations(db *sql.DB) ([]string, error) {
@@ -358,12 +384,10 @@ func PendingMigrations(db *sql.DB) ([]string, error) {
 
 	applied := make(map[string]bool)
 	var exists bool
-	err = db.QueryRow(`
-		SELECT EXISTS (
-			SELECT 1 FROM information_schema.tables 
-			WHERE table_name = 'schema_migrations'
-		)
-	`).Scan(&exists)
+	// to_regclass resolves through the search path, so this asks about the same
+	// table the SELECT below reads. Filtering information_schema by name alone
+	// would also match a schema_migrations in some other schema.
+	err = db.QueryRow(`SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists)
 	if err != nil {
 		return nil, fmt.Errorf("check schema_migrations existence: %w", err)
 	}

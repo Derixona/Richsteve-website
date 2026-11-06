@@ -1,16 +1,15 @@
 package email
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"os"
+	"school-backend/internal/dotenv"
 	"school-backend/models"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/joho/godotenv"
 	"gopkg.in/mail.v2"
 )
 
@@ -37,7 +36,7 @@ const defaultFromName = "Richsteve Academy"
 // packets outright, which no SMTP configuration can work around, and the HTTP
 // transport is what gets mail out there. mailProvider decides which is used.
 func SendEmail(to, subject, body string) error {
-	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := dotenv.Load(); err != nil {
 		return fmt.Errorf("failed to load .env for email config: %w", err)
 	}
 
@@ -148,55 +147,14 @@ func sendViaSMTP(to, subject, body string) error {
 	// 15s is far longer than a healthy SMTP handshake and short enough that a
 	// failure is reported to the caller while the person is still watching.
 	d.Timeout = 15 * time.Second
+	// The default policy is opportunistic, which lets a network attacker strip
+	// TLS and read the activation and reset links this path carries.
+	d.StartTLSPolicy = mail.MandatoryStartTLS
 	if err := d.DialAndSend(m); err != nil {
 		return fmt.Errorf("SMTP send failed: %w", err)
 	}
 	log.Printf("Email sent successfully to %s", to)
 	return nil
-}
-
-func SendWelcomeEmail(student models.Student) error {
-	subject := "Welcome To Richsteve School"
-	passwordLine := ""
-	if strings.TrimSpace(student.TempPassword) != "" {
-		passwordLine = fmt.Sprintf("\nYour temporary password is: %s.\n", student.TempPassword)
-	}
-	body := fmt.Sprintf("Dear %s, Welcome To Richsteve School!\nYour Registration Number is: %s.\nRole: %s%sPlease login and change your password.\nRegards,\nRichsteve School",
-		student.FullName,
-		student.RegNumber,
-		student.Role,
-		passwordLine,
-	)
-	return SendEmail(student.Email, subject, body)
-}
-
-func SendWelcomeEmailToParent(parent models.Parent) error {
-	subject := "Welcome To Richsteve School - Parent Portal"
-	passwordLine := ""
-	if strings.TrimSpace(parent.TempPassword) != "" {
-		passwordLine = fmt.Sprintf("\nTemporary password: %s\n", parent.TempPassword)
-	}
-	body := fmt.Sprintf(
-		"Dear %s,\n\nWelcome to Richsteve School!\n\n"+
-			"Your parent portal account has been created.\n"+
-			"Your child's registration number: %s\n"+
-			"Username: %s%s\n"+
-			"Please login and change your password.\n\n"+
-			"Regards,\nRichsteve School",
-		parent.FullName,
-		parent.ChildRegNumber,
-		parent.UserName,
-		passwordLine,
-	)
-	return SendEmail(parent.Email, subject, body)
-}
-
-func SendOneTimePassword(teacher models.Teacher, tempPassword string) error {
-	subject := "Your One Time Password"
-	body := fmt.Sprintf("Dear %s, your temporary password is: %s.\n Employee Number: %s.\n Subject %s\n Please login and change your password immediately.\nRegards, \nRichsteve", teacher.FullName, tempPassword, teacher.EmployeeNumber, teacher.Subject)
-
-	return SendEmail(teacher.Email, subject, body)
-
 }
 
 func SendPaymentReceipt(student models.Student, payment models.Payment) error {

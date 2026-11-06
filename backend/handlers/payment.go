@@ -127,7 +127,7 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 	case "admin", "staff":
 		// Admins and staff can see every payment.
 	case "parent":
-		query += " WHERE student_id IN (SELECT student_id FROM parent_children WHERE parent_id = $1)"
+		query += " WHERE student_id IN (SELECT student_id FROM parent_children WHERE parent_id = $1 AND verification_status = 'verified')"
 		args = append(args, userID)
 	default:
 		// Students (and any other role) may only see their own payments.
@@ -356,6 +356,19 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 // it is always computed server-side from fee_structures minus whatever has
 // already been paid successfully, so the browser cannot manipulate it.
 func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Request) {
+	// Where Paystack sends the student after they pay. This has to be the origin they
+	// signed in on, because the session cookie is host-only: any other host lands
+	// them logged out straight after paying (audit RSA-010). It is checked first, so
+	// a misconfigured server touches no payment row, and a deployed one never falls
+	// back to a localhost URL.
+	baseURL := helpers.PublicBaseURL()
+	if baseURL == "" {
+		log.Printf("payment: APP_BASE_URL is not set; refusing to start a payment")
+		writeJSONError(w, http.StatusServiceUnavailable, "Online payment is temporarily unavailable. Please contact the school office.")
+		return
+	}
+	callbackURL := baseURL + "/student/payment"
+
 	if h.PaystackService == nil {
 		writeJSONError(w, http.StatusInternalServerError, "Payment gateway is not configured")
 		return
@@ -515,6 +528,7 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// never inherit it: this attempt has not been paid, let alone approved.
 	// Starting it at 'pending' means the only way a row can ever become
 	// 'approved' is the Main Admin putting it there.
+
 	if _, err := h.DB.Exec(
 		"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack')",
 		studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID,
@@ -524,19 +538,6 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Where Paystack sends the student after they pay. In any real deployment
-	// APP_BASE_URL must be set: Paystack has to reach this URL from the public
-	// internet, so the localhost fallback below only ever works in development.
-	// When it is used, it at least points at the port this server actually
-	// listens on (helpers.ServerPort), rather than a hard-coded port that
-	// happened to differ from it.
-	baseURL := strings.TrimSpace(os.Getenv("APP_BASE_URL"))
-	if baseURL == "" {
-		baseURL = helpers.LocalBaseURL()
-		log.Printf("Warning: APP_BASE_URL is not set; using %s for the Paystack callback. "+
-			"Set APP_BASE_URL to the public origin before taking live payments.", baseURL)
-	}
-	callbackURL := strings.TrimRight(baseURL, "/") + "/student/payment"
 
 	// Round rather than truncate when converting to kobo, and use the shared
 	// conversion so this amount and the one VerifyPayment checks against are
@@ -973,6 +974,7 @@ func (h *PaymentHandler) UpdatePaymentStatus(w http.ResponseWriter, r *http.Requ
 
 	var req struct {
 		ApprovalStatus string `json:"approval_status"`
+		Reason         string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -1008,9 +1010,29 @@ func (h *PaymentHandler) UpdatePaymentStatus(w http.ResponseWriter, r *http.Requ
 	//   approved_by is set from the authenticated caller's identity, never from
 	//     the request body. There is no field in the payload a client could use
 	//     to claim it approved something.
-	result, err := h.DB.Exec(
-		"UPDATE payments SET approval_status = $1, approved_by = $2, approved_at = NOW() WHERE id = $3 AND payment_status = 'success' AND approval_status IS DISTINCT FROM $1",
-		decision, userID, paymentID,
+	//
+	// One statement, so the decision and its history row cannot come apart. The
+	// history is append-only (migration 033), and a decision that overturns an
+	// earlier one must say why: approval_status = 'pending' OR a non-empty reason
+	// (audit RSA-032).
+	reason := strings.TrimSpace(req.Reason)
+	if len(reason) > 500 {
+		writeJSONError(w, http.StatusBadRequest, "The reason must be 500 characters or fewer.")
+		return
+	}
+	result, err := h.DB.Exec(`
+		WITH prior AS (
+			SELECT id, approval_status FROM payments
+			WHERE id = $3 AND payment_status = 'success' AND approval_status IS DISTINCT FROM $1::varchar
+			  AND (approval_status = 'pending' OR $4 <> '')
+			FOR UPDATE
+		), history AS (
+			INSERT INTO payment_approval_events (payment_id, previous_status, new_status, decided_by, reason)
+			SELECT id, approval_status, $1::varchar, $2::varchar, $4 FROM prior
+		)
+		UPDATE payments p SET approval_status = $1::varchar, approved_by = $2::varchar, approved_at = NOW()
+		FROM prior WHERE p.id = prior.id`,
+		decision, userID, paymentID, reason,
 	)
 	if err != nil {
 		log.Printf("failed to record the approval decision for payment %s: %v", paymentID, err)
@@ -1040,6 +1062,11 @@ func (h *PaymentHandler) UpdatePaymentStatus(w http.ResponseWriter, r *http.Requ
 			// unpaid attempt being approved into the student's balance.
 			writeJSONError(w, http.StatusConflict,
 				"This payment has not been confirmed by Paystack, so it cannot be approved or rejected.")
+			return
+		case approval != decision:
+			// Only reachable when an earlier decision exists and no reason was given.
+			writeJSONError(w, http.StatusConflict,
+				"This payment has already been decided. Give a reason to change that decision; it is kept on record.")
 			return
 		case approval == decision:
 			// Already in this state. Reported as success rather than as an

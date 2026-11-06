@@ -1,0 +1,57 @@
+{{define "content"}}
+<div class="container">
+    <header class="page-title">
+        <p class="eyebrow">Our community</p>
+        <h1>Share your feedback</h1>
+        <p>Help us improve the Richsteve Academy experience.</p>
+    </header>
+    <section class="card">
+        {{if .Page.Submitted}}
+<div class="notice" tabindex="-1" role="status"><h2>Thank you</h2>{{or .Page.NoticeMessage "Thank you for your feedback."}}</div>
+{{else}}
+<div class="notice">
+            <strong>Your voice matters</strong>
+            <p>You may submit anonymously. Only the main school Admin can review your feedback; this is not a public thread.</p>
+        </div>
+        <form aria-busy="false" id="feedback-form">
+<div data-form-error></div>
+{{if .Page.NoticeMessage}}{{template "notice-error" .Page.NoticeMessage}}{{end}}
+            <fieldset>
+                <legend class="sr-only">Feedback details</legend>
+                <div class="trap" aria-hidden="true">
+                    <label>Website (leave empty)<input tabindex="-1" autocomplete="off" name="website"></label>
+                </div>
+                <input type="hidden" name="form_started" value="{{.Page.FormStarted}}">
+                <div class="form-grid">
+                    <label class="field"><span id="field-1-label">Your Name (optional)</span><input maxlength="120" autocomplete="name" placeholder="Enter your name" aria-labelledby="field-1-label" aria-describedby="field-1-hint" name="name">
+                    <small id="field-1-hint">Maximum 120 characters</small>
+                    </label>
+                    <label class="field"><span id="field-2-label">Your Email (optional)</span><input type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" aria-labelledby="field-2-label" aria-describedby="field-2-hint" name="email">
+                    <small id="field-2-hint">Maximum 254 characters</small>
+                    </label>
+                </div>
+                <label class="field"><span id="field-3-label">Feedback Type</span>
+                <select name="category" aria-labelledby="field-3-label">
+                    {{range .Page.Categories}}<option value="{{.Value}}"{{if eq .Value "general"}} selected{{end}}>{{.Label}}</option>{{end}}
+                </select>
+                </label>
+                <fieldset class="ratings">
+                    <legend>Rating (optional)</legend>
+                    <label><input type="radio" name="rating" checked value=""><span>No rating</span></label>
+                    <label><input type="radio" name="rating" value="1"><span>1</span></label>
+                    <label><input type="radio" name="rating" value="2"><span>2</span></label>
+                    <label><input type="radio" name="rating" value="3"><span>3</span></label>
+                    <label><input type="radio" name="rating" value="4"><span>4</span></label>
+                    <label><input type="radio" name="rating" value="5"><span>5</span></label>
+                </fieldset>
+                <label class="field"><span id="field-4-label">Your Feedback *</span>
+                <textarea name="message" minlength="5" maxlength="4000" required rows="5" placeholder="Tell us what worked well or what we could improve…" aria-labelledby="field-4-label" aria-describedby="field-4-hint"></textarea>
+                <small id="field-4-hint">5–4000 characters · 0 / 4000</small>
+                </label>
+                <button type="submit">Give Feedback</button>
+            </fieldset>
+        </form>
+    {{end}}
+</section>
+</div>
+{{end}}

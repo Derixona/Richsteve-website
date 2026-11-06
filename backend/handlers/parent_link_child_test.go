@@ -84,18 +84,11 @@ func expectNotYetLinked(mock sqlmock.Sqlmock, parentID, studentID int, linked bo
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
 }
 
-// expectLinkInsert is the one write. It goes through ParentService, which
-// re-checks that both rows exist before inserting -- so the two lookups below
-// are expected here rather than being redundant with the ones above.
+// expectLinkInsert is the one write: the handler has already resolved both rows, and
+// the link is recorded as verified by whoever made it.
 func expectLinkInsert(mock sqlmock.Sqlmock, parentID, studentID int) {
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM parents WHERE id = \$1`).
-		WithArgs(parentID).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM students WHERE id = \$1`).
-		WithArgs(studentID).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	mock.ExpectExec(`INSERT INTO parent_children \(parent_id, student_id\) VALUES \(\$1, \$2\) ON CONFLICT \(parent_id, student_id\) DO NOTHING`).
-		WithArgs(parentID, studentID).
+	mock.ExpectExec(`INSERT INTO parent_children \(parent_id, student_id, verification_status, verified_at, verified_by\)`).
+		WithArgs(parentID, studentID, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 }
 

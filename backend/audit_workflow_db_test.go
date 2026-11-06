@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"school-backend/internal/testdb"
 	"strings"
 	"testing"
 	"time"
@@ -68,16 +69,10 @@ func (m *auditMailTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 // Opt-in: creates and drops its own schema, never uses DATABASE_URL or .env.
 // Mail is captured in memory; no provider requests or real messages are sent.
 func TestAuditDatabaseUserJourneys(t *testing.T) {
-	dsn := os.Getenv("RCCU_AUDIT_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set RCCU_AUDIT_TEST_DATABASE_URL to a disposable local PostgreSQL database")
-	}
+	dsn := testdb.Destructive(t, "RCCU_AUDIT_TEST_DATABASE_URL")
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" {
-		t.Fatal("audit harness requires a local disposable database")
 	}
 	control, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -168,7 +163,7 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	if err := db.QueryRow("SELECT id FROM terms WHERE session_id=$1 AND status='active'", sessionID).Scan(&termID); err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"full_name": {"Audit Student"}, "email": {"student@example.invalid"}, "class": {"Primary 1"}, "gender": {"male"}, "role": {"admin"}, "status": {"active"}}
+	form := url.Values{"full_name": {"Audit Student"}, "email": {"student@example.invalid"}, "class": {"Primary 1"}, "gender": {"male"}, "date_of_birth": {"2012-04-01"}, "guardian_name": {"Audit Guardian"}, "guardian_email": {"guardian@example.invalid"}, "guardian_phone": {"08031234567"}, "role": {"admin"}, "status": {"active"}}
 	request("POST", "/register", form.Encode(), "", "application/x-www-form-urlencoded", 201)
 	var studentID int
 	var role, status string
@@ -197,17 +192,18 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 		t.Fatal("concurrent approvals emailed conflicting passwords")
 	}
 
-	otp := ""
-	re := regexp.MustCompile(`One-time password: ([a-f0-9]+)`)
+	activationToken := ""
+	re := regexp.MustCompile(`/activate\?token=([a-f0-9]+)`)
 	for _, m := range mail.messages {
 		if match := re.FindStringSubmatch(m); len(match) > 1 {
-			otp = match[1]
+			activationToken = match[1]
 		}
 	}
-	if otp == "" {
-		t.Fatal("approval did not produce credentials in captured email")
+	if activationToken == "" {
+		t.Fatal("approval did not produce an activation link in captured email")
 	}
-	student := login("student@example.invalid", otp)
+	request("POST", "/account/activate", fmt.Sprintf(`{"token":%q,"new_password":"journey-password"}`, activationToken), "", "application/json", 200)
+	student := login("student@example.invalid", "journey-password")
 	var teacherID, parentID int
 	if err := db.QueryRow("INSERT INTO teachers(full_name,email,employee_number,user_name,password_hashed,is_first_login) VALUES('Audit Teacher','teacher@example.invalid','AUDIT-EMP','audit-teacher',$1,false) RETURNING id", hash).Scan(&teacherID); err != nil {
 		t.Fatal(err)
@@ -224,6 +220,11 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	request("GET", fmt.Sprintf("/student/%d", studentID+100), "", student, "", 403)
 	request("GET", fmt.Sprintf("/result/child-results?child_id=%d", studentID), "", parent, "", 403)
 	exec("INSERT INTO parent_children(parent_id,student_id) VALUES($1,$2)", parentID, studentID)
+	// A link grants nothing until the office verifies it.
+	request("GET", fmt.Sprintf("/result/child-results?child_id=%d", studentID), "", parent, "", 403)
+	verifyBody, _ := json.Marshal(map[string]int{"parent_id": parentID, "student_id": studentID})
+	request("POST", "/parent/verify-link", string(verifyBody), parent, "application/json", 403)
+	request("POST", "/parent/verify-link", string(verifyBody), staff, "application/json", 200)
 	empty := request("GET", "/result/my-results", "", student, "", 200)
 	if strings.Contains(empty.Body.String(), `"grade"`) {
 		t.Fatal("unpublished results visible")
@@ -258,8 +259,12 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	}
 	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 200)
 	pub := fmt.Sprintf(`{"class_id":%d,"session_id":%d,"term_id":%d}`, classID, sessionID, termID)
+	// Publishing belongs to the assigned class teacher alone: not an administrator,
+	// and not a subject teacher who has not been given the class.
 	request("POST", "/result/publish", pub, teacher, "application/json", 403)
-	request("POST", "/result/publish", pub, admin, "application/json", 400)
+	request("POST", "/result/publish", pub, admin, "application/json", 403)
+	exec("INSERT INTO class_teacher_assignments(class_id,teacher_id) VALUES($1,$2)", classID, teacherID)
+	request("POST", "/result/publish", pub, teacher, "application/json", 400)
 	entries = nil
 	for _, id := range subjects {
 		entries = append(entries, map[string]any{"student_id": studentID, "subject_id": id, "ca_score": 25, "exam_score": 60})
@@ -277,13 +282,15 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	entries[0]["ca_score"] = -1
 	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 400)
 	entries[0]["ca_score"] = 25
-	request("POST", "/result/publish", pub, admin, "application/json", 200)
+	request("POST", "/result/publish", pub, teacher, "application/json", 200)
 	result := request("GET", "/result/my-results", "", student, "", 200)
 	if !strings.Contains(result.Body.String(), `"total_score":86`) || !strings.Contains(result.Body.String(), `"grade":"A"`) {
 		t.Fatal("published scores incorrect")
 	}
 	request("GET", fmt.Sprintf("/result/child-results?child_id=%d", studentID), "", parent, "", 200)
 	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 409)
+	// Payments sit behind first-login setup; this journey has finished it.
+	exec("UPDATE students SET is_first_login=FALSE, avatar_path='/static/uploads/avatars/audit.png' WHERE id=$1", studentID)
 	exec("INSERT INTO fee_structures(class_id,session_id,term_id,fee_type,amount) VALUES($1,$2,$3,'School Fees',20000)", classID, sessionID, termID)
 	unpaid := request("GET", "/payment/outstanding", "", student, "", 200)
 	var unpaidData struct {
@@ -347,7 +354,7 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 			{"id": "audit-admin", "password": "audit-password", "role": "admin", "dashboard": "/admin/dashboard", "pages": []string{"/admin/results", "/admin/fees"}},
 			{"id": "audit-staff", "password": "audit-password", "role": "staff", "dashboard": "/admin-staff/dashboard", "pages": []string{"/admin-staff/result-entry"}},
 			{"id": "teacher@example.invalid", "password": "audit-password", "role": "teacher", "dashboard": "/teacher/dashboard", "pages": []string{"/teacher/score-entry"}},
-			{"id": "student@example.invalid", "password": otp, "role": "student", "dashboard": "/student/dashboard", "pages": []string{"/student/result", "/student/payment", "/student/payment-history"}},
+			{"id": "student@example.invalid", "password": "journey-password", "role": "student", "dashboard": "/student/dashboard", "pages": []string{"/student/result", "/student/payment", "/student/payment-history"}},
 			{"id": "parent@example.invalid", "password": "audit-password", "role": "parent", "dashboard": "/parent/dashboard", "pages": []string{"/parent/result", "/parent/children"}},
 		}})
 		output, err := runAuditBrowser(fixture)
@@ -363,20 +370,16 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	request("GET", "/result/sessions", "", teacher, "", 401)
 	request("POST", "/logout", "", student, "", 200)
 	request("GET", "/result/my-results", "", student, "", 401)
-	student = login("student@example.invalid", otp)
+	student = login("student@example.invalid", "journey-password")
 	request("DELETE", fmt.Sprintf("/student/%d", studentID), "", admin, "", 200)
 	request("GET", "/result/my-results", "", student, "", 401)
-	b, _ := json.Marshal(map[string]string{"email": "student@example.invalid", "password": otp})
+	b, _ := json.Marshal(map[string]string{"email": "student@example.invalid", "password": "journey-password"})
 	request("POST", "/login", string(b), "", "application/json", 403)
 	t.Log("real PostgreSQL: migrations/repeat, five-role login/dashboard, invalid login, registration/approval with captured mail, ownership, assignment enforcement, score save/update/validation, incomplete publication refusal, publication/read-only, student/parent viewing, logout and inactive-session denial passed")
 }
 
 func runAuditBrowser(fixture []byte) ([]byte, error) {
-	script := "audit_browser.cjs"
-	if os.Getenv("RCCU_REACT_BROWSER") == "true" {
-		script = "react_browser.cjs"
-	}
-	cmd := exec.Command("node", script)
+	cmd := exec.Command("node", "audit_browser.cjs")
 	cmd.Env = append(os.Environ(), "RCCU_BROWSER_FIXTURE="+string(fixture))
 	return cmd.CombinedOutput()
 }

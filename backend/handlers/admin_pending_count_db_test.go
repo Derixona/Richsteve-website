@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"os"
+	"school-backend/internal/testdb"
 	"strings"
 	"testing"
 
@@ -54,10 +55,7 @@ import (
 func pendingTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 
-	dsn := strings.TrimSpace(os.Getenv("PENDING_TEST_DATABASE_URL"))
-	if dsn == "" {
-		t.Skip("set PENDING_TEST_DATABASE_URL to a throwaway database to run the pending-count scenarios")
-	}
+	dsn := testdb.Isolated(t, "PENDING_TEST_DATABASE_URL")
 
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {

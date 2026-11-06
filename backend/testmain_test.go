@@ -24,6 +24,7 @@ import (
 // helpers.SetBcryptCostForTesting has no configuration path, so nothing outside
 // a test binary can reach it.
 func TestMain(m *testing.M) {
+	os.Setenv("APP_ENV", helpers.EnvTest)
 	restore := helpers.SetBcryptCostForTesting(bcrypt.MinCost)
 	code := m.Run()
 	restore()

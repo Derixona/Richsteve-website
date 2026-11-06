@@ -68,17 +68,14 @@ func TestAHashFailureIsNotReportedAsTheCallersFault(t *testing.T) {
 	}
 }
 
-// TestRegisterParentRefusesAPasswordBcryptCannotHash drives the real handler,
-// because the helper being correct proves nothing about whether the handler
-// calls it. It also pins the status: this path used to answer "Password error"
-// with a 400, and a sibling handler answered the same failure with a 500.
+// TestActivationRefusesAPasswordBcryptCannotHash drives a real handler, because the
+// helper being correct proves nothing about whether the handler calls it. Parent
+// registration used to be the path tested here; the office no longer supplies a
+// password there, so the place a person now chooses one is what has to refuse it.
 //
-// Only the two lookups that precede the hash are expected. sqlmock matches in
-// order and fails on an unexpected call, so if the handler ever hashed first
-// and checked later -- or carried on past the failure and inserted the parent
-// anyway -- that shows up here as an unmet expectation rather than as a
-// passing test.
-func TestRegisterParentRefusesAPasswordBcryptCannotHash(t *testing.T) {
+// No database expectation is queued: an unusable password must be refused before the
+// activation token is spent.
+func TestActivationRefusesAPasswordBcryptCannotHash(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock.New: %v", err)
@@ -90,29 +87,12 @@ func TestRegisterParentRefusesAPasswordBcryptCannotHash(t *testing.T) {
 		db.Close()
 	})
 
-	handler := &ParentHandler{DB: db}
-
-	mock.ExpectQuery(`SELECT id FROM students WHERE reg_number = \$1`).
-		WithArgs("RCCU/2026/00001").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
-	// No parent holds this email, so registration proceeds to the hash. The
-	// lookup returns the parent's id rather than a count now, because the id is
-	// what the "this parent already exists" branch needs in order to link another
-	// child to their account; no rows is still the "not registered yet" answer.
-	mock.ExpectQuery(`SELECT id FROM parents WHERE email = \$1 OR user_name = \$1`).
-		WithArgs("ada@example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	body := fmt.Sprintf(`{"full_name":"Ada Okoro","phone_number":"08030000000",`+
-		`"email":"ada@example.com","password":%q,"child_reg_number":"RCCU/2026/00001"}`,
-		tooLongPassword)
-
-	req := httptest.NewRequest(http.MethodPost, "/parent/register", strings.NewReader(body))
+	body := fmt.Sprintf(`{"token":"t","new_password":%q}`, tooLongPassword)
 	rec := httptest.NewRecorder()
-	handler.RegisterParent(rec, req)
+	NewAccountActivationHandler(db).CompleteActivation(rec, httptest.NewRequest(http.MethodPost, "/account/activate", strings.NewReader(body)))
 
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("registering with a %d-byte password was answered %d, want %d: %s",
+		t.Fatalf("activating with a %d-byte password was answered %d, want %d: %s",
 			len(tooLongPassword), rec.Code, http.StatusBadRequest, rec.Body.String())
 	}
 	if got := rec.Body.String(); !strings.Contains(got, "72") {

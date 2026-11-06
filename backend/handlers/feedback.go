@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -212,27 +211,13 @@ func (t *feedbackThrottle) recordStored(key string) {
 
 // clientKey identifies the submitting client for rate limiting.
 //
-// IT USES RemoteAddr AND DELIBERATELY NOT X-Forwarded-For. That header is
-// supplied by the client unless a trusted proxy rewrites it, so reading it
-// would let a spammer bypass the limit entirely by inventing a new value on
-// every request -- a rate limiter keyed on attacker-controlled input is not a
-// rate limiter. RemoteAddr is the actual peer address of the TCP connection
-// and cannot be forged from the far end. A deployment that puts this server
-// behind a reverse proxy would want to read the header the proxy sets, but
-// only after confirming the proxy is the one setting it; that is a deployment
-// decision, not a default.
+// It is the shared proxy-aware address (middleware.ClientAddress). This used to be the
+// bare peer address, which behind Render is the load balancer for everybody, so one
+// visitor's submissions counted against every other visitor's. Forwarding headers are
+// only believed when the direct peer is a private address, so a client on the public
+// internet still cannot pick its own key.
 func clientKey(r *http.Request) string {
-	remote := strings.TrimSpace(r.RemoteAddr)
-	if remote == "" {
-		// No peer address at all (a synthetic request in a test). Grouping
-		// these under one key keeps the limiter working rather than silently
-		// exempting them.
-		return "unknown"
-	}
-	if host, _, err := net.SplitHostPort(remote); err == nil {
-		return host
-	}
-	return remote
+	return middleware.ClientAddress(r)
 }
 
 // ---------------------------------------------------------------------------

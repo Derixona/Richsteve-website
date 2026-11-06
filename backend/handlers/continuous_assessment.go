@@ -352,22 +352,22 @@ func (h *ContinuousAssessmentHandler) SaveStudentCAScore(w http.ResponseWriter, 
 
 	_, err = h.DB.Exec(`
 		INSERT INTO results (
-			student_id, student_reg_number, student_name, class, subject,
+			student_id, student_reg_number, class, subject,
 			ca_score, exam_score, total_score, grade, remark, session, term,
 			is_published, entered_by, updated_by, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5,
-			$6, $7, $8, $9, $10, $11, $12,
-			FALSE, $13, $13, NOW()
+			$1, $2, $3, $4,
+			$5, $6, $7, $8, $9, $10, $11,
+			FALSE, $12, $12, NOW()
 		)
 		ON CONFLICT (student_id, subject, session, term) DO UPDATE SET
 			ca_score   = EXCLUDED.ca_score,
 			total_score = EXCLUDED.ca_score + results.exam_score,
-			grade      = $9,
-			remark     = $10,
-			updated_by = $13,
+			grade      = $8,
+			remark     = $9,
+			updated_by = $12,
 			updated_at = NOW()
-	`, req.StudentID, regNumber, studentName, className, subjectName,
+	`, req.StudentID, regNumber, className, subjectName,
 		req.CAScore, existingExam, totalScore, grade, remark, sessionName, termName,
 		teacherName,
 	)

@@ -1,0 +1,52 @@
+{{define "content"}}
+<div class="container public-page">
+    <div class="reveal-wrap reveal-fade-up">
+        <header class="page-title">
+            <p class="eyebrow">Get in Touch</p>
+            <h1>Contact Richsteve Academy</h1>
+            <p>We welcome inquiries regarding admissions, student academics, and campus visits.</p>
+        </header>
+    </div>
+    <div class="reveal-wrap reveal-fade-up">
+        <section class="split public-page-split">
+            <article class="card public-content-card">
+                <h2>School Office Details</h2>
+                <p><strong>Richsteve Academy Nursery/Primary Comprehensive College</strong></p>
+                <p>Utonkon, Ado Local Government Area, Benue State, Nigeria.</p>
+                <div class="contact-info-list" style="margin-top:24px">
+                    <div class="field">
+                        <span>Official Telephone</span><a href="tel:+2348065599250" style="font-size:1.1rem;font-weight:600">+234-806-559-9250</a>
+                    </div>
+                    <div class="field">
+                        <span>Official Email</span><a href="{{.ContactMailto}}" style="font-size:1.1rem;font-weight:600">{{.Page.ContactEmail}}</a>
+                    </div>
+                    <div class="field">
+                        <span>Office Hours</span>
+                        <p style="margin:0">Monday – Friday: 8:00 AM – 3:30 PM</p>
+                    </div>
+                </div>
+                <div class="actions" style="margin-top:24px">
+                    <a class="button" href="/apply">Apply Online</a><a class="button secondary" href="/feedback">Send Feedback or Inquiry</a>
+                </div>
+            </article>
+            <article class="sticky-paper-card card contact-location-card" style="--paper-rotate:1.5deg">
+                <div class="sticky-pushpin pin-top-center" aria-hidden="true">
+                    <svg width="28" height="32" viewBox="0 0 28 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <ellipse cx="14" cy="28" rx="8" ry="3" fill="rgba(0, 32, 69, 0.22)"></ellipse>
+                        <path d="M14 18L14 27" stroke="#71717A" stroke-width="2" stroke-linecap="round"></path>
+                        <ellipse cx="14" cy="18" rx="7" ry="2.5" fill="#DDAF1F"></ellipse>
+                        <path d="M9 12C9 14.5 10 18 14 18C18 18 19 14.5 19 12L9 12Z" fill="#FED65B"></path>
+                        <circle cx="14" cy="10" r="7.5" fill="#FED65B"></circle>
+                        <ellipse cx="12" cy="7.5" rx="3" ry="2" fill="#FFF5D1" opacity="0.85"></ellipse>
+                    </svg>
+                </div>
+                <div class="sticky-paper-content">
+                    <h3>Campus Location</h3>
+                    <p>Richsteve Academy is located in Utonkon, Ado L.G.A., Benue State.</p>
+                    <a class="button secondary" href="https://maps.app.goo.gl/nqs42eWhcjiyyMsu9" target="_blank" rel="noopener noreferrer">Open School Location in Google Maps ↗</a>
+                </div>
+            </article>
+        </section>
+    </div>
+</div>
+{{end}}

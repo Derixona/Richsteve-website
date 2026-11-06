@@ -23,7 +23,7 @@ func (ps *ParentService) GetParentChildren(parentID int) ([]models.Student, erro
 		SELECT s.id, s.full_name, s.email, s.class, s.session, s.reg_number, s.phone_number,
 		       s.user_name, s.role, s.is_first_login, s.created_at, s.avatar_path
 		FROM students s
-		JOIN parent_children pc ON s.id = pc.student_id
+		JOIN parent_children pc ON s.id = pc.student_id AND pc.verification_status = 'verified'
 		WHERE pc.parent_id = $1 AND s.is_active = TRUE
 		ORDER BY s.full_name
 	`
@@ -77,6 +77,26 @@ func (ps *ParentService) LinkParentToStudent(parentID, studentID int) error {
 		return fmt.Errorf("link parent to student: %w", err)
 	}
 
+	return nil
+}
+
+// LinkVerifiedParentToStudent records a link the school office has verified, saying who
+// verified it. A link that already exists but was never verified becomes verified.
+//
+// verification_status is what grants a parent access to a student's records, and until
+// this existed nothing ever set it: every link stayed 'pending_verification', so no
+// parent's dashboard could show a child (RSA-041).
+func (ps *ParentService) LinkVerifiedParentToStudent(parentID, studentID int, verifiedBy string) error {
+	_, err := ps.DB.Exec(`
+		INSERT INTO parent_children (parent_id, student_id, verification_status, verified_at, verified_by)
+		VALUES ($1, $2, 'verified', NOW(), $3)
+		ON CONFLICT (parent_id, student_id) DO UPDATE
+		SET verification_status = 'verified', verified_at = NOW(), verified_by = EXCLUDED.verified_by
+		WHERE parent_children.verification_status <> 'verified'`,
+		parentID, studentID, verifiedBy)
+	if err != nil {
+		return fmt.Errorf("verify parent link: %w", err)
+	}
 	return nil
 }
 
@@ -148,7 +168,7 @@ func (ps *ParentService) GetAllStudentParents(studentID int) ([]models.Parent, e
 		SELECT p.id, p.full_name, p.email, p.phone_number, p.user_name, p.role, p.is_first_login, p.created_at, p.sms_consent
 		FROM parents p
 		JOIN parent_children pc ON p.id = pc.parent_id
-		WHERE pc.student_id = $1 AND p.is_active = TRUE
+		WHERE pc.student_id = $1 AND p.is_active = TRUE AND pc.verification_status = 'verified'
 		ORDER BY p.full_name
 	`
 

@@ -23,3 +23,5 @@
 frontend/static/uploads/
 .env.*
 !.env.example
+!.env.production.example
+!backend/.env.production.example

@@ -29,6 +29,11 @@ const maxAvatarUploadBytes = 5 << 20
 // boundaries.
 const maxAvatarUploadBodyBytes = maxAvatarUploadBytes + (1 << 20)
 
+// maxRegistrationBodyBytes caps the public application, which carries TWO files
+// (passport and academic result), each allowed the full 5 MB. Sharing the
+// one-file cap meant two legal files were refused with "Invalid registration form".
+const maxRegistrationBodyBytes = 2*maxAvatarUploadBytes + (1 << 20)
+
 // capAvatarUploadBody bounds the request body before any multipart parsing
 // happens. Call it as the first statement of an upload handler.
 //

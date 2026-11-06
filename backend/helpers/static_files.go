@@ -109,3 +109,15 @@ func dirHasNoIndex(root, requestPath string) bool {
 	index, err := os.Stat(filepath.Join(onDisk, "index.html"))
 	return err != nil || index.IsDir()
 }
+
+// RevalidateCode makes browsers ask before reusing a stylesheet or script. Those files
+// keep the same names between deploys, so without this a browser could pair a new page
+// with an old script. A file that has not changed still costs only a 304.
+func RevalidateCode(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "js/") || strings.HasPrefix(r.URL.Path, "css/") {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		next.ServeHTTP(w, r)
+	})
+}

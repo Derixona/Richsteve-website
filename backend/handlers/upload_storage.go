@@ -2,15 +2,21 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
+	"school-backend/helpers"
 	"school-backend/services"
 )
 
@@ -34,6 +40,9 @@ import (
 // Render start command, which must run from there so that this and
 // ../frontend/templates both resolve).
 const defaultUploadsDir = "../frontend/static/uploads"
+
+// uploadCleanupTimeout bounds a best-effort removal of a stored file.
+const uploadCleanupTimeout = 15 * time.Second
 
 // uploadsURLPath, the URL prefix every upload stores on the account row, is
 // declared in avatars.go -- the handler that answers it. Both files need it,
@@ -154,6 +163,10 @@ func CloudinaryPublicID(storedPath string) (string, bool) {
 // The storage decision
 // ---------------------------------------------------------------------------
 
+// ErrDurableStorageUnavailable is the refusal to write an upload anywhere that
+// would not survive a restart.
+var ErrDurableStorageUnavailable = errors.New("upload: durable storage is not configured")
+
 // StoreUpload writes an uploaded file and returns the "/static/uploads/..."
 // path to record on the account row.
 //
@@ -188,6 +201,12 @@ func StoreUpload(ctx context.Context, subdir, filename string, r io.Reader) (str
 	if cloudinaryErr != nil {
 		return "", fmt.Errorf("upload storage is misconfigured; contact the school office")
 	}
+	// Local disk is for an explicitly local environment only. On a deployed
+	// service it would report success and then lose the file at the next restart
+	// (audit RSA-004), so the upload is refused instead.
+	if !helpers.IsLocalEnvironment() {
+		return "", ErrDurableStorageUnavailable
+	}
 
 	dir := uploadSubdir(subdir)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -209,4 +228,91 @@ func StoreUpload(ctx context.Context, subdir, filename string, r io.Reader) (str
 	}
 
 	return storedPath, nil
+}
+
+// DeleteUpload removes a stored upload from whichever store holds it. A file
+// that is already gone is not an error.
+func DeleteUpload(ctx context.Context, storedPath string) error {
+	publicID, ok := CloudinaryPublicID(storedPath)
+	if !ok {
+		return fmt.Errorf("upload: %q is not a stored upload path", storedPath)
+	}
+	if svc := cloudinaryForUploads(); svc != nil {
+		return svc.Delete(ctx, publicID)
+	}
+	root := filepath.Clean(UploadsDir())
+	onDisk := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(path.Clean(storedPath), uploadsURLPath)))
+	if !strings.HasPrefix(onDisk, root+string(filepath.Separator)) {
+		return fmt.Errorf("upload: %q is outside the upload root", storedPath)
+	}
+	if err := os.Remove(onDisk); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// deleteUploadQuietly is cleanup that must not change the outcome of the request
+// it runs in. It runs detached from the request's context, because the commonest
+// reason to clean up is that the request has just failed.
+func deleteUploadQuietly(ctx context.Context, storedPath string) {
+	if strings.TrimSpace(storedPath) == "" {
+		return
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), uploadCleanupTimeout)
+	defer cancel()
+	if err := DeleteUpload(cleanupCtx, storedPath); err != nil {
+		log.Printf("upload: could not remove %q: %v", storedPath, err)
+	}
+}
+
+// uploadToken is the unguessable part of a stored file name. Names that carry an
+// id and a timestamp can be enumerated; this cannot.
+func uploadToken() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// storePublicImage handles an administrator's upload of a photograph that will
+// be shown publicly once something published names it. It writes its own error
+// response and reports false on failure.
+func storePublicImage(w http.ResponseWriter, r *http.Request, subdir, prefix string) (string, bool) {
+	capAvatarUploadBody(w, r)
+	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
+		if isBodyTooLarge(err) {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "The photograph must be 5 MB or smaller")
+			return "", false
+		}
+		writeJSONError(w, http.StatusBadRequest, "Invalid upload")
+		return "", false
+	}
+	file, header, err := r.FormFile("photo")
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Choose a photograph to upload")
+		return "", false
+	}
+	defer file.Close()
+	if header.Size > maxAvatarUploadBytes {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "The photograph must be 5 MB or smaller")
+		return "", false
+	}
+	if err := validateAvatarFile(file, header.Filename); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return "", false
+	}
+	token, err := uploadToken()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "The photograph could not be saved")
+		return "", false
+	}
+	filename := fmt.Sprintf("%s_%s%s", prefix, token, strings.ToLower(filepath.Ext(header.Filename)))
+	stored, err := StoreUpload(r.Context(), subdir, filename, file)
+	if err != nil {
+		log.Printf("upload: storing a %s photograph failed: %v", subdir, err)
+		writeJSONError(w, http.StatusServiceUnavailable, "The photograph could not be saved. Nothing was changed; please try again.")
+		return "", false
+	}
+	return stored, true
 }

@@ -36,6 +36,9 @@ import (
 // Setting it once before m.Run means it is written before any test goroutine
 // exists and read-only for the rest of the run.
 func TestMain(m *testing.M) {
+	// Tests that store uploads write to a temporary local root, which is only allowed
+	// in an explicitly local environment. A test of the deployed behaviour sets its own.
+	os.Setenv("APP_ENV", helpers.EnvTest)
 	restore := helpers.SetBcryptCostForTesting(bcrypt.MinCost)
 	code := m.Run()
 	restore()

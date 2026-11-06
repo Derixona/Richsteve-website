@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 )
@@ -29,9 +28,9 @@ func EnsureSessionTable() error {
 		return fmt.Errorf("session database is not configured")
 	}
 
-	// In production, database schema changes must be applied via explicit, controlled
-	// migrations rather than silent runtime fallback DDL.
-	if os.Getenv("DISABLE_RUNTIME_SCHEMA_FALLBACK") == "true" || os.Getenv("APP_ENV") == "production" {
+	// Outside an explicitly local environment, schema changes come only from the
+	// explicit migration step, never from a server starting up.
+	if !RuntimeSchemaFallbackEnabled() {
 		return nil
 	}
 

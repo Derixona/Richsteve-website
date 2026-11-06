@@ -1,0 +1,58 @@
+# Runs on every push and pull request. It uses its own throwaway PostgreSQL service
+# and holds no secrets, so it cannot reach the school's database or any provider.
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: rccu_test
+          POSTGRES_PASSWORD: rccu_test
+          POSTGRES_DB: rccu_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rccu_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      - name: Unit tests (no database)
+        run: go test -count=1 ./...
+      - name: Integration tests (throwaway database)
+        env:
+          RCCU_ALLOW_DESTRUCTIVE_DB_TESTS: "1"
+          RCCU_MIGRATION_TEST_DATABASE_URL: postgres://rccu_test:rccu_test@127.0.0.1:5432/rccu_test?sslmode=disable
+          RCCU_AUDIT_TEST_DATABASE_URL: postgres://rccu_test:rccu_test@127.0.0.1:5432/rccu_test?sslmode=disable
+          PENDING_TEST_DATABASE_URL: postgres://rccu_test:rccu_test@127.0.0.1:5432/rccu_test?sslmode=disable
+          FEE_TEST_DATABASE_URL: postgres://rccu_test:rccu_test@127.0.0.1:5432/rccu_test?sslmode=disable
+          REGNUMBER_TEST_DATABASE_URL: postgres://rccu_test:rccu_test@127.0.0.1:5432/rccu_test?sslmode=disable
+        run: go test -count=1 -p 1 ./...
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No install or build step: the tests have no dependencies and the frontend ships as written.
+      - run: node --test frontend/tests/*.test.mjs

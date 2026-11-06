@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" role="img" aria-label="Richsteve Academy crown emblem">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#002045"/>
+      <stop offset="1" stop-color="#0b3a6e"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="1000" fill="url(#bg)"/>
+  <circle cx="400" cy="440" r="240" fill="none" stroke="#FED65B" stroke-opacity="0.25" stroke-width="6"/>
+  <path d="M240 540 L210 340 L320 430 L400 290 L480 430 L590 340 L560 540 Z" fill="#FED65B"/>
+  <rect x="240" y="560" width="320" height="34" rx="8" fill="#FED65B"/>
+</svg>
