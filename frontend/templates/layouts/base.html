@@ -1,34 +1,80 @@
 {{define "base"}}<!doctype html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#002045">
-<title>{{.Meta.Title}} · Richsteve Academy</title>
-{{if .Meta.Description}}<meta name="description" content="{{.Meta.Description}}">
-{{end}}{{if .Meta.Canonical}}<link rel="canonical" href="{{.Meta.Canonical}}">
-{{end}}<link rel="icon" href="/static/assets/img/Rcculogo.png">
-<script>try{var pref=localStorage.getItem('rccu-theme-preference')||localStorage.getItem('rccu-dashboard-theme');var dark=false;if(pref==='dark'){dark=true;}else if(pref==='light'){dark=false;}else{dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;}document.documentElement.setAttribute('data-theme',dark?'dark':'light');}catch(e){}</script>
-<link rel="stylesheet" href="/static/css/styles.css">
-{{if eq .Entry "public"}}<link rel="modulepreload" href="/static/js/public.js">
-<link rel="modulepreload" href="/static/js/core/dom.js">
-<link rel="modulepreload" href="/static/js/core/page.js">
-<link rel="modulepreload" href="/static/js/core/theme.js">
-<link rel="modulepreload" href="/static/js/components/reveal.js">
-<link rel="modulepreload" href="/static/js/components/slideshow.js">
-{{else}}<link rel="modulepreload" href="/static/js/portal.js">
-<link rel="modulepreload" href="/static/js/core/dom.js">
-<link rel="modulepreload" href="/static/js/core/page.js">
-<link rel="modulepreload" href="/static/js/core/theme.js">
-<link rel="modulepreload" href="/static/js/core/api.js">
-<link rel="modulepreload" href="/static/js/core/ui.js">
-{{end}}<noscript><style>.reveal-wrap{opacity:1!important;transform:none!important}</style></noscript>
-</head>
-<body data-page="{{.PageID}}"{{if .Module}} data-module="{{.Module}}"{{end}}>
-<div id="root">{{template "shell" .}}</div>
-<script id="rccu-page" type="application/json">{{.Page}}</script>
-<noscript><p class="container">Some parts of this website need JavaScript. Please enable it to sign in, apply or use your portal.</p></noscript>
-<script type="module" src="/static/js/{{.Entry}}.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#002045" />
+    <title>{{.Meta.Title}} · Richsteve Academy</title>
+    {{if .Meta.Description}}
+    <meta name="description" content="{{.Meta.Description}}" />
+    {{end}}{{if .Meta.Canonical}}
+    <link rel="canonical" href="{{.Meta.Canonical}}" />
+    {{end}}
+    <link rel="icon" href="/static/assets/img/Rcculogo.png" />
+    <script>
+      try {
+        var pref =
+          localStorage.getItem("rccu-theme-preference") ||
+          localStorage.getItem("rccu-dashboard-theme");
+        var dark = false;
+        if (pref === "dark") {
+          dark = true;
+        } else if (pref === "light") {
+          dark = false;
+        } else {
+          dark =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+        }
+        document.documentElement.setAttribute(
+          "data-theme",
+          dark ? "dark" : "light",
+        );
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="/static/css/styles.css" />
+    {{if eq .Entry "public"}}
+    <link rel="modulepreload" href="/static/js/public.js" />
+    <link rel="modulepreload" href="/static/js/core/dom.js" />
+    <link rel="modulepreload" href="/static/js/core/page.js" />
+    <link rel="modulepreload" href="/static/js/core/theme.js" />
+    <link rel="modulepreload" href="/static/js/components/reveal.js" />
+    <link rel="modulepreload" href="/static/js/components/slideshow.js" />
+    {{else}}
+    <link rel="modulepreload" href="/static/js/portal.js" />
+    <link rel="modulepreload" href="/static/js/core/dom.js" />
+    <link rel="modulepreload" href="/static/js/core/page.js" />
+    <link rel="modulepreload" href="/static/js/core/theme.js" />
+    <link rel="modulepreload" href="/static/js/core/api.js" />
+    <link rel="modulepreload" href="/static/js/core/ui.js" />
+    {{end}}
+    <noscript
+      ><style>
+        .reveal-wrap {
+          opacity: 1 !important;
+          transform: none !important;
+        }
+      </style></noscript
+    >
+  </head>
+  <body
+    data-page="{{.PageID}}"
+    {{if
+    .Module}}
+    data-module="{{.Module}}"
+    {{end}}
+  >
+    <div id="root">{{template "shell" .}}</div>
+    <script id="rccu-page" type="application/json">
+      {{.Page}}
+    </script>
+    <noscript
+      ><p class="container">
+        Some parts of this website need JavaScript. Please enable it to sign in,
+        apply or use your portal.
+      </p></noscript
+    >
+    <script type="module" src="/static/js/{{.Entry}}.js"></script>
+  </body>
 </html>
 {{end}}
