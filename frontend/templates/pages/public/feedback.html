@@ -13,7 +13,7 @@
             <strong>Your voice matters</strong>
             <p>You may submit anonymously. Only the main school Admin can review your feedback; this is not a public thread.</p>
         </div>
-        <form aria-busy="false" id="feedback-form">
+        <form method="post" action="/feedback" aria-busy="false" id="feedback-form">
 <div data-form-error></div>
 {{if .Page.NoticeMessage}}{{template "notice-error" .Page.NoticeMessage}}{{end}}
             <fieldset>
@@ -48,7 +48,7 @@
                 <textarea name="message" minlength="5" maxlength="4000" required rows="5" placeholder="Tell us what worked well or what we could improve…" aria-labelledby="field-4-label" aria-describedby="field-4-hint"></textarea>
                 <small id="field-4-hint">5–4000 characters · 0 / 4000</small>
                 </label>
-                <button type="submit">Give Feedback</button>
+                <button type="submit" disabled>Give Feedback</button><noscript><button type="submit">Give Feedback</button></noscript>
             </fieldset>
         </form>
     {{end}}

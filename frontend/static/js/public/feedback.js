@@ -31,9 +31,15 @@ export function init() {
             show(errorSlot, ErrorNotice(error.message));
             fieldset.disabled = false;
             button.textContent = 'Give Feedback';
+            button.disabled = false;
+            button.removeAttribute('disabled');
             form.setAttribute('aria-busy', 'false');
         } finally {
             busy = false;
         }
     });
+    if (button) {
+        button.disabled = false;
+        button.removeAttribute('disabled');
+    }
 }
