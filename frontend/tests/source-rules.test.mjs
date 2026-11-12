@@ -86,3 +86,28 @@ test('every image a template names exists', () => {
         }
     }
 });
+
+test('every sensitive form explicitly declares method="post" and an action attribute (BUG-001)', () => {
+    let formCount = 0;
+    for (const file of templates) {
+        const text = read(file);
+        for (const match of text.matchAll(/<form\b([^>]*)>/gi)) {
+            formCount++;
+            const attrs = match[1];
+            assert.match(attrs, /\bmethod\s*=\s*["']post["']/i, `${file}: <form> missing method="post"`);
+            assert.match(attrs, /\baction\s*=\s*["'][^"']+["']/i, `${file}: <form> missing action attribute`);
+        }
+    }
+    assert.ok(formCount >= 6, `expected at least 6 forms across templates, found ${formCount}`);
+});
+
+test('javascript-dependent forms have initially disabled submit buttons', () => {
+    const jsDependent = ['login.html', 'forgot-password.html', 'reset-password.html', 'activate.html', 'apply.html'];
+    for (const file of templates) {
+        if (!jsDependent.some(name => file.endsWith(name))) continue;
+        const text = read(file);
+        const submitBtn = text.match(/<button\b([^>]*\btype\s*=\s*["']submit["'][^>]*)>/i);
+        assert.ok(submitBtn, `${file} missing submit button`);
+        assert.match(submitBtn[1], /\bdisabled\b/i, `${file}: submit button must be disabled until script initializes`);
+    }
+});

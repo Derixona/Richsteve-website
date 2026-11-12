@@ -78,7 +78,8 @@ export function init() {
     const fieldset = $('fieldset', form);
     const errorSlot = $('[data-form-error]', form);
     const statusSlot = $('[data-upload-status]', form);
-    const button = actionButton($('.liquid-gold-btn', form), { loadingText: 'Submitting...', successText: 'Registration Submitted' });
+    const submitBtn = $('.liquid-gold-btn', form);
+    const button = actionButton(submitBtn, { loadingText: 'Submitting...', successText: 'Registration Submitted' });
     const field = name => form.elements[name];
     let busy = false, finished = false;
 
@@ -201,6 +202,10 @@ export function init() {
             showError(error.message);
             button.setBusy(false);
             fieldset.disabled = false;
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.removeAttribute('disabled');
+            }
             form.setAttribute('aria-busy', 'false');
             update(); // the fieldset re-enabled everything, including hidden conditional fields
         } finally {
@@ -208,4 +213,8 @@ export function init() {
         }
     });
     update();
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.removeAttribute('disabled');
+    }
 }

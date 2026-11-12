@@ -11,9 +11,10 @@ export function init() {
     initTypewriter($('.typewriter-heading'));
     const form = $('#login-form');
     if (!form) return;
+    const submitBtn = $('.liquid-gold-btn', form);
     const fieldset = $('fieldset', form);
     const errorSlot = $('[data-form-error]', form);
-    const button = actionButton($('.liquid-gold-btn', form), { loadingText: 'Signing In...', successText: 'Login Successful' });
+    const button = actionButton(submitBtn, { loadingText: 'Signing In...', successText: 'Login Successful' });
     const password = $('#password', form);
     const toggle = $('.auth-toggle-btn', form);
     toggle.addEventListener('click', () => {
@@ -46,8 +47,16 @@ export function init() {
             form.setAttribute('aria-busy', 'false');
             fieldset.disabled = false;
             button.setBusy(false);
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.removeAttribute('disabled');
+            }
             show(errorSlot, ErrorNotice(error.message));
             button.shake();
         }
     });
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.removeAttribute('disabled');
+    }
 }

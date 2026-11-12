@@ -25,10 +25,16 @@ export function initForgot() {
             show(errorSlot, ErrorNotice(error.message));
             fieldset.disabled = false;
             button.textContent = 'Send reset link';
+            button.disabled = false;
+            button.removeAttribute('disabled');
         } finally {
             busy = false;
         }
     });
+    if (button) {
+        button.disabled = false;
+        button.removeAttribute('disabled');
+    }
 }
 
 export function initTokenForm() {
@@ -73,8 +79,14 @@ export function initTokenForm() {
             show(errorSlot, ErrorNotice(error.message));
             fieldset.disabled = false;
             button.textContent = idleLabel;
+            button.disabled = false;
+            button.removeAttribute('disabled');
         } finally {
             busy = false;
         }
     });
+    if (button) {
+        button.disabled = false;
+        button.removeAttribute('disabled');
+    }
 }
