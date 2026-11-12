@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"path"
 	"school-backend/helpers"
 	"strings"
 
@@ -15,6 +17,105 @@ func writeAuthError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+// isHTMLRequest reports whether an unauthenticated request appears to be a browser
+// page navigation expecting an HTML document rather than an API consumer.
+func isHTMLRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if strings.EqualFold(r.Header.Get("X-Requested-With"), "xmlhttprequest") {
+		return false
+	}
+	accept := strings.ToLower(r.Header.Get("Accept"))
+	if !strings.Contains(accept, "text/html") {
+		return false
+	}
+	// If the client explicitly prioritizes application/json over text/html, treat as API
+	jsonIdx := strings.Index(accept, "application/json")
+	if jsonIdx != -1 {
+		htmlIdx := strings.Index(accept, "text/html")
+		if jsonIdx < htmlIdx {
+			return false
+		}
+	}
+	return true
+}
+
+// sanitizeReturnPath validates that a redirect return path is a safe, relative
+// application path on this origin, defending against open redirect vulnerabilities,
+// scheme injection, CRLF injection, and protocol-relative URLs.
+func sanitizeReturnPath(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	// Must begin with a single slash; disallow protocol-relative URLs (//)
+	// and backslashes which browsers or resolvers might normalize to slashes.
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.Contains(raw, "\\") {
+		return ""
+	}
+	// Reject control characters (prevent CRLF / HTTP response splitting)
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < 0x20 || raw[i] == 0x7f {
+			return ""
+		}
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	// Must have no scheme and no host
+	if parsed.Scheme != "" || parsed.Host != "" {
+		return ""
+	}
+	// Path component must start with "/" and not "//"
+	if !strings.HasPrefix(parsed.Path, "/") || strings.HasPrefix(parsed.Path, "//") {
+		return ""
+	}
+	// Prevent loopback to login or logout, or redundant root
+	cleanPath := path.Clean(parsed.Path)
+	if cleanPath == "/login" || cleanPath == "/logout" || cleanPath == "/" || cleanPath == "." {
+		return ""
+	}
+	return raw
+}
+
+// handleUnauthorized responds to unauthenticated requests by redirecting
+// browser page navigations to /login with a validated return path, while
+// returning a 401 JSON error for API calls and non-GET requests.
+func handleUnauthorized(w http.ResponseWriter, r *http.Request) {
+	if isHTMLRequest(r) {
+		loginURL := "/login"
+		var rawURI string
+		if r != nil && r.URL != nil {
+			rawURI = r.URL.RequestURI()
+		}
+		if returnPath := sanitizeReturnPath(rawURI); returnPath != "" {
+			loginURL = "/login?return_to=" + url.QueryEscape(returnPath)
+		}
+		// Clear any invalid or expired auth cookie to avoid stale session state loops
+		if r != nil {
+			if _, err := r.Cookie("auth_token"); err == nil {
+				http.SetCookie(w, &http.Cookie{
+					Name:     "auth_token",
+					Value:    "",
+					Path:     "/",
+					MaxAge:   -1,
+					HttpOnly: true,
+					SameSite: http.SameSiteLaxMode,
+				})
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, loginURL, http.StatusSeeOther)
+		return
+	}
+	writeAuthError(w, http.StatusUnauthorized, "Unauthorized")
 }
 
 type contextKey string
@@ -86,7 +187,7 @@ func RequireRole(allowed ...string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			role, ok := RoleFromContext(r)
 			if !ok {
-				writeAuthError(w, http.StatusUnauthorized, "Unauthorized")
+				handleUnauthorized(w, r)
 				return
 			}
 			if !allowedMap[normalizeRole(role)] {
@@ -143,13 +244,13 @@ func AuthMiddleWare(db *sql.DB) mux.MiddlewareFunc {
 				token = strings.TrimSpace(authCookie.Value)
 			}
 			if token == "" {
-				writeAuthError(w, http.StatusUnauthorized, "Unauthorized")
+				handleUnauthorized(w, r)
 				return
 			}
 
 			userID, role, ok := helpers.ValidateToken(token)
 			if !ok || strings.TrimSpace(role) == "" {
-				writeAuthError(w, http.StatusUnauthorized, "Unauthorized")
+				handleUnauthorized(w, r)
 				return
 			}
 

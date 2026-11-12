@@ -1,5 +1,5 @@
 import { $, show } from '../core/dom.js';
-import { submit, portalDestination } from '../core/api.js';
+import { submit, portalDestination, safeReturnPath } from '../core/api.js';
 import { ErrorNotice } from '../core/ui.js';
 import { actionButton } from '../components/action-button.js';
 import { initTypewriter } from '../components/typewriter.js';
@@ -37,7 +37,9 @@ export function init() {
         fieldset.disabled = true;
         try {
             const result = await submit('/login', { email: data.get('identifier'), password: data.get('password') });
-            const destination = portalDestination(result.redirect);
+            const portal = portalDestination(result.redirect);
+            const returnParam = new URLSearchParams(window.location.search).get('return_to');
+            const destination = safeReturnPath(returnParam, portal);
             if (!result.token) throw new Error('Sign-in could not be completed. Please try again.');
             succeeded = true;
             button.setSuccess();
