@@ -50,6 +50,36 @@ export function portalDestination(value) {
     return value;
 }
 
+/**
+ * Safely resolves a local return path matching the authenticated role's portal scope.
+ * Defends against open redirects, cross-portal tampering, and malformed inputs.
+ */
+export function safeReturnPath(returnTo, portal) {
+    if (!returnTo || typeof returnTo !== 'string') return portal;
+    if (/[\x00-\x1f\x7f]/.test(returnTo)) return portal;
+    const trimmed = returnTo.trim();
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return portal;
+
+    let parsed;
+    try {
+        parsed = new URL(trimmed, 'https://richsteveschool.com.ng');
+    } catch {
+        return portal;
+    }
+    if (parsed.origin !== 'https://richsteveschool.com.ng') return portal;
+
+    const pathname = parsed.pathname;
+    if (pathname === '/login' || pathname === '/logout' || pathname === '/') return portal;
+
+    // Must match the role's authorized portal prefix
+    // E.g. portal '/student/dashboard' requires pathname to start with '/student/'
+    // portal '/admin-staff/dashboard' requires pathname to start with '/admin-staff/'
+    const portalPrefix = portal.slice(0, portal.lastIndexOf('/') + 1);
+    if (!portalPrefix || !pathname.startsWith(portalPrefix)) return portal;
+
+    return pathname + parsed.search;
+}
+
 export async function request(path, method = 'GET', body, signal) {
     guardPath(path);
     const isForm = body instanceof FormData;

@@ -1,7 +1,7 @@
 // Runs the shipped modules directly: `node --test frontend/tests/*.test.mjs`. No dependencies.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { submit, request, portalDestination } from '../static/js/core/api.js';
+import { submit, request, portalDestination, safeReturnPath } from '../static/js/core/api.js';
 import { gradeFor, scoresValid, remarkFor } from '../static/js/core/scoring.js';
 
 const withFetch = async (fake, run) => {
@@ -13,6 +13,36 @@ const withFetch = async (fake, run) => {
 test('login redirects only to the five known portals', () => {
     for (const role of ['admin', 'admin-staff', 'teacher', 'student', 'parent']) assert.equal(portalDestination(`/${role}/dashboard`), `/${role}/dashboard`);
     for (const value of ['https://evil.test', '//evil.test/admin/dashboard', '/admin', '', 'javascript:alert(1)']) assert.throws(() => portalDestination(value));
+});
+
+test('safeReturnPath resolves valid role-scoped local paths and blocks open redirects', () => {
+    // Valid role-scoped paths
+    assert.equal(safeReturnPath('/student/payment', '/student/dashboard'), '/student/payment');
+    assert.equal(safeReturnPath('/student/payment?session=2026', '/student/dashboard'), '/student/payment?session=2026');
+    assert.equal(safeReturnPath('/admin/payments', '/admin/dashboard'), '/admin/payments');
+    assert.equal(safeReturnPath('/teacher/score-entry', '/teacher/dashboard'), '/teacher/score-entry');
+    assert.equal(safeReturnPath('/admin-staff/settings', '/admin-staff/dashboard'), '/admin-staff/settings');
+
+    // Mismatched role portal paths fallback safely to role portal
+    assert.equal(safeReturnPath('/admin/dashboard', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('/teacher/ca', '/parent/dashboard'), '/parent/dashboard');
+    assert.equal(safeReturnPath('/student/payment', '/admin/dashboard'), '/admin/dashboard');
+
+    // Open redirect and scheme injection attempts
+    assert.equal(safeReturnPath('https://evil.test/login', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('http://evil.test', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('//evil.test/student/payment', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('/\\evil.test', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('javascript:alert(1)', '/student/dashboard'), '/student/dashboard');
+
+    // Control characters and loopbacks
+    assert.equal(safeReturnPath('/student/payment\r\nLocation: evil.test', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('/login', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('/logout', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('/', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath('', '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath(null, '/student/dashboard'), '/student/dashboard');
+    assert.equal(safeReturnPath(undefined, '/student/dashboard'), '/student/dashboard');
 });
 
 test('requests never leave this origin', async () => {
