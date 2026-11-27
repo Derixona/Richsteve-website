@@ -1,0 +1,74 @@
+=== RUN   TestFeeBalanceLifecycle
+=== RUN   TestFeeBalanceLifecycle/1._fee_initialised,_nothing_paid
+=== RUN   TestFeeBalanceLifecycle/2._successful_payment_awaiting_admin_approval
+=== RUN   TestFeeBalanceLifecycle/3._approved_partial_payment
+=== RUN   TestFeeBalanceLifecycle/4._two_approved_payments_settle_the_fee
+=== RUN   TestFeeBalanceLifecycle/5._rejected_payment
+=== RUN   TestFeeBalanceLifecycle/6._failed_payment
+=== RUN   TestFeeBalanceLifecycle/7._gateway_still_pending
+=== RUN   TestFeeBalanceLifecycle/8._abandoned_payment
+--- PASS: TestFeeBalanceLifecycle (4.37s)
+    --- PASS: TestFeeBalanceLifecycle/1._fee_initialised,_nothing_paid (0.63s)
+    --- PASS: TestFeeBalanceLifecycle/2._successful_payment_awaiting_admin_approval (0.70s)
+    --- PASS: TestFeeBalanceLifecycle/3._approved_partial_payment (0.61s)
+    --- PASS: TestFeeBalanceLifecycle/4._two_approved_payments_settle_the_fee (0.57s)
+    --- PASS: TestFeeBalanceLifecycle/5._rejected_payment (0.59s)
+    --- PASS: TestFeeBalanceLifecycle/6._failed_payment (0.59s)
+    --- PASS: TestFeeBalanceLifecycle/7._gateway_still_pending (0.31s)
+    --- PASS: TestFeeBalanceLifecycle/8._abandoned_payment (0.38s)
+=== RUN   TestFeeBalanceScenariosRunOnlyWhenAsked
+    fee_balance_db_test.go:705: FEE_TEST_DATABASE_URL is set, so the fee balance scenarios do run
+--- SKIP: TestFeeBalanceScenariosRunOnlyWhenAsked (0.00s)
+=== RUN   TestTotalAmountPaidScenarios
+=== RUN   TestTotalAmountPaidScenarios/1._no_payments_at_all
+=== RUN   TestTotalAmountPaidScenarios/2._successful_payment_still_awaiting_admin_approval
+=== RUN   TestTotalAmountPaidScenarios/3._successful_and_approved
+=== RUN   TestTotalAmountPaidScenarios/4._successful_but_rejected_by_the_office
+=== RUN   TestTotalAmountPaidScenarios/5._failed_payment
+=== RUN   TestTotalAmountPaidScenarios/6._abandoned_checkout
+=== RUN   TestTotalAmountPaidScenarios/7._several_approved_payments_from_one_student
+=== RUN   TestTotalAmountPaidScenarios/8._approved_payments_from_several_students
+=== RUN   TestTotalAmountPaidScenarios/9._fee_initialised_and_never_paid
+=== RUN   TestTotalAmountPaidScenarios/10._approved_payment_alongside_one_still_pending_approval
+=== RUN   TestTotalAmountPaidScenarios/11._approved_payment_for_a_fee_type_the_school_no_longer_bills
+=== RUN   TestTotalAmountPaidScenarios/12._everything_at_once,_which_is_the_shape_of_a_real_term
+--- PASS: TestTotalAmountPaidScenarios (5.50s)
+    --- PASS: TestTotalAmountPaidScenarios/1._no_payments_at_all (0.65s)
+    --- PASS: TestTotalAmountPaidScenarios/2._successful_payment_still_awaiting_admin_approval (0.49s)
+    --- PASS: TestTotalAmountPaidScenarios/3._successful_and_approved (0.33s)
+    --- PASS: TestTotalAmountPaidScenarios/4._successful_but_rejected_by_the_office (0.36s)
+    --- PASS: TestTotalAmountPaidScenarios/5._failed_payment (0.49s)
+    --- PASS: TestTotalAmountPaidScenarios/6._abandoned_checkout (0.24s)
+    --- PASS: TestTotalAmountPaidScenarios/7._several_approved_payments_from_one_student (0.37s)
+    --- PASS: TestTotalAmountPaidScenarios/8._approved_payments_from_several_students (0.56s)
+    --- PASS: TestTotalAmountPaidScenarios/9._fee_initialised_and_never_paid (0.65s)
+    --- PASS: TestTotalAmountPaidScenarios/10._approved_payment_alongside_one_still_pending_approval (0.50s)
+    --- PASS: TestTotalAmountPaidScenarios/11._approved_payment_for_a_fee_type_the_school_no_longer_bills (0.47s)
+    --- PASS: TestTotalAmountPaidScenarios/12._everything_at_once,_which_is_the_shape_of_a_real_term (0.38s)
+=== RUN   TestTotalAmountPaidWorkedExample
+--- PASS: TestTotalAmountPaidWorkedExample (0.23s)
+=== RUN   TestTotalAmountPaidIsNeverTheSumOfWhatWasBilled
+--- PASS: TestTotalAmountPaidIsNeverTheSumOfWhatWasBilled (0.47s)
+=== RUN   TestTotalAmountPaidNeedsNoTableOtherThanPayments
+--- PASS: TestTotalAmountPaidNeedsNoTableOtherThanPayments (0.09s)
+=== RUN   TestTotalAmountPaidAddsNoGatewayCharge
+--- PASS: TestTotalAmountPaidAddsNoGatewayCharge (0.33s)
+=== RUN   TestTotalAmountPaidAgreesWithAnIndependentApprovedSum
+--- PASS: TestTotalAmountPaidAgreesWithAnIndependentApprovedSum (0.39s)
+=== RUN   TestTotalAmountPaidScenariosRunOnlyWhenAsked
+    payment_total_db_test.go:671: FEE_TEST_DATABASE_URL is set, so the TotalAmountPaid scenarios do run
+--- SKIP: TestTotalAmountPaidScenariosRunOnlyWhenAsked (0.00s)
+=== RUN   TestTotalAmountPaidQueryIsASchoolWideSumOfApprovedPayments
+--- PASS: TestTotalAmountPaidQueryIsASchoolWideSumOfApprovedPayments (0.00s)
+=== RUN   TestTotalAmountPaidQueryIsASingleStatement
+--- PASS: TestTotalAmountPaidQueryIsASingleStatement (0.00s)
+=== RUN   TestTotalAmountPaidRunsTheSharedQuery
+--- PASS: TestTotalAmountPaidRunsTheSharedQuery (0.00s)
+=== RUN   TestTotalAmountPaidReturnsZeroWhenNothingHasBeenApproved
+--- PASS: TestTotalAmountPaidReturnsZeroWhenNothingHasBeenApproved (0.00s)
+=== RUN   TestTotalAmountPaidReportsADatabaseFailure
+--- PASS: TestTotalAmountPaidReportsADatabaseFailure (0.00s)
+=== RUN   TestTotalAmountPaidToleratesANilDatabase
+--- PASS: TestTotalAmountPaidToleratesANilDatabase (0.00s)
+PASS
+ok  	school-backend/services	(cached)

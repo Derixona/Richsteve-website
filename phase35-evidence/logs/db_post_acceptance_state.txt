@@ -1,0 +1,13 @@
+           tbl           | count | active | pending 
+-------------------------+-------+--------+---------
+ feedback                |     3 |      0 |       0
+ notices                 |    12 |      7 |       5
+ parents                 |     3 |      3 |       0
+ payment_approval_events |     5 |      0 |       0
+ payments                |     4 |      2 |       2
+ result_publications     |     1 |      1 |       0
+ results                 |     7 |      0 |       0
+ student_attendance      |     3 |      0 |       0
+ students                |    18 |     15 |       2
+(9 rows)
+

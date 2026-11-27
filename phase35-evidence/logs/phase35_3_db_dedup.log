@@ -1,0 +1,21 @@
+DELETE 1
+DELETE 1
+DELETE 10
+UPDATE 1
+      k       |                    v                     
+--------------+------------------------------------------
+ feedback_cnt | 1
+ notice_cnt   | 1
+ first_avatar | /static/uploads/avatars/fixture.png|true
+ p2_status    | pending
+(4 rows)
+
+UPDATE 1
+      k       |    v    
+--------------+---------
+ feedback_cnt | 1
+ notice_cnt   | 1
+ first_avatar | |true
+ p2_status    | pending
+(4 rows)
+

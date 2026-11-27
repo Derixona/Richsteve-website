@@ -232,15 +232,17 @@ func TestPhase29_NoticeBoardSevenDayExpiration(t *testing.T) {
 	}
 	defer db.Close()
 
-	noticeHandler := NewNoticeHandler(db)
+	fixedNow := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	noticeHandler := &NoticeHandler{DB: db, Now: func() time.Time { return fixedNow }}
 
 	t.Run("Create notice sets 7-day expiration", func(t *testing.T) {
 		mock.ExpectQuery(`SELECT full_name, employee_role FROM teachers WHERE id = \$1`).
 			WithArgs(5).
 			WillReturnRows(sqlmock.NewRows([]string{"full_name", "employee_role"}).AddRow("Mr. David", "Teacher"))
 
+		expectedExpiry := fixedNow.Add(7 * 24 * time.Hour)
 		mock.ExpectQuery(`INSERT INTO notices.*RETURNING id`).
-			WithArgs("Inter-House Sports", "Registration open for relay race.", "Sports", "all", 5, "Mr. David", "Teacher", false).
+			WithArgs("Inter-House Sports", "Registration open for relay race.", "Sports", "all", 5, "Mr. David", "Teacher", false, expectedExpiry).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10))
 
 		body, _ := json.Marshal(map[string]interface{}{
@@ -261,13 +263,14 @@ func TestPhase29_NoticeBoardSevenDayExpiration(t *testing.T) {
 	})
 
 	t.Run("Get notices excludes expired notices", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT id, subject, content, category, audience, status,.*FROM notices WHERE status = 'published' AND expires_at > NOW\(\).*LIMIT \$1 OFFSET \$2`).
-			WithArgs(10, 0).
+		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM notices WHERE status = 'published' AND expires_at > \$1`).
+			WithArgs(fixedNow).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+		mock.ExpectQuery(`SELECT id, subject, content, category, audience, status,.*FROM notices WHERE status = 'published' AND expires_at > \$1.*LIMIT \$2 OFFSET \$3`).
+			WithArgs(fixedNow, 10, 0).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "subject", "content", "category", "audience", "status", "author_id", "author_name", "author_role", "pinned", "expires_at", "created_at", "updated_at"}).
 				AddRow(1, "Active Notice", "Body text", "General", "all", "published", 1, "Admin", "Admin", false, time.Now().Add(24*time.Hour), time.Now(), time.Now()))
-
-		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM notices WHERE status = 'published' AND expires_at > NOW\(\)`).
-			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/notices", nil)
 		req = middleware.WithIdentity(req, "1", "admin")

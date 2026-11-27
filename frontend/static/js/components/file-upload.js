@@ -19,15 +19,34 @@ export function createFileUpload(options) {
     const { id, name, heading, subtext, dropText, maxSizeNotice, accept, maxSizeBytes, replaceText, removeText, onChange, onError } = options;
     const label = el('label', { for: id, class: 'sr-only' }, heading);
     const input = el('input', { id, name, type: 'file', accept, 'aria-label': heading, style: { display: 'none' } });
+    const status = el('div', { id: `${id}-status`, class: 'sr-only', role: 'status', 'aria-live': 'polite' });
     const host = el('div');
-    const wrap = el('div', { class: 'upload-component-wrap' }, label, input, host);
-    let file = null, previewUrl = '';
+    const wrap = el('div', { class: 'upload-component-wrap' }, label, input, status, host);
+    const hintId = `${id}-hint`;
+    let file = null, previewUrl = '', browseBtnRef = null, replaceBtnRef = null;
 
-    function setFile(next) {
+    function restoreInputFile(saved) {
+        if (!saved) {
+            input.value = '';
+            return;
+        }
+        try {
+            const dt = new DataTransfer();
+            dt.items.add(saved);
+            input.files = dt.files;
+        } catch {
+            // Best-effort sync back to the previous valid file.
+        }
+    }
+
+    function setFile(next, { announce = true, focusTarget = null } = {}) {
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         previewUrl = next ? URL.createObjectURL(next) : '';
         file = next;
-        render();
+        if (announce) {
+            status.textContent = next ? `${next.name} selected` : 'file removed';
+        }
+        render(focusTarget);
         onChange(next);
     }
     function accepted(selected) {
@@ -45,18 +64,22 @@ export function createFileUpload(options) {
     input.addEventListener('change', () => {
         const chosen = input.files?.[0];
         if (!chosen) return;
-        if (accepted(chosen)) setFile(chosen);
-        else { input.value = ''; setFile(null); }
+        if (accepted(chosen)) setFile(chosen, { focusTarget: 'replace' });
+        else restoreInputFile(file);
     });
     const browse = () => input.click();
 
     function uploadCard() {
+        const cleanHeading = heading.replace(/\s*\*\s*$/, '').trim();
         const browseBtn = el('button', {
             type: 'button',
             class: 'upload-browse-btn',
-            'aria-label': `${heading}. Choose file`,
+            'aria-label': `Browse Files: ${cleanHeading} (required)`,
+            'aria-describedby': hintId,
             onClick: e => { e.stopPropagation(); browse(); },
         }, 'Browse Files');
+        browseBtnRef = browseBtn;
+        replaceBtnRef = null;
 
         const zone = el('div', {
             class: 'upload-dropzone',
@@ -68,8 +91,8 @@ export function createFileUpload(options) {
                 zone.classList.remove('is-drag-over');
                 const dropped = e.dataTransfer.files?.[0];
                 if (dropped && accepted(dropped)) {
-                    try { const dt = new DataTransfer(); dt.items.add(dropped); input.files = dt.files; } catch { /* the form still attaches the chosen file */ }
-                    setFile(dropped);
+                    restoreInputFile(dropped);
+                    setFile(dropped, { focusTarget: 'replace' });
                 }
             },
         },
@@ -79,10 +102,22 @@ export function createFileUpload(options) {
             el('p', { class: 'upload-instruction' }, dropText, maxSizeNotice ? el('span', { class: 'upload-max-size' }, maxSizeNotice) : null),
             browseBtn);
         return el('div', { class: 'upload-card-outer' }, el('div', { class: 'upload-card-inner' },
-            el('div', { class: 'upload-card-header' }, el('h4', { class: 'upload-heading' }, heading), el('p', { class: 'upload-subtext' }, subtext)), zone));
+            el('div', { class: 'upload-card-header' }, el('h4', { class: 'upload-heading' }, heading), el('p', { id: hintId, class: 'upload-subtext' }, subtext)), zone));
     }
     function preview() {
         const isPdf = file.type === 'application/pdf';
+        const replaceBtn = el('button', { type: 'button', class: 'secondary', onClick: browse }, replaceText);
+        const removeBtn = el('button', {
+            type: 'button',
+            class: 'secondary',
+            onClick: () => {
+                input.value = '';
+                setFile(null, { focusTarget: 'browse' });
+                onError('');
+            },
+        }, removeText);
+        replaceBtnRef = replaceBtn;
+        browseBtnRef = null;
         return el('div', { class: 'upload-preview-container' },
             el('div', { class: name === 'avatar' ? 'passport-preview' : 'result-preview' },
                 !isPdf ? el('img', { src: previewUrl, alt: `${heading} preview` }) :
@@ -94,11 +129,13 @@ export function createFileUpload(options) {
             el('div', { class: 'upload-meta-row' },
                 el('span', { class: 'status-success' }, '✓ Uploaded successfully'),
                 el('small', null, `${file.name} (${(file.size / 1024).toFixed(0)} KB)`),
-                el('div', { class: 'actions', style: { marginTop: '8px' } },
-                    el('button', { type: 'button', class: 'secondary', onClick: browse }, replaceText),
-                    el('button', { type: 'button', class: 'secondary', onClick: () => { input.value = ''; setFile(null); onError(''); } }, removeText))));
+                el('div', { class: 'actions', style: { marginTop: '8px' } }, replaceBtn, removeBtn)));
     }
-    function render() { show(host, file ? preview() : uploadCard()); }
+    function render(focusTarget = null) {
+        show(host, file ? preview() : uploadCard());
+        if (focusTarget === 'replace' && replaceBtnRef) replaceBtnRef.focus();
+        else if (focusTarget === 'browse' && browseBtnRef) browseBtnRef.focus();
+    }
     render();
     return { node: wrap, get file() { return file; } };
 }

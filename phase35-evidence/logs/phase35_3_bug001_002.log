@@ -1,0 +1,54 @@
+=== RUN   TestBrowserBUG001RegressionSuite
+2026/11/27 12:00:35 login: the students lookup failed: call to Query 'SELECT id, full_name, password_hashed, role, COALESCE(status, '') FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)' with args [{Name: Ordinal:1 Value:enter_test_user@example.com}] was not expected
+2026/11/27 12:00:35 event=server_error method=POST path="/login" status=500 duration_ms=50
+2026/11/27 12:00:38 password reset: account lookup failed: call to Query '
+		SELECT id::text, 'student', full_name FROM students WHERE LOWER(email) = LOWER($1) AND status = 'active'
+		UNION ALL
+		SELECT id::text, 'teacher', full_name FROM teachers WHERE LOWER(email) = LOWER($1)
+		UNION ALL
+		SELECT id::text, 'parent', full_name FROM parents WHERE LOWER(email) = LOWER($1) AND status <> 'inactive'
+	' with args [{Name: Ordinal:1 Value:enter_forgot@example.com}] was not expected
+2026/11/27 12:00:40 password reset: begin failed: call to database transaction Begin was not expected
+2026/11/27 12:00:40 event=server_error method=POST path="/password/reset" status=500 duration_ms=14
+    browser_bug001_test.go:57: Browser test output:
+        Starting BUG-001 Playwright regression suite against http://127.0.0.1:37239
+        • Delayed JS Loading: Submit button is disabled before scripts load (Login)... ✓ PASS
+        • Delayed JS Loading: Submit button is disabled before scripts load (Forgot, Reset, Activate, Feedback, Apply)... ✓ PASS
+        • JavaScript Disabled: Forms declare method="post" and never leak into GET query parameters... ✓ PASS
+        • Keyboard Enter Submission: Enter key does not create query string parameters... ✓ PASS
+        • Empty Fields: Client & HTML5 validation halt submission cleanly without URL leaks... ✓ PASS
+        • Invalid Fields: Mismatched passwords and invalid formats show errors without URL leaks... ✓ PASS
+        • Network Interruption: Failed or aborted network requests do not trigger native GET... ✓ PASS
+        • Slow Mobile Connections: 3G throttling prevents race conditions and URL query leaks... ✓ PASS
+        • Normal Form Submission: AJAX submissions send POST body and keep URL clean... ✓ PASS
+        
+        ========================================
+        BUG-001 REGRESSION SUITE RESULTS:
+        Total: 9 | Passed: 9 | Failed: 0
+        ========================================
+        
+--- PASS: TestBrowserBUG001RegressionSuite (77.33s)
+=== RUN   TestBrowserBUG002RegressionSuite
+    browser_bug002_test.go:58: Browser test output:
+        Starting BUG-002 Playwright regression suite against http://127.0.0.1:40963
+        • Signed-out GET /admin/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /admin-staff/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /teacher/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /student/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /parent/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /student/payment redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /admin/payments redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /teacher/score-entry redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /admin-staff/promotion redirects to /login with return_to... PASS
+        • Signed-out GET /student/dashboard/ redirects with trailing slash return_to... PASS
+        • Deep links with query parameters preserve query string in return_to... PASS
+        • API requests with Accept: application/json return 401 {"error":"Unauthorized"}... PASS
+        • Mutation requests (PUT/POST) never redirect to login, returning 401 JSON... PASS
+        • Initial redirect response contains Cache-Control: no-store and 303 status... PASS
+        • Invalid auth_token cookie is cleared (MaxAge=-1) upon redirect to /login... PASS
+        • Client safeReturnPath rejects external origins and falls back to portal... PASS
+        
+        BUG-002 Regression Suite Summary: 16 passed, 0 failed.
+--- PASS: TestBrowserBUG002RegressionSuite (38.92s)
+PASS
+ok  	school-backend	116.356s

@@ -3033,6 +3033,7 @@ form details {
 }
 
 .rccu-slideshow-dot {
+  position: relative;
   width: 8px;
   height: 8px;
   min-height: auto !important;
@@ -3047,8 +3048,23 @@ form details {
     background-color 0.35s ease;
 }
 
+.rccu-slideshow-dot::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+}
+
 .rccu-slideshow-dot:hover {
   background: rgba(255, 255, 255, 0.85);
+}
+
+.rccu-slideshow-dot:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
 }
 
 .rccu-slideshow-dot.is-active {
@@ -5036,7 +5052,9 @@ form details {
   color: #ffffff;
   font-size: 0.82rem;
   font-weight: 600;
-  padding: 8px 20px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px 20px;
   border-radius: 8px;
   border: none;
   cursor: pointer;
@@ -5044,6 +5062,30 @@ form details {
   transition:
     filter 0.18s ease,
     transform 0.18s ease;
+}
+
+.upload-meta-row .actions button,
+.upload-meta-row .actions .button {
+  min-height: 44px;
+}
+
+@media (max-width: 640px) {
+  .auth-corner-tr {
+    width: 76px;
+    height: 54px;
+  }
+  .auth-brand-bar {
+    padding: 20px 84px 12px 18px;
+  }
+}
+
+@media (max-width: 440px) {
+  .auth-corner-tr {
+    display: none;
+  }
+  .auth-brand-bar {
+    padding: 20px 18px 12px;
+  }
 }
 
 .upload-browse-btn:hover {

@@ -1,0 +1,239 @@
+=== RUN   TestSendViaBrevoAPISendsTheExpectedRequest
+2026/11/27 15:14:07 Attempting Brevo delivery to student@example.com from school@example.com
+2026/11/27 15:14:07 Email sent successfully to student@example.com
+--- PASS: TestSendViaBrevoAPISendsTheExpectedRequest (0.00s)
+=== RUN   TestSendViaBrevoAPIReportsRejection
+2026/11/27 15:14:07 Attempting Brevo delivery to student@example.com from school@example.com
+--- PASS: TestSendViaBrevoAPIReportsRejection (0.00s)
+=== RUN   TestSendViaBrevoAPIHandlesAnUnparseableErrorBody
+2026/11/27 15:14:07 Attempting Brevo delivery to student@example.com from school@example.com
+--- PASS: TestSendViaBrevoAPIHandlesAnUnparseableErrorBody (0.00s)
+=== RUN   TestSendViaBrevoAPIErrorsNeverContainTheMessageBody
+2026/11/27 15:14:07 Attempting Brevo delivery to student@example.com from school@example.com
+--- PASS: TestSendViaBrevoAPIErrorsNeverContainTheMessageBody (0.00s)
+=== RUN   TestRedactEchoedContent
+=== RUN   TestRedactEchoedContent/a_message_that_does_not_quote_the_body_is_left_alone
+=== RUN   TestRedactEchoedContent/a_whole-body_echo_collapses_to_the_marker
+=== RUN   TestRedactEchoedContent/a_re-encoded_echo_is_caught_line_by_line
+=== RUN   TestRedactEchoedContent/a_message_quoting_only_the_secret_line_is_caught
+=== RUN   TestRedactEchoedContent/an_over-long_message_is_truncated
+--- PASS: TestRedactEchoedContent (0.00s)
+    --- PASS: TestRedactEchoedContent/a_message_that_does_not_quote_the_body_is_left_alone (0.00s)
+    --- PASS: TestRedactEchoedContent/a_whole-body_echo_collapses_to_the_marker (0.00s)
+    --- PASS: TestRedactEchoedContent/a_re-encoded_echo_is_caught_line_by_line (0.00s)
+    --- PASS: TestRedactEchoedContent/a_message_quoting_only_the_secret_line_is_caught (0.00s)
+    --- PASS: TestRedactEchoedContent/an_over-long_message_is_truncated (0.00s)
+=== RUN   TestSendEmailRoutesToBrevo
+2026/11/27 15:14:07 Attempting Brevo delivery to student@example.com from school@example.com
+2026/11/27 15:14:07 Email sent successfully to student@example.com
+--- PASS: TestSendEmailRoutesToBrevo (0.00s)
+=== RUN   TestMailProvider
+=== RUN   TestMailProvider/nothing_configured_keeps_the_original_SMTP_behaviour
+=== RUN   TestMailProvider/a_Brevo_key_alone_is_enough_to_switch_transport
+=== RUN   TestMailProvider/MAIL_PROVIDER=smtp_overrides_a_present_key
+=== RUN   TestMailProvider/MAIL_PROVIDER=brevo_without_a_key_is_still_brevo
+=== RUN   TestMailProvider/a_value_that_is_not_a_transport_is_an_error,_not_a_fallback
+=== RUN   TestMailProvider/surrounding_space_and_case_are_tolerated
+--- PASS: TestMailProvider (0.00s)
+    --- PASS: TestMailProvider/nothing_configured_keeps_the_original_SMTP_behaviour (0.00s)
+    --- PASS: TestMailProvider/a_Brevo_key_alone_is_enough_to_switch_transport (0.00s)
+    --- PASS: TestMailProvider/MAIL_PROVIDER=smtp_overrides_a_present_key (0.00s)
+    --- PASS: TestMailProvider/MAIL_PROVIDER=brevo_without_a_key_is_still_brevo (0.00s)
+    --- PASS: TestMailProvider/a_value_that_is_not_a_transport_is_an_error,_not_a_fallback (0.00s)
+    --- PASS: TestMailProvider/surrounding_space_and_case_are_tolerated (0.00s)
+=== RUN   TestSendViaBrevoRequiresASenderAddress
+--- PASS: TestSendViaBrevoRequiresASenderAddress (0.00s)
+=== RUN   TestSendViaBrevoFallsBackToSMTPUserForTheSender
+2026/11/27 15:14:07 Attempting Brevo delivery to student@example.com from school@example.com
+2026/11/27 15:14:07 Email sent successfully to student@example.com
+--- PASS: TestSendViaBrevoFallsBackToSMTPUserForTheSender (0.00s)
+PASS
+ok  	school-backend/email	0.039s
+=== RUN   TestEnabledOnlyAcceptsTheExactWord
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/true
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/TRUE
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/True
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/__true__
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/_true_
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/#00
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/false
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/1
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/yes
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/on
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/t
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/truee
+=== RUN   TestEnabledOnlyAcceptsTheExactWord/true=1
+--- PASS: TestEnabledOnlyAcceptsTheExactWord (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/true (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/TRUE (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/True (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/__true__ (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/_true_ (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/#00 (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/false (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/1 (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/yes (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/on (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/t (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/truee (0.00s)
+    --- PASS: TestEnabledOnlyAcceptsTheExactWord/true=1 (0.00s)
+=== RUN   TestDisabledSendsNothingAndSucceeds
+--- PASS: TestDisabledSendsNothingAndSucceeds (0.00s)
+=== RUN   TestDisabledWithNoConfigurationAtAllIsStillSilent
+--- PASS: TestDisabledWithNoConfigurationAtAllIsStillSilent (0.00s)
+=== RUN   TestEnabledButMisconfiguredFailsWithoutSending
+=== RUN   TestEnabledButMisconfiguredFailsWithoutSending/no_api_key
+=== RUN   TestEnabledButMisconfiguredFailsWithoutSending/no_sender
+=== RUN   TestEnabledButMisconfiguredFailsWithoutSending/sender_too_long
+=== RUN   TestEnabledButMisconfiguredFailsWithoutSending/sender_with_a_space
+=== RUN   TestEnabledButMisconfiguredFailsWithoutSending/sender_with_punctuation
+=== RUN   TestEnabledButMisconfiguredFailsWithoutSending/numeric_sender_too_long
+--- PASS: TestEnabledButMisconfiguredFailsWithoutSending (0.00s)
+    --- PASS: TestEnabledButMisconfiguredFailsWithoutSending/no_api_key (0.00s)
+    --- PASS: TestEnabledButMisconfiguredFailsWithoutSending/no_sender (0.00s)
+    --- PASS: TestEnabledButMisconfiguredFailsWithoutSending/sender_too_long (0.00s)
+    --- PASS: TestEnabledButMisconfiguredFailsWithoutSending/sender_with_a_space (0.00s)
+    --- PASS: TestEnabledButMisconfiguredFailsWithoutSending/sender_with_punctuation (0.00s)
+    --- PASS: TestEnabledButMisconfiguredFailsWithoutSending/numeric_sender_too_long (0.00s)
+=== RUN   TestEnabledDoesNotFallBackToTheEmailAPIKey
+--- PASS: TestEnabledDoesNotFallBackToTheEmailAPIKey (0.00s)
+=== RUN   TestSendSMSPostsTheExpectedRequest
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +2348031234567
+2026/11/27 15:14:10 Brevo accepted the SMS for +2348031234567
+--- PASS: TestSendSMSPostsTheExpectedRequest (0.00s)
+=== RUN   TestRecipientsAreNormalisedBeforeSending
+=== RUN   TestRecipientsAreNormalisedBeforeSending/08031234567
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +2348031234567
+2026/11/27 15:14:10 Brevo accepted the SMS for +2348031234567
+=== RUN   TestRecipientsAreNormalisedBeforeSending/080_3123_4567
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +2348031234567
+2026/11/27 15:14:10 Brevo accepted the SMS for +2348031234567
+=== RUN   TestRecipientsAreNormalisedBeforeSending/080-3123-4567
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +2348031234567
+2026/11/27 15:14:10 Brevo accepted the SMS for +2348031234567
+=== RUN   TestRecipientsAreNormalisedBeforeSending/+2348031234567
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +2348031234567
+2026/11/27 15:14:10 Brevo accepted the SMS for +2348031234567
+=== RUN   TestRecipientsAreNormalisedBeforeSending/2348031234567
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +2348031234567
+2026/11/27 15:14:10 Brevo accepted the SMS for +2348031234567
+=== RUN   TestRecipientsAreNormalisedBeforeSending/002348031234567
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +2348031234567
+2026/11/27 15:14:10 Brevo accepted the SMS for +2348031234567
+=== RUN   TestRecipientsAreNormalisedBeforeSending/+447911123456
+2026/11/27 15:14:10 Attempting Brevo SMS delivery to +447911123456
+2026/11/27 15:14:10 Brevo accepted the SMS for +447911123456
+--- PASS: TestRecipientsAreNormalisedBeforeSending (0.02s)
+    --- PASS: TestRecipientsAreNormalisedBeforeSending/08031234567 (0.01s)
+    --- PASS: TestRecipientsAreNormalisedBeforeSending/080_3123_4567 (0.00s)
+    --- PASS: TestRecipientsAreNormalisedBeforeSending/080-3123-4567 (0.00s)
+    --- PASS: TestRecipientsAreNormalisedBeforeSending/+2348031234567 (0.00s)
+    --- PASS: TestRecipientsAreNormalisedBeforeSending/2348031234567 (0.00s)
+    --- PASS: TestRecipientsAreNormalisedBeforeSending/002348031234567 (0.00s)
+    --- PASS: TestRecipientsAreNormalisedBeforeSending/+447911123456 (0.00s)
+=== RUN   TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines
+=== RUN   TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/the_whole_body_contiguous
+=== RUN   TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/the_body_re-encoded_so_only_its_lines_match
+=== RUN   TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/a_message_that_does_not_echo_anything_is_left_alone
+=== RUN   TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/a_very_long_message_is_truncated
+--- PASS: TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines (0.00s)
+    --- PASS: TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/the_whole_body_contiguous (0.00s)
+    --- PASS: TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/the_body_re-encoded_so_only_its_lines_match (0.00s)
+    --- PASS: TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/a_message_that_does_not_echo_anything_is_left_alone (0.00s)
+    --- PASS: TestRedactEchoedContentReplacesBothTheWholeBodyAndItsLines/a_very_long_message_is_truncated (0.00s)
+=== RUN   TestSenderNameRules
+=== RUN   TestSenderNameRules/Richsteve
+=== RUN   TestSenderNameRules/RichsteveAc
+=== RUN   TestSenderNameRules/RichsteveAca
+=== RUN   TestSenderNameRules/R
+=== RUN   TestSenderNameRules/123456789012345
+=== RUN   TestSenderNameRules/1234567890123456
+=== RUN   TestSenderNameRules/#00
+=== RUN   TestSenderNameRules/Rich_steve
+=== RUN   TestSenderNameRules/Rich-steve
+=== RUN   TestSenderNameRules/Rich_steve#01
+=== RUN   TestSenderNameRules/Richsteve!
+=== RUN   TestSenderNameRules/Richsteve1
+=== RUN   TestSenderNameRules/École
+--- PASS: TestSenderNameRules (0.01s)
+    --- PASS: TestSenderNameRules/Richsteve (0.00s)
+    --- PASS: TestSenderNameRules/RichsteveAc (0.00s)
+    --- PASS: TestSenderNameRules/RichsteveAca (0.00s)
+    --- PASS: TestSenderNameRules/R (0.00s)
+    --- PASS: TestSenderNameRules/123456789012345 (0.00s)
+    --- PASS: TestSenderNameRules/1234567890123456 (0.00s)
+    --- PASS: TestSenderNameRules/#00 (0.00s)
+    --- PASS: TestSenderNameRules/Rich_steve (0.00s)
+    --- PASS: TestSenderNameRules/Rich-steve (0.00s)
+    --- PASS: TestSenderNameRules/Rich_steve#01 (0.00s)
+    --- PASS: TestSenderNameRules/Richsteve! (0.00s)
+    --- PASS: TestSenderNameRules/Richsteve1 (0.00s)
+    --- PASS: TestSenderNameRules/École (0.00s)
+PASS
+ok  	school-backend/sms	0.085s
+=== RUN   TestActivePaymentConfigDefaults
+--- PASS: TestActivePaymentConfigDefaults (0.00s)
+=== RUN   TestValidateConfiguration
+=== RUN   TestValidateConfiguration/valid_base_configuration
+=== RUN   TestValidateConfiguration/negative_fixed_kobo
+=== RUN   TestValidateConfiguration/basis_points_exceed_10000
+=== RUN   TestValidateConfiguration/negative_basis_points
+=== RUN   TestValidateConfiguration/min_kobo_greater_than_max_kobo
+=== RUN   TestValidateConfiguration/invalid_zero_charge_policy
+=== RUN   TestValidateConfiguration/invalid_bearer_policy
+--- PASS: TestValidateConfiguration (0.00s)
+    --- PASS: TestValidateConfiguration/valid_base_configuration (0.00s)
+    --- PASS: TestValidateConfiguration/negative_fixed_kobo (0.00s)
+    --- PASS: TestValidateConfiguration/basis_points_exceed_10000 (0.00s)
+    --- PASS: TestValidateConfiguration/negative_basis_points (0.00s)
+    --- PASS: TestValidateConfiguration/min_kobo_greater_than_max_kobo (0.00s)
+    --- PASS: TestValidateConfiguration/invalid_zero_charge_policy (0.00s)
+    --- PASS: TestValidateConfiguration/invalid_bearer_policy (0.00s)
+PASS
+ok  	school-backend/config	0.026s
+=== RUN   TestValidConfigurationPasses
+--- PASS: TestValidConfigurationPasses (0.00s)
+=== RUN   TestMissingOrInvalidAppEnvFailsClosed
+--- PASS: TestMissingOrInvalidAppEnvFailsClosed (0.00s)
+=== RUN   TestProductionRefusesUnsafeSettings
+=== RUN   TestProductionRefusesUnsafeSettings/debug_on
+=== RUN   TestProductionRefusesUnsafeSettings/short_jwt
+=== RUN   TestProductionRefusesUnsafeSettings/no_database
+=== RUN   TestProductionRefusesUnsafeSettings/no_base_url
+=== RUN   TestProductionRefusesUnsafeSettings/http_base_url
+=== RUN   TestProductionRefusesUnsafeSettings/onrender_base_url
+=== RUN   TestProductionRefusesUnsafeSettings/localhost_base_url
+=== RUN   TestProductionRefusesUnsafeSettings/path_on_base_url
+=== RUN   TestProductionRefusesUnsafeSettings/no_admin
+=== RUN   TestProductionRefusesUnsafeSettings/no_hash
+=== RUN   TestProductionRefusesUnsafeSettings/bad_hash
+=== RUN   TestProductionRefusesUnsafeSettings/no_brevo_key
+=== RUN   TestProductionRefusesUnsafeSettings/no_sender
+=== RUN   TestProductionRefusesUnsafeSettings/bad_provider
+=== RUN   TestProductionRefusesUnsafeSettings/no_paystack
+=== RUN   TestProductionRefusesUnsafeSettings/mixed_paystack
+--- PASS: TestProductionRefusesUnsafeSettings (0.04s)
+    --- PASS: TestProductionRefusesUnsafeSettings/debug_on (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/short_jwt (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/no_database (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/no_base_url (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/http_base_url (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/onrender_base_url (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/localhost_base_url (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/path_on_base_url (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/no_admin (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/no_hash (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/bad_hash (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/no_brevo_key (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/no_sender (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/bad_provider (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/no_paystack (0.00s)
+    --- PASS: TestProductionRefusesUnsafeSettings/mixed_paystack (0.00s)
+=== RUN   TestStagingMayUseTheRenderHost
+--- PASS: TestStagingMayUseTheRenderHost (0.00s)
+=== RUN   TestConfigurationErrorsNeverContainValues
+--- PASS: TestConfigurationErrorsNeverContainValues (0.00s)
+=== RUN   TestPublicBaseURL
+--- PASS: TestPublicBaseURL (0.00s)
+PASS
+ok  	school-backend/helpers	0.173s

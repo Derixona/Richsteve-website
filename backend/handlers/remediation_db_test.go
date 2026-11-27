@@ -1102,3 +1102,136 @@ func TestDBAnUnverifiedLinkGrantsNothingAndTheOfficeCanVerifyIt(t *testing.T) {
 		t.Fatalf("audit: %q %v %v", by, at, err)
 	}
 }
+
+func resetTokenFrom(t *testing.T, body string) string {
+	t.Helper()
+	const marker = "/reset-password?token="
+	idx := strings.Index(body, marker)
+	if idx < 0 {
+		t.Fatalf("no reset link in email body: %q", body)
+	}
+	raw := body[idx+len(marker):]
+	if end := strings.IndexAny(raw, " \r\n\"'<&"); end >= 0 {
+		raw = raw[:end]
+	}
+	tok, err := url.QueryUnescape(raw)
+	if err != nil || tok == "" {
+		t.Fatalf("invalid reset token %q: %v", raw, err)
+	}
+	return tok
+}
+
+// TestDBPasswordResetConcurrentSameTokenRace verifies BUG-009: eight
+// simultaneous POST /password/reset submissions using the same valid token
+// result in exactly one 200 OK commit and seven 400 rejections.
+func TestDBPasswordResetConcurrentSameTokenRace(t *testing.T) {
+	db := migratedDB(t)
+	id := insertPendingStudent(t, db, "resetrace@example.com")
+	initialHash, err := helpers.HashPassword("initial-password-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE students SET status = 'active', password_hashed = $1 WHERE id = $2`, initialHash, id); err != nil {
+		t.Fatal(err)
+	}
+	mail := captureResetMail(t)
+	t.Setenv("APP_BASE_URL", "http://127.0.0.1:18082")
+	reset := newInlineResetHandler(db)
+	reqRec := httptest.NewRecorder()
+	reset.RequestReset(reqRec, forgotRequest(`{"email":"resetrace@example.com"}`))
+	if reqRec.Code != http.StatusOK || len(*mail) != 1 {
+		t.Fatalf("request reset failed: code=%d mail=%d", reqRec.Code, len(*mail))
+	}
+	tok := resetTokenFrom(t, (*mail)[0].Body)
+
+	const workers = 8
+	var wg sync.WaitGroup
+	var wins atomic.Int32
+	var failures atomic.Int32
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			reset.CompleteReset(rec, completeRequest(fmt.Sprintf(`{"token":%q,"new_password":%q}`, tok, fmt.Sprintf("winner-pass-%d-long", i))))
+			if rec.Code == http.StatusOK {
+				wins.Add(1)
+			} else if rec.Code == http.StatusBadRequest {
+				failures.Add(1)
+			} else {
+				t.Errorf("unexpected status %d: %s", rec.Code, rec.Body.String())
+			}
+		}(i)
+	}
+	wg.Wait()
+	if wins.Load() != 1 || failures.Load() != workers-1 {
+		t.Fatalf("concurrent reset outcomes: wins=%d bad=%d, want 1 win / %d bad", wins.Load(), failures.Load(), workers-1)
+	}
+	var usedAt sql.NullTime
+	if err := db.QueryRow(`SELECT used_at FROM password_reset_tokens WHERE token_hash = $1`, hashResetToken(tok)).Scan(&usedAt); err != nil || !usedAt.Valid {
+		t.Fatalf("token was not marked used: valid=%v err=%v", usedAt.Valid, err)
+	}
+}
+
+// TestDBResetAndActivationRollbackPreservesToken verifies BUG-009 transaction
+// atomicity: when updating the target account row fails or matches zero rows
+// inside CompleteReset or CompleteActivation, the enclosing transaction rolls back
+// without leaving the one-time token half-consumed.
+func TestDBResetAndActivationRollbackPreservesToken(t *testing.T) {
+	db := migratedDB(t)
+
+	// 1. Password reset rollback preserves used_at IS NULL when account row is missing.
+	resetStudentID := insertPendingStudent(t, db, "resetrb@example.com")
+	if _, err := db.Exec(`UPDATE students SET status = 'active' WHERE id = $1`, resetStudentID); err != nil {
+		t.Fatal(err)
+	}
+	mail := captureResetMail(t)
+	t.Setenv("APP_BASE_URL", "http://127.0.0.1:18082")
+	reset := newInlineResetHandler(db)
+	reset.RequestReset(httptest.NewRecorder(), forgotRequest(`{"email":"resetrb@example.com"}`))
+	if len(*mail) != 1 {
+		t.Fatalf("expected 1 reset email, got %d", len(*mail))
+	}
+	resetTok := resetTokenFrom(t, (*mail)[0].Body)
+	if _, err := db.Exec(`DELETE FROM students WHERE id = $1`, resetStudentID); err != nil {
+		t.Fatal(err)
+	}
+	rbResetRec := httptest.NewRecorder()
+	reset.CompleteReset(rbResetRec, completeRequest(fmt.Sprintf(`{"token":%q,"new_password":"valid-new-password-1"}`, resetTok)))
+	if rbResetRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on missing target account, got %d %s", rbResetRec.Code, rbResetRec.Body.String())
+	}
+	var resetUsed sql.NullTime
+	if err := db.QueryRow(`SELECT used_at FROM password_reset_tokens WHERE token_hash = $1`, hashResetToken(resetTok)).Scan(&resetUsed); err != nil || resetUsed.Valid {
+		t.Fatalf("password reset token should remain unconsumed after tx rollback (valid=%v err=%v)", resetUsed.Valid, err)
+	}
+
+	// 2. Account activation rollback preserves used_at IS NULL when account is already active (is_first_login=FALSE).
+	actStudentID := insertPendingStudent(t, db, "actrb@example.com")
+	if _, err := db.Exec(`UPDATE students SET status = 'active', is_first_login = TRUE WHERE id = $1`, actStudentID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := issueActivationLink(context.Background(), tx, helpers.RoleStudent, fmt.Sprint(actStudentID), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	actTok := activationTokenFrom(t, link)
+	if _, err := db.Exec(`UPDATE students SET is_first_login = FALSE WHERE id = $1`, actStudentID); err != nil {
+		t.Fatal(err)
+	}
+	rbActRec := activate(NewAccountActivationHandler(db), actTok, "valid-new-password-2")
+	if rbActRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on already-activated account, got %d %s", rbActRec.Code, rbActRec.Body.String())
+	}
+	var actUsed sql.NullTime
+	if err := db.QueryRow(`SELECT used_at FROM account_activation_tokens WHERE token_hash = $1`, hashResetToken(actTok)).Scan(&actUsed); err != nil || actUsed.Valid {
+		t.Fatalf("activation token should remain unconsumed after tx rollback (valid=%v err=%v)", actUsed.Valid, err)
+	}
+}

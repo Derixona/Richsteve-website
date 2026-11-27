@@ -39,3 +39,6 @@ frontend/static/uploads/
 # Local UAT and regression evidence
 /uat-reports/
 /regression-reports/
+
+# Project-local browser test dependencies
+frontend/node_modules/

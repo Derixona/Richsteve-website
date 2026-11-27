@@ -1,0 +1,33 @@
+2026/11/27 13:49:38 Server listening on :18082
+2026/11/27 13:51:01 login: no account matched the supplied identifier (administrator account configured: true)
+2026/11/27 13:51:53 Attempting SMTP delivery to e2e-1795783909185@example.invalid via 127.0.0.1:1025
+2026/11/27 13:51:53 Warning: registration notification failed for e2e-1795783909185@example.invalid: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:52:48 pending student registration rejected: id=7 reg=PENDING-0002 email=pending2@example.invalid
+2026/11/27 13:53:05 Attempting SMTP delivery to student2@example.invalid via 127.0.0.1:1025
+2026/11/27 13:53:05 Failed to send the payment receipt to student 2: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:53:05 Warning: payment receipt notification failed: send student payment receipt: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:53:10 Attempting SMTP delivery to nobody@example.invalid via 127.0.0.1:1025
+2026/11/27 13:53:10 send email to nobody@example.invalid failed: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:53:10 event=server_error method=POST path="/email/send" status=502 duration_ms=6
+2026/11/27 13:53:53 avatar: student "2" denied access to the student avatar "/static/uploads/avatars/fixture.png"
+2026/11/27 13:53:55 avatar: student "2" denied access to the student avatar "/static/uploads/avatars/fixture.png"
+2026/11/27 13:53:57 avatar: student "2" denied access to the student avatar "/static/uploads/avatars/fixture.png"
+2026/11/27 13:54:05 Attempting SMTP delivery to first@example.invalid via 127.0.0.1:1025
+2026/11/27 13:54:05 Warning: password notification failed: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:54:10 avatar: parent "1" denied access to the student avatar "/static/uploads/avatars/fixture.png"
+2026/11/27 13:54:36 login: no account matched the supplied identifier (administrator account configured: true)
+2026/11/27 13:55:37 Attempting SMTP delivery to e2e-1795784133741@example.invalid via 127.0.0.1:1025
+2026/11/27 13:55:37 Warning: registration notification failed for e2e-1795784133741@example.invalid: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:56:31 pending student registration rejected: id=7 reg=PENDING-0002 email=pending2@example.invalid
+2026/11/27 13:56:48 Attempting SMTP delivery to student2@example.invalid via 127.0.0.1:1025
+2026/11/27 13:56:48 Failed to send the payment receipt to student 2: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:56:48 Warning: payment receipt notification failed: send student payment receipt: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:56:52 Attempting SMTP delivery to nobody@example.invalid via 127.0.0.1:1025
+2026/11/27 13:56:52 send email to nobody@example.invalid failed: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:56:52 event=server_error method=POST path="/email/send" status=502 duration_ms=13
+2026/11/27 13:57:34 avatar: student "2" denied access to the student avatar "/static/uploads/avatars/fixture.png"
+2026/11/27 13:57:35 avatar: student "2" denied access to the student avatar "/static/uploads/avatars/fixture.png"
+2026/11/27 13:57:38 avatar: student "2" denied access to the student avatar "/static/uploads/avatars/fixture.png"
+2026/11/27 13:57:46 Attempting SMTP delivery to first@example.invalid via 127.0.0.1:1025
+2026/11/27 13:57:46 Warning: password notification failed: SMTP send failed: dial tcp 127.0.0.1:1025: connect: connection refused
+2026/11/27 13:57:51 avatar: parent "1" denied access to the student avatar "/static/uploads/avatars/fixture.png"

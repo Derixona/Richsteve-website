@@ -1,0 +1,11 @@
+{
+  "name": "richsteve-academy-frontend",
+  "private": true,
+  "description": "Frontend test tooling for Richsteve Academy (vanilla HTML/CSS/JS; no build step required)",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.0"
+  }
+}

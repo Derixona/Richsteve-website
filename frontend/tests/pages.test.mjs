@@ -43,7 +43,9 @@ test('email and date helpers', () => {
     for (const value of ['a', 'a@', 'a@b', '@', 'a@b@c.d']) assert.equal(isValidEmail(value), false, value);
     assert.equal(isBeforeToday(''), false);
     assert.equal(isBeforeToday('2000-01-01'), true);
-    assert.equal(isBeforeToday(new Date().toISOString().slice(0, 10)), false);
+    const now = new Date();
+    const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    assert.equal(isBeforeToday(localToday), false);
 });
 
 test('a spreadsheet cannot run a student name as a formula', () => {

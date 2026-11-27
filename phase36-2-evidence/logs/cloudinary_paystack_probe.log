@@ -1,0 +1,16 @@
+=== CLOUDINARY ===
+invalid credentials store rejection PASS: true
+png store PASS (authenticated): phase36-2-verify/7e1cddb9b9d8/test_avatar
+png signed fetch PASS: contentType=image/png bytesMatch=true len=70
+png unsigned fetch HTTP status=401 (expected 401/403/404 refusal)
+png delete PASS
+png post-delete check: WARN still fetchable (CDN cache)
+pdf store PASS (authenticated): phase36-2-verify/7e1cddb9b9d8/test_doc
+pdf signed fetch FAIL: cloudinary: fetch asset: unexpected status 401
+pdf delete PASS
+=== PAYSTACK ===
+GET /subaccount HTTP 200: {"status":true,"message":"Subaccounts retrieved","data":[],"meta":{"total":0,"skipped":0,"perPage":50,"page":1,"pageCount":0}}
+GET /transaction?perPage=1 HTTP 200 status=true message=Transactions retrieved meta=map[page:1 pageCount:14 perPage:1 skipped:0 total:14 total_volume:500000]
+invalid key test HTTP 401: {"status":false,"message":"Invalid key","meta":{"nextStep":"Ensure that you provide the correct authorization key for the request"},"type":"validation_error","code":"invalid_Key"}
+non-split InitializeTransaction FAIL: Paystack initialize failed: "email" must be a valid email
+invalid split subaccount rejection PASS: Paystack initialize failed: Invalid Subaccount.

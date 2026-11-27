@@ -1,0 +1,13 @@
+PASS [PUBLIC:PUB-ALL-ROUTES] All 20 public routes render 200 without JS errors or broken images
+PASS [PUBLIC:PUB-VIEWPORTS] Responsive layout at 320, 360, 390, 768, 1024, 1440, 1920 px + theme & mobile nav
+PASS [PUBLIC:PUB-LINKS-CONTACT] Header/footer links resolve & contact enquiry persists to feedback
+PASS [ADMISSION:ADM-VALIDATION-AND-GATE] Window gate, required fields, file type/size validation, duplicate prevention
+PASS [ADMISSION:ADM-E2E-JOURNEY] Submit -> Admin review & preview -> Reject/resubmit -> Approve -> Activate -> Onboard -> Multi-child Parent
+PASS [NOTICES:NEW-001-002-VERIFY] Verify NEW-001 event_date WAT expiry, soft archive, & NEW-002 audience total
+PASS [RESULTS:ACA-E2E-WORKFLOW] CA -> Exam -> Validation -> Batch -> Admin review/remark -> Class Teacher publish -> Student/Parent
+PASS [PORTALS:PORTAL-ADMIN-STAFF-TEACHER-STUDENT-PARENT] Admin, Admin-Staff, Teacher, Student & Parent portal pages + attendance/promotion/feedback/settings
+PASS [PAYMENTS:PAY-LOCAL-LEDGER] Fee breakdown, Paystack failure resilience, webhook HMAC rejection, admin approve/reject + balance restore + audit log
+PASS [SECURITY:SEC-CSRF-RBAC-RESET] CSRF block, role escalation block, password reset flow, logout revocation, developer locks
+PASS [RECOVERY:REC-CONCURRENT-REFRESH] Concurrent duplicate approvals, browser refresh mid-workflow, external SMTP failure resilience
+
+PHASE 35 ACCEPTANCE SUMMARY: {"total":11,"passed":11,"failed":0,"consoleErrorCount":0,"networkFailureCount":0,"screenshotsCaptured":28}

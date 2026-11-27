@@ -38,7 +38,7 @@
                 </header>
                 <div class="registration-portal-wrap">
                     <div class="registration-portal-header">
-                        <h1 class="registration-portal-title">Apply to Richsteve Academy</h1>
+                        <h2 class="registration-portal-title">Apply to Richsteve Academy</h2>
                         <p class="registration-portal-subtitle">Begin your child's educational journey with Richsteve Academy.</p>
                         {{if .Page.RegistrationOpen}}<span class="badge success">✓ Registration open</span>{{else if .Page.RegistrationUnavailable}}<span class="badge">Registration unavailable</span>{{else}}<span class="badge">Registration closed</span>{{end}}
                         {{if .Page.ActiveSession}}<p style="margin:8px 0 0;font-size:0.92rem;color:#64748b">Academic session: <strong>{{.Page.ActiveSession}}</strong></p>{{end}}

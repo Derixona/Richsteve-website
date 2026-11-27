@@ -1,0 +1,315 @@
+=== RUN   TestBrowserBUG001RegressionSuite
+2026/11/27 10:32:40 feedback: submission from 127.0.0.1 arrived faster than a person could type it
+2026/11/27 10:32:45 login: the students lookup failed: call to Query 'SELECT id, full_name, password_hashed, role, COALESCE(status, '') FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)' with args [{Name: Ordinal:1 Value:enter_test_user@example.com}] was not expected
+2026/11/27 10:32:45 event=server_error method=POST path="/login" status=500 duration_ms=47
+2026/11/27 10:32:47 password reset: account lookup failed: call to Query '
+		SELECT id::text, 'student', full_name FROM students WHERE LOWER(email) = LOWER($1) AND status = 'active'
+		UNION ALL
+		SELECT id::text, 'teacher', full_name FROM teachers WHERE LOWER(email) = LOWER($1)
+		UNION ALL
+		SELECT id::text, 'parent', full_name FROM parents WHERE LOWER(email) = LOWER($1) AND status <> 'inactive'
+	' with args [{Name: Ordinal:1 Value:enter_forgot@example.com}] was not expected
+2026/11/27 10:32:49 password reset: begin failed: call to database transaction Begin was not expected
+2026/11/27 10:32:49 event=server_error method=POST path="/password/reset" status=500 duration_ms=14
+    browser_bug001_test.go:57: Browser test output:
+        Starting BUG-001 Playwright regression suite against http://127.0.0.1:39181
+        • Delayed JS Loading: Submit button is disabled before scripts load (Login)... ✓ PASS
+        • Delayed JS Loading: Submit button is disabled before scripts load (Forgot, Reset, Activate, Feedback, Apply)... ✓ PASS
+        • JavaScript Disabled: Forms declare method="post" and never leak into GET query parameters... ✓ PASS
+        • Keyboard Enter Submission: Enter key does not create query string parameters... ✓ PASS
+        • Empty Fields: Client & HTML5 validation halt submission cleanly without URL leaks... ✓ PASS
+        • Invalid Fields: Mismatched passwords and invalid formats show errors without URL leaks... ✓ PASS
+        • Network Interruption: Failed or aborted network requests do not trigger native GET... ✓ PASS
+        • Slow Mobile Connections: 3G throttling prevents race conditions and URL query leaks... ✓ PASS
+        • Normal Form Submission: AJAX submissions send POST body and keep URL clean... ✓ PASS
+        
+        ========================================
+        BUG-001 REGRESSION SUITE RESULTS:
+        Total: 9 | Passed: 9 | Failed: 0
+        ========================================
+        
+--- PASS: TestBrowserBUG001RegressionSuite (82.35s)
+=== RUN   TestBrowserBUG002RegressionSuite
+    browser_bug002_test.go:58: Browser test output:
+        Starting BUG-002 Playwright regression suite against http://127.0.0.1:39793
+        • Signed-out GET /admin/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /admin-staff/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /teacher/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /student/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /parent/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /student/payment redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /admin/payments redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /teacher/score-entry redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /admin-staff/promotion redirects to /login with return_to... PASS
+        • Signed-out GET /student/dashboard/ redirects with trailing slash return_to... PASS
+        • Deep links with query parameters preserve query string in return_to... PASS
+        • API requests with Accept: application/json return 401 {"error":"Unauthorized"}... PASS
+        • Mutation requests (PUT/POST) never redirect to login, returning 401 JSON... PASS
+        • Initial redirect response contains Cache-Control: no-store and 303 status... PASS
+        • Invalid auth_token cookie is cleared (MaxAge=-1) upon redirect to /login... PASS
+        • Client safeReturnPath rejects external origins and falls back to portal... PASS
+        
+        BUG-002 Regression Suite Summary: 16 passed, 0 failed.
+--- PASS: TestBrowserBUG002RegressionSuite (33.61s)
+=== RUN   TestBrowserBUG003RegressionSuite
+panic: test timed out after 3m0s
+	running tests:
+		TestBrowserBUG003RegressionSuite (1m4s)
+
+goroutine 856 [running]:
+testing.(*M).startAlarm.func1()
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2961 +0x34a
+created by time.goFunc
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive, 1 minutes]:
+testing.(*T).Run(0x12ae774f8008, {0xc062ce?, 0x12ae77409a48?}, 0x14c7698)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2268 +0x4f2
+testing.runTests.func1(0x12ae774f8008)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2744 +0x37
+testing.tRunner(0x12ae774f8008, 0x12ae77409b70)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2195 +0xea
+testing.runTests({0xbf089e, 0xe}, {0xbf089e, 0xe}, 0x12ae774a01e0, {0x1557588, 0x1f, 0x1f}, {0xc2ba719186d34e98, 0x29ea66eab5, ...})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0x12ae7749ec80)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2602 +0x6af
+school-backend.TestMain(0x12ae7749ec80)
+	/home/learn2earnlab/Richsteve-website/backend/testmain_test.go:29 +0x5e
+main.main()
+	_testmain.go:108 +0xa5
+
+goroutine 744 [syscall, 1 minutes]:
+syscall.Syscall6(0xf7, 0x3, 0xe, 0x12ae7735fb80, 0x4, 0x12ae77350cf0, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x12ae7735fbae?, 0x12ae7735fcd8?, 0x59436b?, 0x18?, 0x144cbb0?)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x12ae7739adc0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0xa?)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x12ae77402820)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x12ae77402820)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec/exec.go:643 +0x2d
+os/exec.(*Cmd).CombinedOutput(0x12ae77402820)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec/exec.go:1061 +0x8f
+school-backend.TestBrowserBUG003RegressionSuite(0x12ae774f8248)
+	/home/learn2earnlab/Richsteve-website/backend/browser_bug003_test.go:57 +0xea5
+testing.tRunner(0x12ae774f8248, 0x14c7698)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2260 +0x4d4
+
+goroutine 736 [IO wait]:
+internal/poll.runtime_pollWait(0x7a45b0f7ec00, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae77be7880?, 0x100?, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Accept(0x12ae77be7880)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:618 +0x27d
+net.(*netFD).accept(0x12ae77be7880)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/fd_unix.go:149 +0x29
+net.(*TCPListener).accept(0x12ae7739ad80)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/tcpsock_posix.go:159 +0x1b
+net.(*TCPListener).Accept(0x12ae7739ad80)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/tcpsock.go:387 +0x30
+net/http.(*Server).Serve(0x12ae77654640, {0x14c31d8, 0x12ae7739ad80})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:3574 +0x379
+net/http/httptest.(*Server).goServe.func1()
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/httptest/server.go:586 +0x55
+created by net/http/httptest.(*Server).goServe in goroutine 744
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/httptest/server.go:584 +0x92
+
+goroutine 745 [select, 1 minutes]:
+database/sql.(*DB).connectionOpener(0x12ae77568000, {0x14c43f8, 0x12ae77400050})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/database/sql/sql.go:1266 +0x89
+created by database/sql.OpenDB in goroutine 744
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/database/sql/sql.go:846 +0x135
+
+goroutine 737 [IO wait, 1 minutes]:
+internal/poll.runtime_pollWait(0x7a45b0f7ea00, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae77658960?, 0x12ae777fac6a?, 0x1)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x12ae77658960, {0x12ae777fac6a, 0x396, 0x396})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:170 +0x2a8
+os.(*File).read(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/file_posix.go:30
+os.(*File).Read(0x12ae77302640, {0x12ae777fac6a?, 0x12ae77771d80?, 0x295?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/file.go:144 +0x4f
+bytes.(*Buffer).ReadFrom(0x12ae77951830, {0x14bae08, 0x12ae77302640})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bytes/buffer.go:229 +0x98
+io.copyBuffer({0x14bb468, 0x12ae77951830}, {0x14bae08, 0x12ae77302640}, {0x0, 0x0, 0x0})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/io/io.go:415 +0x151
+io.Copy(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/io/io.go:388
+os.genericWriteTo(0x12ae77302640?, {0x14bb468?, 0x12ae77951830?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/file.go:295 +0x35
+os.(*File).WriteTo(0x12ae77302640, {0x14bb468, 0x12ae77951830})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/file.go:273 +0x9c
+io.copyBuffer({0x14bb468, 0x12ae77951830}, {0x14bae88, 0x12ae77302640}, {0x0, 0x0, 0x0})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/io/io.go:411 +0x9d
+io.Copy(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/io/io.go:388
+os/exec.(*Cmd).writerDescriptor.func1()
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec/exec.go:613 +0x34
+os/exec.(*Cmd).Start.func2(0x12ae77935620?)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec/exec.go:768 +0x2c
+created by os/exec.(*Cmd).Start in goroutine 744
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/os/exec/exec.go:767 +0x92b
+
+goroutine 835 [IO wait]:
+internal/poll.runtime_pollWait(0x7a45b0f7e400, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae7769e080?, 0x12ae7742f000?, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x12ae7769e080, {0x12ae7742f000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:170 +0x2a8
+net.(*netFD).Read(0x12ae7769e080, {0x12ae7742f000?, 0x4dd020?, 0x12ae7769e080?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/fd_posix.go:68 +0x25
+net.(*conn).Read(0x12ae773021b8, {0x12ae7742f000?, 0x0?, 0x72?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/net.go:196 +0x45
+net/http.(*connReader).Read(0x12ae773226c0, {0x12ae7742f000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:856 +0x150
+bufio.(*Reader).fill(0x12ae7799d260)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:113 +0x103
+bufio.(*Reader).Peek(0x12ae7799d260, 0x4)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:152 +0x52
+net/http.(*conn).serve(0x12ae7760a000, {0x14c43c0, 0x12ae77885620})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:2193 +0x833
+created by net/http.(*Server).Serve in goroutine 736
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:3604 +0x4fd
+
+goroutine 836 [IO wait]:
+internal/poll.runtime_pollWait(0x7a45b0f7e600, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae7769e500?, 0x12ae778ad000?, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x12ae7769e500, {0x12ae778ad000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:170 +0x2a8
+net.(*netFD).Read(0x12ae7769e500, {0x12ae778ad000?, 0x4dd020?, 0x12ae7769e500?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/fd_posix.go:68 +0x25
+net.(*conn).Read(0x12ae773021c0, {0x12ae778ad000?, 0x0?, 0x72?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/net.go:196 +0x45
+net/http.(*connReader).Read(0x12ae77322380, {0x12ae778ad000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:856 +0x150
+bufio.(*Reader).fill(0x12ae77720f00)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:113 +0x103
+bufio.(*Reader).Peek(0x12ae77720f00, 0x4)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:152 +0x52
+net/http.(*conn).serve(0x12ae7760a090, {0x14c43c0, 0x12ae77885620})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:2193 +0x833
+created by net/http.(*Server).Serve in goroutine 736
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:3604 +0x4fd
+
+goroutine 834 [IO wait]:
+internal/poll.runtime_pollWait(0x7a45b0f7e800, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae7769f180?, 0x12ae778a7000?, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x12ae7769f180, {0x12ae778a7000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:170 +0x2a8
+net.(*netFD).Read(0x12ae7769f180, {0x12ae778a7000?, 0x4dd020?, 0x12ae7769f180?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/fd_posix.go:68 +0x25
+net.(*conn).Read(0x12ae77302f78, {0x12ae778a7000?, 0x0?, 0x72?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/net.go:196 +0x45
+net/http.(*connReader).Read(0x12ae77322980, {0x12ae778a7000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:856 +0x150
+bufio.(*Reader).fill(0x12ae77720120)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:113 +0x103
+bufio.(*Reader).Peek(0x12ae77720120, 0x4)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:152 +0x52
+net/http.(*conn).serve(0x12ae7760a480, {0x14c43c0, 0x12ae77885620})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:2193 +0x833
+created by net/http.(*Server).Serve in goroutine 736
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:3604 +0x4fd
+
+goroutine 816 [IO wait]:
+internal/poll.runtime_pollWait(0x7a45b0f7e000, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae773dc800?, 0x12ae778a9000?, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x12ae773dc800, {0x12ae778a9000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:170 +0x2a8
+net.(*netFD).Read(0x12ae773dc800, {0x12ae778a9000?, 0x4dd020?, 0x12ae773dc800?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/fd_posix.go:68 +0x25
+net.(*conn).Read(0x12ae77840310, {0x12ae778a9000?, 0x0?, 0x72?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/net.go:196 +0x45
+net/http.(*connReader).Read(0x12ae77704640, {0x12ae778a9000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:856 +0x150
+bufio.(*Reader).fill(0x12ae777201e0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:113 +0x103
+bufio.(*Reader).Peek(0x12ae777201e0, 0x4)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:152 +0x52
+net/http.(*conn).serve(0x12ae77540120, {0x14c43c0, 0x12ae77885620})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:2193 +0x833
+created by net/http.(*Server).Serve in goroutine 736
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:3604 +0x4fd
+
+goroutine 815 [IO wait]:
+internal/poll.runtime_pollWait(0x7a45b0f7de00, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae773dc680?, 0x12ae774f7000?, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x12ae773dc680, {0x12ae774f7000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:170 +0x2a8
+net.(*netFD).Read(0x12ae773dc680, {0x12ae774f7000?, 0x4dd020?, 0x12ae773dc680?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/fd_posix.go:68 +0x25
+net.(*conn).Read(0x12ae77840308, {0x12ae774f7000?, 0x0?, 0x72?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/net.go:196 +0x45
+net/http.(*connReader).Read(0x12ae777041c0, {0x12ae774f7000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:856 +0x150
+bufio.(*Reader).fill(0x12ae77720000)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:113 +0x103
+bufio.(*Reader).Peek(0x12ae77720000, 0x4)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:152 +0x52
+net/http.(*conn).serve(0x12ae77540090, {0x14c43c0, 0x12ae77885620})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:2193 +0x833
+created by net/http.(*Server).Serve in goroutine 736
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:3604 +0x4fd
+
+goroutine 838 [IO wait]:
+internal/poll.runtime_pollWait(0x7a45b0f7e200, 0x72)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x12ae7769e680?, 0x12ae778ab000?, 0x0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x12ae7769e680, {0x12ae778ab000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/internal/poll/fd_unix.go:170 +0x2a8
+net.(*netFD).Read(0x12ae7769e680, {0x12ae778ab000?, 0x4dd020?, 0x12ae7769e680?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/fd_posix.go:68 +0x25
+net.(*conn).Read(0x12ae77302258, {0x12ae778ab000?, 0x0?, 0x72?})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/net.go:196 +0x45
+net/http.(*connReader).Read(0x12ae773228c0, {0x12ae778ab000, 0x1000, 0x1000})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:856 +0x150
+bufio.(*Reader).fill(0x12ae777207e0)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:113 +0x103
+bufio.(*Reader).Peek(0x12ae777207e0, 0x4)
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/bufio/bufio.go:152 +0x52
+net/http.(*conn).serve(0x12ae7760a240, {0x14c43c0, 0x12ae77885620})
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:2193 +0x833
+created by net/http.(*Server).Serve in goroutine 736
+	/home/learn2earnlab/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/net/http/server.go:3604 +0x4fd
+FAIL	school-backend	180.216s
+FAIL

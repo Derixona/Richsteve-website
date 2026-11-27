@@ -228,6 +228,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	paymentHandler.PaystackService = services.NewPaystackService()
 
 	r := mux.NewRouter()
+	r.NotFoundHandler = http.HandlerFunc(pageHandler.NotFound)
 
 	// Security headers, applied to EVERY response including the static files
 	// below. Registered before the routes so nothing can be added ahead of it

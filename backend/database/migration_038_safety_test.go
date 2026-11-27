@@ -168,6 +168,100 @@ func TestMigration038_FreshInitializationAndUpgrade(t *testing.T) {
 	if !updatedAt.After(createdAt) && !updatedAt.Equal(createdAt) {
 		t.Errorf("updated_at should be >= created_at")
 	}
+
+	// 9. Repeated execution of migration 038 on the same schema must remain idempotent
+	if _, err := testDB.Exec(body038); err != nil {
+		t.Fatalf("re-running migration 038 failed: %v", err)
+	}
+}
+
+func TestMigration038_CrossSchemaConstraintIsolation(t *testing.T) {
+	// Ensure upgrading a second schema inside the same database enforces chk_payments_gross_equality
+	// in the second schema even when an earlier schema already holds a constraint of the same name,
+	// without modifying the earlier schema's constraint.
+	dbA, schemaA := isolatedSchemaDB(t)
+	applyMigrationsThrough(t, dbA, "038")
+
+	var oidBefore int64
+	if err := dbA.QueryRow(`
+		SELECT c.oid
+		FROM pg_constraint c
+		JOIN pg_class rel ON rel.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = rel.relnamespace
+		WHERE c.conname = 'chk_payments_gross_equality'
+		  AND rel.relname = 'payments'
+		  AND n.nspname = $1
+	`, schemaA).Scan(&oidBefore); err != nil {
+		t.Fatalf("schemaA constraint lookup failed: %v", err)
+	}
+
+	dbB, schemaB := isolatedSchemaDB(t)
+	applyMigrationsThrough(t, dbB, "037")
+
+	var studentID int64
+	if err := dbB.QueryRow(`
+		INSERT INTO students (full_name, email, reg_number, class, user_name, password_hashed)
+		VALUES ('Bola Musa', 'bola@example.com', 'RC-002', 'JSS 2', 'bola002', '$2a$10$abcdefghijklmnopqrstuv')
+		RETURNING id
+	`).Scan(&studentID); err != nil {
+		t.Fatalf("failed to insert student in schemaB: %v", err)
+	}
+
+	body038 := migrationBody(t, "038")
+	if _, err := dbB.Exec(body038); err != nil {
+		t.Fatalf("failed upgrading schemaB to 038: %v", err)
+	}
+
+	var oidB int64
+	if err := dbB.QueryRow(`
+		SELECT c.oid
+		FROM pg_constraint c
+		JOIN pg_class rel ON rel.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = rel.relnamespace
+		WHERE c.conname = 'chk_payments_gross_equality'
+		  AND rel.relname = 'payments'
+		  AND n.nspname = $1
+	`, schemaB).Scan(&oidB); err != nil {
+		t.Fatalf("schemaB missing chk_payments_gross_equality: %v", err)
+	}
+	if oidB == oidBefore {
+		t.Fatalf("schemaB unexpectedly shares constraint OID %d with schemaA", oidB)
+	}
+
+	// Verify schemaB actually enforces mismatched kobo check
+	_, err := dbB.Exec(`
+		INSERT INTO payments (
+			student_id, student_reg_number, student_class, student_name,
+			paid_by, amount_paid, payment_succeed, payment_method, payment_reference,
+			payment_status, approval_status, fee_type,
+			principal_kobo, total_charges_kobo, gross_amount_kobo
+		) VALUES (
+			$1, 'RC-002', 'JSS 2', 'Bola Musa',
+			'Bola Musa', 10000.00, false, 'paystack', 'REF-SCHEMAB-BAD',
+			'pending', 'pending', 'Tuition',
+			1000000, 100000, 1050000
+		)
+	`, studentID)
+	if err == nil {
+		t.Fatalf("expected schemaB chk_payments_gross_equality violation, got success")
+	}
+
+	// Verify schemaA constraint was untouched
+	var oidAfter int64
+	if err := dbA.QueryRow(`
+		SELECT c.oid
+		FROM pg_constraint c
+		JOIN pg_class rel ON rel.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = rel.relnamespace
+		WHERE c.conname = 'chk_payments_gross_equality'
+		  AND rel.relname = 'payments'
+		  AND n.nspname = $1
+	`, schemaA).Scan(&oidAfter); err != nil {
+		t.Fatalf("schemaA constraint missing after schemaB upgrade: %v", err)
+	}
+	if oidAfter != oidBefore {
+		t.Fatalf("schemaA constraint OID changed from %d to %d", oidBefore, oidAfter)
+	}
 }
 
 func TestMigration038_FreshInitializationFromZeroTo038(t *testing.T) {

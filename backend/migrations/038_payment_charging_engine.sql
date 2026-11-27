@@ -31,7 +31,13 @@ ALTER TABLE payments
 DO $$
 BEGIN
     IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'chk_payments_gross_equality'
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_class rel ON rel.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = rel.relnamespace
+        WHERE c.conname = 'chk_payments_gross_equality'
+          AND rel.relname = 'payments'
+          AND n.nspname = current_schema()
     ) THEN
         ALTER TABLE payments 
             ADD CONSTRAINT chk_payments_gross_equality 

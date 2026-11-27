@@ -1,0 +1,67 @@
+=== RUN   TestBrowserBUG001RegressionSuite
+2026/11/27 13:35:36 login: the students lookup failed: call to Query 'SELECT id, full_name, password_hashed, role, COALESCE(status, '') FROM students WHERE LOWER(email) = LOWER($1) OR LOWER(reg_number) = LOWER($1)' with args [{Name: Ordinal:1 Value:enter_test_user@example.com}] was not expected
+2026/11/27 13:35:36 event=server_error method=POST path="/login" status=500 duration_ms=28
+2026/11/27 13:35:39 password reset: account lookup failed: call to Query '
+		SELECT id::text, 'student', full_name FROM students WHERE LOWER(email) = LOWER($1) AND status = 'active'
+		UNION ALL
+		SELECT id::text, 'teacher', full_name FROM teachers WHERE LOWER(email) = LOWER($1)
+		UNION ALL
+		SELECT id::text, 'parent', full_name FROM parents WHERE LOWER(email) = LOWER($1) AND status <> 'inactive'
+	' with args [{Name: Ordinal:1 Value:enter_forgot@example.com}] was not expected
+2026/11/27 13:35:41 password reset: begin failed: call to database transaction Begin was not expected
+2026/11/27 13:35:41 event=server_error method=POST path="/password/reset" status=500 duration_ms=9
+    browser_bug001_test.go:57: Browser test output:
+        Starting BUG-001 Playwright regression suite against http://127.0.0.1:38167
+        • Delayed JS Loading: Submit button is disabled before scripts load (Login)... ✓ PASS
+        • Delayed JS Loading: Submit button is disabled before scripts load (Forgot, Reset, Activate, Feedback, Apply)... ✓ PASS
+        • JavaScript Disabled: Forms declare method="post" and never leak into GET query parameters... ✓ PASS
+        • Keyboard Enter Submission: Enter key does not create query string parameters... ✓ PASS
+        • Empty Fields: Client & HTML5 validation halt submission cleanly without URL leaks... ✓ PASS
+        • Invalid Fields: Mismatched passwords and invalid formats show errors without URL leaks... ✓ PASS
+        • Network Interruption: Failed or aborted network requests do not trigger native GET... ✓ PASS
+        • Slow Mobile Connections: 3G throttling prevents race conditions and URL query leaks... ✓ PASS
+        • Normal Form Submission: AJAX submissions send POST body and keep URL clean... ✓ PASS
+        
+        ========================================
+        BUG-001 REGRESSION SUITE RESULTS:
+        Total: 9 | Passed: 9 | Failed: 0
+        ========================================
+        
+--- PASS: TestBrowserBUG001RegressionSuite (73.55s)
+=== RUN   TestBrowserBUG002RegressionSuite
+    browser_bug002_test.go:58: Browser test output:
+        Starting BUG-002 Playwright regression suite against http://127.0.0.1:35811
+        • Signed-out GET /admin/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /admin-staff/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /teacher/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /student/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET /parent/dashboard redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /student/payment redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /admin/payments redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /teacher/score-entry redirects to /login with return_to... PASS
+        • Signed-out GET sub-page /admin-staff/promotion redirects to /login with return_to... PASS
+        • Signed-out GET /student/dashboard/ redirects with trailing slash return_to... PASS
+        • Deep links with query parameters preserve query string in return_to... PASS
+        • API requests with Accept: application/json return 401 {"error":"Unauthorized"}... PASS
+        • Mutation requests (PUT/POST) never redirect to login, returning 401 JSON... PASS
+        • Initial redirect response contains Cache-Control: no-store and 303 status... PASS
+        • Invalid auth_token cookie is cleared (MaxAge=-1) upon redirect to /login... PASS
+        • Client safeReturnPath rejects external origins and falls back to portal... PASS
+        
+        BUG-002 Regression Suite Summary: 16 passed, 0 failed.
+--- PASS: TestBrowserBUG002RegressionSuite (46.13s)
+=== RUN   TestBrowserBUG003RegressionSuite
+    browser_bug003_test.go:58: Browser test output:
+        Starting BUG-003 Playwright regression suite against http://127.0.0.1:46873
+        • No nested interactive elements in upload controls on /apply (1280px)... PASS (2764 ms)
+        • Upload controls expose accessible names, hints and labelled inputs... PASS (3880 ms)
+        • Tab reaches each Browse button with a visible focus ring and 44px target... PASS (3230 ms)
+        • Passport photo: Enter opens chooser, selection announced, replace and remove by keyboard... PASS (4730 ms)
+        • Academic result: Space opens chooser; controls independent; size/type limits announced... PASS (8676 ms)
+        • Required-file validation and submission carry both uploads... PASS (8504 ms)
+        • Mobile (360px, touch): no nesting, 44px targets, tap opens chooser, no overflow... PASS (4963 ms)
+        
+        BUG-003 Regression Suite Summary: 7 passed, 0 failed.
+--- PASS: TestBrowserBUG003RegressionSuite (40.76s)
+PASS
+ok  	school-backend	160.490s

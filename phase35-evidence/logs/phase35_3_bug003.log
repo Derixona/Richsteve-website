@@ -1,0 +1,15 @@
+=== RUN   TestBrowserBUG003RegressionSuite
+    browser_bug003_test.go:58: Browser test output:
+        Starting BUG-003 Playwright regression suite against http://127.0.0.1:33051
+        • No nested interactive elements in upload controls on /apply (1280px)... PASS (3126 ms)
+        • Upload controls expose accessible names, hints and labelled inputs... PASS (2868 ms)
+        • Tab reaches each Browse button with a visible focus ring and 44px target... PASS (2336 ms)
+        • Passport photo: Enter opens chooser, selection announced, replace and remove by keyboard... PASS (4827 ms)
+        • Academic result: Space opens chooser; controls independent; size/type limits announced... PASS (5139 ms)
+        • Required-file validation and submission carry both uploads... PASS (6208 ms)
+        • Mobile (360px, touch): no nesting, 44px targets, tap opens chooser, no overflow... PASS (3703 ms)
+        
+        BUG-003 Regression Suite Summary: 7 passed, 0 failed.
+--- PASS: TestBrowserBUG003RegressionSuite (32.93s)
+PASS
+ok  	school-backend	32.951s

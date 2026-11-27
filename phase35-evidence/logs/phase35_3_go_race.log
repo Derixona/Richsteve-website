@@ -1,0 +1,16 @@
+ok  	school-backend	15.152s
+?   	school-backend/cmd/audit-supabase	[no test files]
+ok  	school-backend/cmd/integration-check	(cached)
+ok  	school-backend/config	(cached)
+ok  	school-backend/database	1.502s
+ok  	school-backend/email	(cached)
+ok  	school-backend/handlers	28.884s
+ok  	school-backend/helpers	(cached)
+ok  	school-backend/internal/dotenv	(cached)
+ok  	school-backend/internal/testdb	1.609s
+ok  	school-backend/middleware	(cached)
+?   	school-backend/migrations	[no test files]
+ok  	school-backend/models	(cached)
+?   	school-backend/scripts	[no test files]
+ok  	school-backend/services	3.453s
+ok  	school-backend/sms	(cached)

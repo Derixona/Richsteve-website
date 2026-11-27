@@ -1,0 +1,24 @@
+=== RUN   TestMigration025_IsolatedTransactionalSafety
+--- PASS: TestMigration025_IsolatedTransactionalSafety (1.73s)
+=== RUN   TestMigrationRunner_AutoMigrateDisabledEvenIfEnvIsTrue
+--- PASS: TestMigrationRunner_AutoMigrateDisabledEvenIfEnvIsTrue (0.00s)
+=== RUN   TestMigrationFilesInventory_ContiguousAndOrdered
+--- PASS: TestMigrationFilesInventory_ContiguousAndOrdered (0.01s)
+=== RUN   TestMigration026_And_027_IsolatedTransactionalSafety
+--- PASS: TestMigration026_And_027_IsolatedTransactionalSafety (1.31s)
+=== RUN   TestMigration028_RoyaltySchema
+--- PASS: TestMigration028_RoyaltySchema (0.97s)
+=== RUN   TestMigration038_FreshInitializationAndUpgrade
+--- PASS: TestMigration038_FreshInitializationAndUpgrade (2.03s)
+=== RUN   TestMigration038_CrossSchemaConstraintIsolation
+--- PASS: TestMigration038_CrossSchemaConstraintIsolation (2.00s)
+=== RUN   TestMigration038_FreshInitializationFromZeroTo038
+--- PASS: TestMigration038_FreshInitializationFromZeroTo038 (1.32s)
+=== RUN   TestMigration038_ChecksumIntegrity
+--- PASS: TestMigration038_ChecksumIntegrity (0.00s)
+=== RUN   TestMigration038_FailsafeFallbackWhen038Unapplied
+--- PASS: TestMigration038_FailsafeFallbackWhen038Unapplied (2.09s)
+=== RUN   TestMigration_AutomaticStartupNeverRunsInProduction
+--- PASS: TestMigration_AutomaticStartupNeverRunsInProduction (0.00s)
+PASS
+ok  	school-backend/database	11.529s

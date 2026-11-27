@@ -1,0 +1,49 @@
+PASS public: mobile menu opens, closes on Escape, closes on outside tap
+PASS public: homepage content needs no JavaScript
+PASS public: slideshow dots, scroll reveal and royalty panels respond
+PASS public: gallery arrows, keyboard, dots and lightbox
+PASS login: wrong password shows the error and allows another try; password toggle works
+PASS login: admin reaches /admin/dashboard through the form; logout ends the session
+PASS login: staff reaches /admin-staff/dashboard through the form; logout ends the session
+PASS login: teacher@example.invalid reaches /teacher/dashboard through the form; logout ends the session
+PASS login: student1@example.invalid reaches /student/dashboard through the form; logout ends the session
+PASS login: parent@example.invalid reaches /parent/dashboard through the form; logout ends the session
+PASS recovery: forgot-password answers, reset and activate handle missing and bad tokens
+PASS admissions: live progress, conditional fields, client checks, then a real submission
+PASS feedback: the form submits and the counter follows typing
+PASS access: signed-out and wrong-role visitors cannot open a portal page
+PASS access: an expired session reports itself instead of failing silently
+PASS security: a hostile student name stays text everywhere
+PASS security: responses carry the content security policy and no script is blocked
+PASS portal: theme toggle persists; settings can return to the device theme
+PASS portal: mobile drawer opens, traps Tab, closes on Escape and backdrop
+PASS portal: no horizontal overflow on phone for every admin page
+PASS admin: dashboard attendance toggle saves through the server
+PASS admin: approval requires the checklist; rejection removes the application
+PASS admin: fee structure create and delete
+PASS admin: academic session create, term add, registration confirm dialog
+PASS admin: class roster, directory search and class filter, student record dialog
+PASS admin: teacher assignment add and remove; parent linked children
+PASS admin: payment approval, receipt, and print shows only the receipt
+PASS admin: approved payment CSV export downloads
+PASS admin: email review shows recipients; failed delivery is reported per person
+PASS admin: visitor feedback review saves status and notes
+PASS admin: gallery management decommissioned, royalty requires consent to publish, notification queue loads
+PASS office: promotion preview and archive history
+PASS office: result review opens a student and saves a remark
+PASS noticeboard: staff read, teacher posts and removes through the site dialog; a failed edit says so
+PASS teacher: score entry validates, guards unsaved marks, and saves
+PASS teacher: sidebar Attendance opens the class register (was a 403 under React) and saves
+PASS teacher: My Class loads its roster and filters (could not load under React)
+PASS teacher: continuous assessment entry saves; review tabs switch
+PASS teacher: publish page resolves class and term (could not load under React); confirmation can cancel
+PASS student: attendance calendar loads (was a 403 under React); month nav and day details
+PASS student: results, report card dialog, and print shows only the report card
+PASS student: fee block hides results and draws no result data
+PASS payments: checkout goes through the server, verification is the server's, foreign redirects are refused
+PASS student: profile update saves; settings forms validate
+PASS student: first login dialog cannot be dismissed, validates, and completes
+PASS parent: dashboard, children page, results for a linked child only
+PASS network failure: a dropped request shows a message and a retry
+
+47 passed, 0 failed of 47
