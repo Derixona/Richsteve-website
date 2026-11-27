@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"school-backend/config"
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
@@ -27,6 +28,7 @@ import (
 // network. The concrete service satisfies it as-is, so main.go is unchanged.
 type paystackClient interface {
 	InitializeTransaction(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}) (authorizationURL string, accessCode string, err error)
+	InitializeSplitTransaction(email string, amountKobo int64, reference string, callbackURL string, subaccount string, transactionChargeKobo int64, bearer string, metadata map[string]interface{}) (authorizationURL string, accessCode string, err error)
 	VerifyTransaction(reference string) (status string, amountKobo int64, currency string, rawResponse string, err error)
 }
 
@@ -193,21 +195,45 @@ func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(&payment)
 }
 
+var migration038Active atomic.Bool
+
+// InitMigration038Check queries the database once on startup to determine
+// whether migration 038 (payment charging engine) has been applied.
+func InitMigration038Check(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	var applied bool
+	err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version LIKE '038%')").Scan(&applied)
+	if err == nil && applied {
+		migration038Active.Store(true)
+	}
+}
+
+// SetMigration038Active allows tests to explicitly enable or disable migration 038 behavior.
+func SetMigration038Active(active bool) {
+	migration038Active.Store(active)
+}
+
+func isMigration038Applied(db *sql.DB) bool {
+	return migration038Active.Load()
+}
+
 // outstandingFee describes one fee the student may need to pay -- what is
 // due, what has already been paid successfully, and what remains.
 type outstandingFee struct {
-	FeeType     string  `json:"fee_type"`
-	AmountDue   float64 `json:"amount_due"`
-	AmountPaid  float64 `json:"amount_paid"`
-	Outstanding float64 `json:"outstanding"`
-	SessionID   int     `json:"academic_session_id"`
-	TermID      int     `json:"term_id"`
-	// PendingApproval is how much of this fee is covered by payments Paystack
-	// has confirmed but the school has not yet approved. It is reported so the
-	// page can say so, and it is deliberately NOT added to AmountPaid: money
-	// the office has not accepted has not settled the fee, and folding it in
-	// here would move the balance on the gateway's word alone.
-	PendingApproval float64 `json:"pending_approval"`
+	FeeType          string                          `json:"fee_type"`
+	AmountDue        float64                         `json:"amount_due"`
+	AmountPaid       float64                         `json:"amount_paid"`
+	Outstanding      float64                         `json:"outstanding"`
+	SessionID        int                             `json:"academic_session_id"`
+	TermID           int                             `json:"term_id"`
+	PendingApproval  float64                         `json:"pending_approval"`
+	TotalCharges     float64                         `json:"total_charges,omitempty"`
+	GrossPayable     float64                         `json:"gross_payable,omitempty"`
+	ChargesBreakdown []services.CalculatedChargeItem `json:"charges_breakdown,omitempty"`
+	CanProceedOnline bool                            `json:"can_proceed_online"`
+	RejectionReason  string                          `json:"rejection_reason,omitempty"`
 }
 
 // GetOutstandingFees returns the fee(s) due for the logged-in student's
@@ -302,6 +328,19 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		fee.PendingApproval = services.RoundToTwoDecimals(pending)
+
+		fee.CanProceedOnline = true
+		fee.GrossPayable = fee.Outstanding
+		if fee.Outstanding > 0 {
+			calcRes, err := services.CalculatePaymentCharges(config.ActivePaymentConfig, fee.FeeType, helpers.NairaToKobo(fee.Outstanding))
+			if err == nil && calcRes != nil {
+				fee.TotalCharges = calcRes.TotalChargesNaira
+				fee.GrossPayable = calcRes.GrossPayableNaira
+				fee.ChargesBreakdown = calcRes.ChargesBreakdown
+				fee.CanProceedOnline = calcRes.CanProceedOnline
+				fee.RejectionReason = calcRes.RejectionReason
+			}
+		}
 
 		fees = append(fees, fee)
 	}
@@ -473,11 +512,27 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// What the family is actually asked to pay: the outstanding fee plus the
-	// school's own charge (see PaymentChargePercent). Computed once, here, from
-	// the fee structure in the database -- the request body carries only a fee
-	// type, and there is no amount in it to trust or to ignore.
-	total := payableTotal(outstanding, PaymentChargePercent)
+	// What the family is actually asked to pay: the outstanding fee plus developer charges.
+	// Computed from the authoritative fee structure and developer payment configuration.
+	principalKobo := helpers.NairaToKobo(outstanding)
+	if principalKobo <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "There is nothing outstanding for this fee")
+		return
+	}
+
+	calcRes, err := services.CalculatePaymentCharges(config.ActivePaymentConfig, req.FeeType, principalKobo)
+	if err != nil {
+		log.Printf("failed to calculate payment charges: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to calculate payment charges")
+		return
+	}
+
+	if !calcRes.CanProceedOnline {
+		writeJSONError(w, http.StatusBadRequest, calcRes.RejectionReason)
+		return
+	}
+
+	total := calcRes.GrossPayableNaira
 
 	// EVERY ATTEMPT GETS A REFERENCE OF ITS OWN.
 	//
@@ -538,38 +593,74 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if isMigration038Applied(h.DB) {
+		snapshotJSON, _ := calcRes.MarshalSnapshot()
+		settlementMode := "standard"
+		if calcRes.SplitEnabled {
+			settlementMode = "split"
+		}
+		var paymentID int64
+		_ = h.DB.QueryRow(`
+			UPDATE payments 
+			SET principal_kobo = $1,
+			    total_charges_kobo = $2,
+			    gross_amount_kobo = $3,
+			    currency = 'NGN',
+			    config_version = $4,
+			    calculation_snapshot = $5::jsonb,
+			    settlement_mode = $6
+			WHERE payment_reference = $7
+			RETURNING id
+		`, calcRes.PrincipalKobo, calcRes.TotalChargesKobo, calcRes.GrossPayableKobo,
+			calcRes.ConfigVersion, snapshotJSON, settlementMode, reference,
+		).Scan(&paymentID)
+
+		if paymentID > 0 {
+			_, _ = h.DB.Exec(`
+				INSERT INTO payment_settlements (
+					payment_id, payment_reference, provider, split_enabled,
+					main_account_share_kobo, subaccount_share_kobo, subaccount_code, fee_bearer,
+					estimated_gateway_fee_kobo, settlement_status
+				) VALUES ($1, $2, 'paystack', $3, $4, $5, $6, $7, $8, 'pending')
+			`, paymentID, reference, calcRes.SplitEnabled,
+				calcRes.TransactionChargeKobo, calcRes.TotalChargesKobo, calcRes.ChargesSubaccount,
+				string(calcRes.FeeBearer), calcRes.EstimatedPaystackFeeKobo,
+			)
+		}
+	}
 
 	// Round rather than truncate when converting to kobo, and use the shared
 	// conversion so this amount and the one VerifyPayment checks against are
-	// computed identically. See helpers.NairaToKobo for why that matters.
-	//
-	// This is the ONLY naira-to-kobo conversion on this path. The figure it is
-	// given is already the final one (base + school charge, combined once by
-	// payableTotal), so nothing downstream multiplies by 100 again: the value
-	// returned to the page as amount_kobo is this same variable, not a
-	// re-derivation of it.
-	amountKobo := helpers.NairaToKobo(total)
+	// computed identically.
+	amountKobo := calcRes.GrossPayableKobo
 	if amountKobo <= 0 {
 		writeJSONError(w, http.StatusBadRequest, "There is nothing outstanding for this fee")
 		return
 	}
 
-	// accessCode is what Popup V2 needs. It is not a secret -- Paystack issues
-	// it for this one transaction and it is useless without the public key --
-	// but it is what lets the page open the checkout for the transaction THIS
-	// server created instead of creating one of its own.
-	authorizationURL, accessCode, err := h.PaystackService.InitializeTransaction(studentEmail, amountKobo, reference, callbackURL, map[string]interface{}{
-		"student_id": studentDBID,
-		"reg_number": studentRegNumber,
-		"fee_type":   req.FeeType,
-		"session_id": sessionID,
-		"term_id":    termID,
-	})
+	metadata := map[string]interface{}{
+		"student_id":     studentDBID,
+		"reg_number":     studentRegNumber,
+		"fee_type":       req.FeeType,
+		"session_id":     sessionID,
+		"term_id":        termID,
+		"principal_kobo": calcRes.PrincipalKobo,
+		"charges_kobo":   calcRes.TotalChargesKobo,
+	}
+
+	var authorizationURL, accessCode string
+	if calcRes.SplitEnabled {
+		authorizationURL, accessCode, err = h.PaystackService.InitializeSplitTransaction(
+			studentEmail, amountKobo, reference, callbackURL,
+			calcRes.ChargesSubaccount, calcRes.TransactionChargeKobo, string(calcRes.FeeBearer), metadata,
+		)
+	} else {
+		authorizationURL, accessCode, err = h.PaystackService.InitializeTransaction(
+			studentEmail, amountKobo, reference, callbackURL, metadata,
+		)
+	}
 	if err != nil {
 		log.Printf("Paystack initialize failed for reference %s: %v", reference, err)
-		// Not reflected: the error can be "PAYSTACK_SECRET_KEY is not
-		// configured", or Paystack's own response body. See the note on the
-		// verify path below.
 		writeJSONError(w, http.StatusBadGateway,
 			"Could not start the payment with Paystack. Please try again in a moment.")
 		return
@@ -578,23 +669,19 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		// Still returned, and still the address Paystack itself considers the
-		// checkout for this transaction. The page falls back to it only if the
-		// popup cannot be opened at all.
-		"authorization_url": authorizationURL,
-		// What Popup V2 opens with. resumeTransaction RESUMES the transaction
-		// this server just created; it does not create a second one, so there is
-		// exactly one Paystack transaction per click and the amount below is the
-		// amount Paystack already holds.
-		"access_code": accessCode,
-		"reference":   reference,
-		// The authoritative amount -- naira and the smallest currency unit. The
-		// page prints these; it does not compute them, and it never sends an
-		// amount back.
-		"amount":      total,
-		"amount_kobo": amountKobo,
-		"email":       studentEmail,
-		"public_key":  strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
+		"authorization_url":    authorizationURL,
+		"access_code":          accessCode,
+		"reference":            reference,
+		"amount":               total,
+		"amount_kobo":          amountKobo,
+		"principal_amount":     calcRes.PrincipalNaira,
+		"principal_kobo":       calcRes.PrincipalKobo,
+		"total_charges":        calcRes.TotalChargesNaira,
+		"total_charges_kobo":   calcRes.TotalChargesKobo,
+		"charges_breakdown":    calcRes.ChargesBreakdown,
+		"split_enabled":        calcRes.SplitEnabled,
+		"email":                studentEmail,
+		"public_key":           strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
 	})
 }
 
@@ -839,6 +926,45 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 			return "", fmt.Errorf("re-read settled payment: %w", err)
 		}
 		return settled, nil
+	}
+
+	if succeeded && isMigration038Applied(h.DB) {
+		actualFee, _ := services.ParseVerifyFees(rawResponse)
+		var mainShare, subShare int64
+		var feeBearer string
+		var splitEnabled bool
+		err := h.DB.QueryRow(`
+			SELECT split_enabled, main_account_share_kobo, subaccount_share_kobo, fee_bearer 
+			FROM payment_settlements WHERE payment_reference = $1
+		`, payment.PaymentReference).Scan(&splitEnabled, &mainShare, &subShare, &feeBearer)
+		if err == nil {
+			var actualMainSettled, actualSubSettled int64
+			if splitEnabled {
+				// Invariant 3: Main account (school) receives 100% of principal
+				actualMainSettled = mainShare
+				actualSubSettled = subShare - actualFee
+				if actualSubSettled < 0 {
+					actualSubSettled = 0
+				}
+			} else {
+				if feeBearer == "account" {
+					actualMainSettled = mainShare - actualFee
+				} else {
+					actualMainSettled = mainShare
+				}
+				actualSubSettled = 0
+			}
+			_, _ = h.DB.Exec(`
+				UPDATE payment_settlements 
+				SET actual_gateway_fee_kobo = $1,
+				    actual_main_settled_kobo = $2,
+				    actual_sub_settled_kobo = $3,
+				    settlement_status = 'settled',
+				    settled_at = NOW(),
+				    updated_at = NOW()
+				WHERE payment_reference = $4
+			`, actualFee, actualMainSettled, actualSubSettled, payment.PaymentReference)
+		}
 	}
 
 	// NO RECEIPT IS SENT HERE, and its absence is the point of this whole change.

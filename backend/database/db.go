@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,6 +56,34 @@ func resolveDSN() (string, error) {
 	return "", fmt.Errorf("database is not configured: set DATABASE_URL (recommended for Neon) or DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME")
 }
 
+// parseEnvInt reads an integer environment variable, falling back to defaultVal
+// if unset, invalid, or less than minVal.
+func parseEnvInt(key string, defaultVal int, minVal int) int {
+	valStr := strings.TrimSpace(os.Getenv(key))
+	if valStr == "" {
+		return defaultVal
+	}
+	n, err := strconv.Atoi(valStr)
+	if err != nil || n < minVal {
+		return defaultVal
+	}
+	return n
+}
+
+// parseEnvDuration reads a duration environment variable (e.g. "5m", "30s"),
+// falling back to defaultVal if unset, invalid, or non-positive.
+func parseEnvDuration(key string, defaultVal time.Duration) time.Duration {
+	valStr := strings.TrimSpace(os.Getenv(key))
+	if valStr == "" {
+		return defaultVal
+	}
+	d, err := time.ParseDuration(valStr)
+	if err != nil || d <= 0 {
+		return defaultVal
+	}
+	return d
+}
+
 // OpenDB opens and pings a connection pool and does NOTHING else: no migration
 // and no schema fallback. It is what -migrate-status uses, because a command that
 // reports on a production database must not be able to change it (audit RSA-006).
@@ -76,10 +105,18 @@ func OpenDB() (*sql.DB, error) {
 		return nil, fmt.Errorf("can't create handle for future connection: %w", err)
 	}
 
-	db.SetMaxOpenConns(20)
-	db.SetMaxIdleConns(5)
-	db.SetConnMaxLifetime(5 * time.Minute)
-	db.SetConnMaxIdleTime(2 * time.Minute)
+	maxOpen := parseEnvInt("DB_MAX_OPEN_CONNS", 5, 1)
+	maxIdle := parseEnvInt("DB_MAX_IDLE_CONNS", 2, 0)
+	if maxIdle > maxOpen {
+		maxIdle = maxOpen
+	}
+	connMaxLifetime := parseEnvDuration("DB_CONN_MAX_LIFETIME", 5*time.Minute)
+	connMaxIdleTime := parseEnvDuration("DB_CONN_MAX_IDLE_TIME", 2*time.Minute)
+
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(maxIdle)
+	db.SetConnMaxLifetime(connMaxLifetime)
+	db.SetConnMaxIdleTime(connMaxIdleTime)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

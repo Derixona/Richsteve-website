@@ -100,7 +100,6 @@ const modules = {
     emails: () => import('./portal/messages.js').then(m => ({ mount: m.mountEmails })),
     'visitor-feedback': () => import('./portal/messages.js').then(m => ({ mount: m.mountVisitorFeedback })),
     'royalty-manager': () => import('./portal/content-managers.js').then(m => ({ mount: m.mountRoyaltyManager })),
-    'gallery-manager': () => import('./portal/content-managers.js').then(m => ({ mount: m.mountGalleryManager })),
     'notification-queue': () => import('./portal/content-managers.js').then(m => ({ mount: m.mountNotificationQueue })),
     promotion: () => import('./portal/lifecycle.js').then(m => ({ mount: m.mountPromotion })),
     archive: () => import('./portal/lifecycle.js').then(m => ({ mount: m.mountArchive })),

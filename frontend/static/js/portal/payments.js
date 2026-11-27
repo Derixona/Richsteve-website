@@ -98,10 +98,23 @@ export function mountMakePayment(container) {
                 }
             }
         }
-        const modal = Modal({ title: 'Continue to Paystack?', onClose: dismiss, children: [
+        const modalChildren = [
             el('p', null, `${fee.fee_type} · Current outstanding: ${naira(fee.outstanding)}`),
-            el('p', null, 'The school server will calculate the final amount again before opening secure checkout.'),
-            slot, el('div', { class: 'actions' }, yes, no)] });
+        ];
+        if (fee.can_proceed_online === false && fee.rejection_reason) {
+            modalChildren.push(el('p', { style: { color: 'var(--text-danger, #d32f2f)', fontWeight: 'bold' } }, fee.rejection_reason));
+            yes.disabled = true;
+        } else if (fee.total_charges > 0 && Array.isArray(fee.charges_breakdown) && fee.charges_breakdown.length > 0) {
+            modalChildren.push(el('div', { style: { margin: '12px 0', padding: '10px 14px', background: 'var(--surface-2, #f5f5f5)', borderRadius: '6px' } }, [
+                el('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: '6px' } }, [el('span', null, 'Tuition / School Fee:'), el('strong', null, naira(fee.outstanding))]),
+                ...fee.charges_breakdown.map(c => el('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px', fontSize: '0.9em', color: 'var(--text-muted)' } }, [el('span', null, `${c.name}:`), el('span', null, naira(c.amount_naira))])),
+                el('div', { style: { display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border, #ddd)', paddingTop: '6px', marginTop: '6px', fontWeight: 'bold' } }, [el('span', null, 'Total Payable:'), el('span', null, naira(fee.gross_payable || fee.outstanding))]),
+            ]));
+        } else {
+            modalChildren.push(el('p', null, 'The school server will calculate the final amount again before opening secure checkout.'));
+        }
+        modalChildren.push(slot, el('div', { class: 'actions' }, yes, no));
+        const modal = Modal({ title: 'Continue to Paystack?', onClose: dismiss, children: modalChildren });
     }
     function paint() {
         const d = resource.data;

@@ -101,7 +101,7 @@ var portalRoutes = map[string]string{
 	"/admin/dashboard": "admin", "/admin/onboard": "admin", "/admin/registration": "admin", "/admin/students": "admin", "/admin/pending-students": "admin",
 	"/admin/parents": "admin", "/admin/teachers": "admin", "/admin/attendance": "admin", "/admin/classes": "admin", "/admin/academic-sessions": "admin",
 	"/admin/fees": "admin", "/admin/payments": "admin", "/admin/results": "admin", "/admin/attendance-history": "admin", "/admin/promotion": "admin",
-	"/admin/graduated-students": "admin", "/admin/emails": "admin", "/admin/feedback": "admin", "/admin/royalty": "admin", "/admin/gallery": "admin",
+	"/admin/graduated-students": "admin", "/admin/emails": "admin", "/admin/feedback": "admin", "/admin/royalty": "admin",
 	"/admin/notification-queue": "admin", "/admin/noticeboard": "admin", "/admin/settings": "admin",
 	"/admin-staff/dashboard": "staff", "/admin-staff/pending-students": "staff", "/admin-staff/add-parent": "staff", "/admin-staff/result-entry": "staff",
 	"/admin-staff/attendance-history": "staff", "/admin-staff/classes": "staff", "/admin-staff/promotion": "staff", "/admin-staff/graduated-students": "staff",
@@ -115,7 +115,7 @@ var portalRoutes = map[string]string{
 
 // portalMenus is the sidebar for each role.
 var portalMenus = map[string][][2]string{
-	"admin":   {{"Dashboard", "dashboard"}, {"Onboard", "onboard"}, {"Students", "students"}, {"Pending Registrations", "pending-students"}, {"Parents", "parents"}, {"Teachers", "teachers"}, {"Classes", "classes"}, {"Academic Sessions", "academic-sessions"}, {"Fee Structures", "fees"}, {"Payments", "payments"}, {"Attendance History", "attendance-history"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Emails", "emails"}, {"Visitor Feedback", "feedback"}, {"Royalty Showcase", "royalty"}, {"School Gallery", "gallery"}, {"Notification Queue", "notification-queue"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
+	"admin":   {{"Dashboard", "dashboard"}, {"Onboard", "onboard"}, {"Students", "students"}, {"Pending Registrations", "pending-students"}, {"Parents", "parents"}, {"Teachers", "teachers"}, {"Classes", "classes"}, {"Academic Sessions", "academic-sessions"}, {"Fee Structures", "fees"}, {"Payments", "payments"}, {"Attendance History", "attendance-history"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Emails", "emails"}, {"Visitor Feedback", "feedback"}, {"Royalty Showcase", "royalty"}, {"Notification Queue", "notification-queue"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"staff":   {{"Dashboard", "dashboard"}, {"Pending Registrations", "pending-students"}, {"Attendance History", "attendance-history"}, {"Classes", "classes"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"teacher": {{"Dashboard", "dashboard"}, {"My Class", "dashboard?view=my-class"}, {"Attendance", "dashboard?view=attendance"}, {"Continuous Assessment", "dashboard?view=ca"}, {"Class CA Review", "dashboard?view=ca-review"}, {"Result Preparation", "dashboard?view=result-prep"}, {"Publish Results", "dashboard?view=publish-results"}, {"Score Entry", "score-entry"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"student": {{"Dashboard", "dashboard"}, {"My Attendance", "dashboard?view=attendance"}, {"My Results", "result"}, {"Make Payment", "payment"}, {"Payment History", "payment-history"}, {"Timetable", "timetable"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
@@ -153,8 +153,6 @@ func portalPageFor(path, view, role string) (file, module string) {
 		return "workspace", "visitor-feedback"
 	case path == "/admin/royalty":
 		return "workspace", "royalty-manager"
-	case path == "/admin/gallery":
-		return "workspace", "gallery-manager"
 	case path == "/admin/notification-queue":
 		return "workspace", "notification-queue"
 	case strings.HasSuffix(path, "/promotion"):

@@ -3,33 +3,36 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"log"
 	"net/http"
+	"os"
 	"path"
 	"regexp"
-	"strconv"
+	"sort"
 	"strings"
 
 	"github.com/gorilla/mux"
-
-	"school-backend/middleware"
 )
 
 const galleryUploadSubdir = "gallery"
 
 var galleryStoredPhoto = regexp.MustCompile(`^/static/uploads/gallery/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// GalleryItem is one photograph in the public gallery.
-type GalleryItem struct {
-	ID          int    `json:"id"`
-	Title       string `json:"title"`
-	Category    string `json:"category"`
-	Description string `json:"description"`
-	PhotoURL    string `json:"photo_url"`
+// DeveloperGalleryItem represents a photograph configured in code by the developer.
+type DeveloperGalleryItem struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Category     string `json:"category"`
+	ImageSrc     string `json:"image_src"`
+	PhotoURL     string `json:"photo_url"` // Alias for backward compatibility
+	AltText      string `json:"alt_text"`
+	DisplayOrder int    `json:"display_order"`
+	Enabled      bool   `json:"enabled"`
+	Featured     bool   `json:"featured"`
 }
 
-// GalleryHandler serves the admin-managed gallery (audit RSA-013).
+// GalleryHandler serves the developer-controlled gallery.
 type GalleryHandler struct {
 	DB *sql.DB
 }
@@ -38,138 +41,121 @@ func NewGalleryHandler(db *sql.DB) *GalleryHandler {
 	return &GalleryHandler{DB: db}
 }
 
-func galleryPhotoURL(stored string) string {
-	return "/api/gallery/photo/" + path.Base(stored)
+// defaultDeveloperGallery provides the authoritative fallback item when
+// gallery.json is missing or unreadable. Per project owner directive,
+// student photographs are NEVER restored through hardcoded default items; only
+// the approved neutral official school crest is served as fallback content.
+func defaultDeveloperGallery() []DeveloperGalleryItem {
+	return []DeveloperGalleryItem{
+		{
+			ID:           "richsteve-academy-crest",
+			Title:        "Richsteve Academy",
+			Description:  "Fostering excellence, moral rectitude, and academic distinction in Utonkon, Benue State.",
+			Category:     "Institutional Identity",
+			ImageSrc:     "/static/assets/img/Rcculogo.png",
+			PhotoURL:     "/static/assets/img/Rcculogo.png",
+			AltText:      "Official Richsteve Academy School Crest",
+			DisplayOrder: 1,
+			Enabled:      true,
+			Featured:     true,
+		},
+	}
 }
 
-// ListGallery is public. An empty list means the page keeps its bundled images,
-// which is also the answer while migration 034 is not yet applied.
+// LoadDeveloperGallery reads and validates the developer-controlled gallery configuration.
+// It filters for enabled photographs, sets default fallback values, and orders by display_order.
+func LoadDeveloperGallery() ([]DeveloperGalleryItem, error) {
+	candidatePaths := []string{
+		"frontend/data/gallery.json",
+		"../frontend/data/gallery.json",
+		"../../frontend/data/gallery.json",
+	}
+
+	var data []byte
+	var readErr error
+	for _, p := range candidatePaths {
+		if b, err := os.ReadFile(p); err == nil {
+			data = b
+			readErr = nil
+			break
+		} else {
+			readErr = err
+		}
+	}
+
+	if readErr != nil || len(data) == 0 {
+		return defaultDeveloperGallery(), readErr
+	}
+
+	var rawItems []DeveloperGalleryItem
+	if err := json.Unmarshal(data, &rawItems); err != nil {
+		log.Printf("gallery: parse gallery.json failed: %v", err)
+		return defaultDeveloperGallery(), err
+	}
+
+	items := make([]DeveloperGalleryItem, 0, len(rawItems))
+	for _, item := range rawItems {
+		if !item.Enabled {
+			continue
+		}
+		if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Title) == "" {
+			continue
+		}
+		if strings.TrimSpace(item.ImageSrc) == "" {
+			continue
+		}
+		if item.PhotoURL == "" {
+			item.PhotoURL = item.ImageSrc
+		}
+		if item.AltText == "" {
+			item.AltText = item.Title
+		}
+		items = append(items, item)
+	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].DisplayOrder < items[j].DisplayOrder
+	})
+
+	return items, nil
+}
+
+// ListGallery serves the public list of developer-controlled gallery items.
 func (h *GalleryHandler) ListGallery(w http.ResponseWriter, r *http.Request) {
-	items := make([]GalleryItem, 0)
-	rows, err := h.DB.QueryContext(r.Context(), `SELECT id, title, category, description, photo_path FROM gallery_items ORDER BY id DESC`)
+	items, err := LoadDeveloperGallery()
 	if err != nil {
-		if !isMissingSchema(err) {
-			log.Printf("gallery: list failed: %v", err)
-			writeJSONError(w, http.StatusServiceUnavailable, "The gallery is temporarily unavailable")
-			return
-		}
-	} else {
-		defer rows.Close()
-		for rows.Next() {
-			var item GalleryItem
-			var stored string
-			if err := rows.Scan(&item.ID, &item.Title, &item.Category, &item.Description, &stored); err != nil {
-				log.Printf("gallery: scan failed: %v", err)
-				writeJSONError(w, http.StatusServiceUnavailable, "The gallery is temporarily unavailable")
-				return
-			}
-			item.PhotoURL = galleryPhotoURL(stored)
-			items = append(items, item)
-		}
-		if err := rows.Err(); err != nil {
-			log.Printf("gallery: read failed: %v", err)
-			writeJSONError(w, http.StatusServiceUnavailable, "The gallery is temporarily unavailable")
-			return
-		}
+		log.Printf("gallery: fallback to default items: %v", err)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(items)
 }
 
-// CreateGalleryItem stores the photograph first and removes it again if the row
-// cannot be written, so a failure leaves neither a broken row nor a stray file.
+// CreateGalleryItem rejects administrator photograph uploads because public gallery
+// content is strictly developer-controlled through the project codebase.
 func (h *GalleryHandler) CreateGalleryItem(w http.ResponseWriter, r *http.Request) {
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
-		writeJSONError(w, http.StatusForbidden, "Forbidden")
-		return
-	}
-	userID, _ := middleware.UserIDFromContext(r)
-
-	stored, ok := storePublicImage(w, r, galleryUploadSubdir, "gallery")
-	if !ok {
-		return
-	}
-	// A gallery photograph is public the moment it is saved, and may show children.
-	if !parseSMSConsent(r.FormValue("consent_confirmed")) {
-		deleteUploadQuietly(r.Context(), stored)
-		writeJSONError(w, http.StatusBadRequest, "Confirm that consent is in place for anyone identifiable in this photograph before adding it")
-		return
-	}
-	title := strings.TrimSpace(r.FormValue("title"))
-	category := strings.TrimSpace(r.FormValue("category"))
-	description := strings.TrimSpace(r.FormValue("description"))
-	if title == "" || len(title) > 150 || len(category) > 80 || len(description) > 2000 {
-		deleteUploadQuietly(r.Context(), stored)
-		writeJSONError(w, http.StatusBadRequest, "A title is required (150 characters at most); category 80, description 2000")
-		return
-	}
-
-	item := GalleryItem{Title: title, Category: category, Description: description, PhotoURL: galleryPhotoURL(stored)}
-	err := h.DB.QueryRowContext(r.Context(), `
-		INSERT INTO gallery_items (title, category, description, photo_path, created_by, consent_confirmed_by, consent_confirmed_at)
-		VALUES ($1, $2, $3, $4, $5, $5, NOW()) RETURNING id
-	`, title, category, description, stored, userID).Scan(&item.ID)
-	if err != nil {
-		deleteUploadQuietly(r.Context(), stored)
-		log.Printf("gallery: insert failed: %v", err)
-		if isMissingSchema(err) {
-			writeJSONError(w, http.StatusServiceUnavailable, "The gallery has not been set up on this server yet, so nothing was saved. A database migration is required.")
-			return
-		}
-		writeJSONError(w, http.StatusInternalServerError, "The photograph could not be saved. Nothing was changed.")
-		return
-	}
-	log.Printf("gallery: admin %q added item %d", userID, item.ID)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(item)
+	writeJSONError(w, http.StatusForbidden, "Administrator gallery management is decommissioned. Public gallery content is developer-controlled via codebase configuration.")
 }
 
-// DeleteGalleryItem removes the row first: once it is gone the photograph is no
-// longer served, whatever happens to the cleanup of the file behind it.
+// DeleteGalleryItem rejects administrator photograph deletions because public gallery
+// content is strictly developer-controlled through the project codebase.
 func (h *GalleryHandler) DeleteGalleryItem(w http.ResponseWriter, r *http.Request) {
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
-		writeJSONError(w, http.StatusForbidden, "Forbidden")
-		return
-	}
-	id, err := strconv.Atoi(mux.Vars(r)["id"])
-	if err != nil || id <= 0 {
-		writeJSONError(w, http.StatusBadRequest, "Invalid gallery item")
-		return
-	}
-	var stored string
-	err = h.DB.QueryRowContext(r.Context(), `DELETE FROM gallery_items WHERE id = $1 RETURNING photo_path`, id).Scan(&stored)
-	if errors.Is(err, sql.ErrNoRows) {
-		writeJSONError(w, http.StatusNotFound, "Gallery item not found")
-		return
-	}
-	if err != nil {
-		log.Printf("gallery: delete failed: %v", err)
-		writeJSONError(w, http.StatusInternalServerError, "The photograph could not be removed")
-		return
-	}
-	deleteUploadQuietly(r.Context(), stored)
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Photograph removed"})
+	writeJSONError(w, http.StatusForbidden, "Administrator gallery management is decommissioned. Public gallery content is developer-controlled via codebase configuration.")
 }
 
-// ServeGalleryPhoto is public, and serves only a file a gallery row names.
+// ServeGalleryPhoto serves previously uploaded photographs if still referenced.
 func (h *GalleryHandler) ServeGalleryPhoto(w http.ResponseWriter, r *http.Request) {
 	stored := uploadsURLPath + galleryUploadSubdir + "/" + path.Base(mux.Vars(r)["file"])
 	if !galleryStoredPhoto.MatchString(stored) {
 		writeJSONError(w, http.StatusNotFound, "Photograph not found")
 		return
 	}
-	var exists bool
-	err := h.DB.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM gallery_items WHERE photo_path = $1)`, stored).Scan(&exists)
-	if err != nil {
-		log.Printf("gallery: photograph lookup failed: %v", err)
-		writeJSONError(w, http.StatusNotFound, "Photograph not found")
-		return
+	if h.DB != nil {
+		var exists bool
+		err := h.DB.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM gallery_items WHERE photo_path = $1)`, stored).Scan(&exists)
+		if err == nil && exists {
+			(&AvatarHandler{}).serveAvatarFile(w, r, stored)
+			return
+		}
 	}
-	if !exists {
-		writeJSONError(w, http.StatusNotFound, "Photograph not found")
-		return
-	}
-	(&AvatarHandler{}).serveAvatarFile(w, r, stored)
+	writeJSONError(w, http.StatusNotFound, "Photograph not found")
 }

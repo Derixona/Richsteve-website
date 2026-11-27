@@ -54,11 +54,14 @@ func (s *PaystackService) secretKey() (string, error) {
 }
 
 type paystackInitializeRequest struct {
-	Email       string                 `json:"email"`
-	Amount      int64                  `json:"amount"`
-	Reference   string                 `json:"reference"`
-	CallbackURL string                 `json:"callback_url,omitempty"`
-	Metadata    map[string]interface{} `json:"metadata,omitempty"`
+	Email             string                 `json:"email"`
+	Amount            int64                  `json:"amount"`
+	Reference         string                 `json:"reference"`
+	CallbackURL       string                 `json:"callback_url,omitempty"`
+	Subaccount        string                 `json:"subaccount,omitempty"`
+	TransactionCharge int64                  `json:"transaction_charge,omitempty"`
+	Bearer            string                 `json:"bearer,omitempty"`
+	Metadata          map[string]interface{} `json:"metadata,omitempty"`
 }
 
 type paystackInitializeResponse struct {
@@ -71,10 +74,40 @@ type paystackInitializeResponse struct {
 	} `json:"data"`
 }
 
-// InitializeTransaction asks Paystack to start a new transaction. amountKobo
-// must already be expressed in kobo (naira * 100). It returns the hosted
-// checkout URL and access code Paystack generated for this transaction.
+func resolvePaystackBearer(b string) string {
+	switch strings.ToLower(strings.TrimSpace(b)) {
+	case "charges_account", "subaccount":
+		return "subaccount"
+	case "school", "school_account", "account":
+		return "account"
+	default:
+		return "subaccount"
+	}
+}
+
+// InitializeTransaction asks Paystack to start a standard direct transaction.
 func (s *PaystackService) InitializeTransaction(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}) (authorizationURL string, accessCode string, err error) {
+	return s.InitializeSplitTransaction(email, amountKobo, reference, callbackURL, "", 0, "", metadata)
+}
+
+// InitializeSplitTransaction asks Paystack to start a new transaction, optionally configuring
+// single-subaccount split settlement.
+//
+// Under Paystack's single-subaccount split mechanics:
+//   - amount is the gross charge (principal + charges)
+//   - subaccount is the developer charges subaccount code
+//   - transaction_charge is the amount allocated to the Main Merchant Account (the school)
+//   - bearer specifies who absorbs Paystack's processing fees ("subaccount" to shield school principal)
+func (s *PaystackService) InitializeSplitTransaction(
+	email string,
+	amountKobo int64,
+	reference string,
+	callbackURL string,
+	subaccount string,
+	transactionChargeKobo int64,
+	bearer string,
+	metadata map[string]interface{},
+) (authorizationURL string, accessCode string, err error) {
 	key, err := s.secretKey()
 	if err != nil {
 		return "", "", err
@@ -98,6 +131,14 @@ func (s *PaystackService) InitializeTransaction(email string, amountKobo int64, 
 		CallbackURL: callbackURL,
 		Metadata:    metadata,
 	}
+
+	subaccount = strings.TrimSpace(subaccount)
+	if subaccount != "" {
+		payload.Subaccount = subaccount
+		payload.TransactionCharge = transactionChargeKobo
+		payload.Bearer = resolvePaystackBearer(bearer)
+	}
+
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", "", fmt.Errorf("encode Paystack initialize request: %w", err)
@@ -145,7 +186,20 @@ type paystackVerifyResponse struct {
 		Status   string `json:"status"`
 		Amount   int64  `json:"amount"`
 		Currency string `json:"currency"`
+		Fees     int64  `json:"fees,omitempty"`
 	} `json:"data"`
+}
+
+// ParseVerifyFees extracts actual gateway fees in kobo from the raw Paystack verify JSON response.
+func ParseVerifyFees(rawResponse string) (int64, error) {
+	if strings.TrimSpace(rawResponse) == "" {
+		return 0, nil
+	}
+	var parsed paystackVerifyResponse
+	if err := json.Unmarshal([]byte(rawResponse), &parsed); err != nil {
+		return 0, fmt.Errorf("unmarshal verify response fees: %w", err)
+	}
+	return parsed.Data.Fees, nil
 }
 
 // VerifyTransaction independently asks Paystack for the true status and

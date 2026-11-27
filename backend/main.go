@@ -95,6 +95,9 @@ func main() {
 	}
 	defer db.Close()
 
+	// Initialize runtime detection for migration 038 (payment charging engine & split settlement)
+	handlers.InitMigration038Check(db)
+
 	// A non-zero exit fails the deploy, so the platform keeps the previous instance.
 	if err := database.VerifySchemaCurrent(db); err != nil {
 		if !helpers.IsLocalEnvironment() {
@@ -394,7 +397,6 @@ func newRouter(db *sql.DB) *mux.Router {
 	// Public content the school manages itself. On these portal pages rather than the
 	// homepage, because public pages never carry a signed-in role.
 	adminPage("/admin/royalty", pageHandler.AdminMediaPage("Royalty Showcase"))
-	adminPage("/admin/gallery", pageHandler.AdminMediaPage("School Gallery"))
 	adminPage("/admin/notification-queue", pageHandler.AdminMediaPage("Notification Queue"))
 	staffPage("/admin-staff/dashboard", pageHandler.AdminStaffDashboard)
 	// "/admin-staff/add-student" used to sit here, with a matching
@@ -487,11 +489,16 @@ func newRouter(db *sql.DB) *mux.Router {
 	// success clears the count.
 	r.Handle("/login", middleware.LoginRateLimit()(http.HandlerFunc(authHandler.Login))).Methods("POST")
 
-	// Liveness/readiness probe for the deployment platform. Public by
-	// construction -- a probe presenting no session cannot use a route that
-	// requires one -- so it returns a fixed status word and no detail; see
-	// handlers/health.go.
-	r.HandleFunc("/health", handlers.Health(db)).Methods("GET", "HEAD")
+	// Liveness probe for the deployment platform (e.g. Render) and uptime
+	// monitors. Answers HTTP 200 immediately with {"status":"ok"} without
+	// querying PostgreSQL, preventing scale-to-zero serverless databases (such
+	// as Neon) from being woken or kept awake by routine automated probes.
+	r.HandleFunc("/healthz", handlers.Healthz()).Methods("GET", "HEAD")
+
+	// /health is permanently database-free (identical to /healthz), ensuring that
+	// legacy automated uptime monitors or crawlers targeting /health cannot
+	// wake Neon compute or prevent auto-suspend under any circumstances.
+	r.HandleFunc("/health", handlers.Healthz()).Methods("GET", "HEAD")
 
 	// Password recovery. Both are anonymous, so both are limited per address, and
 	// RequestReset answers identically whether or not the address has an account.
@@ -758,6 +765,10 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/admin/avatar", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.UpdateAdminAvatar))).Methods("POST")
 	protected.Handle("/admin/password", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.ChangeAdminPassword))).Methods("PUT")
 	protected.Handle("/admin/profile", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.GetAdminProfile))).Methods("GET")
+	// Database-aware readiness and diagnostic endpoints for administrators only.
+	// No unauthenticated HTTP endpoint is permitted to trigger database pings.
+	protected.Handle("/readyz", middleware.RequireRole("admin")(http.HandlerFunc(handlers.Health(db)))).Methods("GET")
+	protected.Handle("/api/admin/health", middleware.RequireRole("admin")(http.HandlerFunc(handlers.AdminHealth(db)))).Methods("GET")
 
 	// Visitor feedback management. RequireRole("admin") and NOT
 	// RequireAnyRole("admin", "staff"), because admin staff must not reach

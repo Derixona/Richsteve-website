@@ -21,7 +21,7 @@ services:
     # Only Go is built. Pages, styles and scripts are served from frontend/ as they are.
     buildCommand: cd backend && go build -tags netgo -ldflags '-s -w' -o app
     startCommand: cd backend && ./app
-    healthCheckPath: /health
+    healthCheckPath: /healthz
     envVars:
       - key: PORT
         value: 10000

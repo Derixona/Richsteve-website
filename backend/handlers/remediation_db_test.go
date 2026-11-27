@@ -490,21 +490,26 @@ func TestDBGalleryRoundTrip(t *testing.T) {
 	h := NewGalleryHandler(db)
 	rec := httptest.NewRecorder()
 	h.CreateGalleryItem(rec, galleryUpload(t, "admin", "Sports Day", testPNG, "p.png"))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("create: expected 403, got %d %s", rec.Code, rec.Body.String())
 	}
-	var stored string
-	if err := db.QueryRow(`SELECT photo_path FROM gallery_items`).Scan(&stored); err != nil {
+	// Verify legacy photo serving from database record
+	if err := os.MkdirAll(filepath.Join(root, "gallery"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	file := stored[strings.LastIndex(stored, "/")+1:]
+	if err := os.WriteFile(filepath.Join(root, "gallery", "p.png"), testPNG, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO gallery_items (title, photo_path, consent_confirmed_by, consent_confirmed_at) VALUES ('Sports Day', '/static/uploads/gallery/p.png', 'admin', NOW())`); err != nil {
+		t.Fatal(err)
+	}
 	serve := func(name string) int {
 		r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/api/gallery/photo/"+name, nil), map[string]string{"file": name})
 		w := httptest.NewRecorder()
 		h.ServeGalleryPhoto(w, r)
 		return w.Code
 	}
-	if got := serve(file); got != http.StatusOK {
+	if got := serve("p.png"); got != http.StatusOK {
 		t.Fatalf("serve: %d", got)
 	}
 	if got := serve("gallery_unknown.png"); got != http.StatusNotFound {

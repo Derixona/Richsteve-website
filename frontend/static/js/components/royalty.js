@@ -34,9 +34,13 @@ export function initRoyalty(section) {
         }
     }
     const toggle = key => { active = active === key ? null : key; layout(); };
+    const hasHover = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: hover)').matches;
+
     for (const panel of panels) {
         const key = keyOf(panel);
-        panel.addEventListener('mouseenter', () => { active = key; layout(); });
+        if (hasHover) {
+            panel.addEventListener('mouseenter', () => { active = key; layout(); });
+        }
         panel.addEventListener('click', () => toggle(key));
         panel.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(key); } });
         panel.querySelector('img')?.addEventListener('error', e => {
@@ -44,7 +48,15 @@ export function initRoyalty(section) {
             if (!e.currentTarget.src.endsWith(placeholder)) e.currentTarget.src = placeholder;
         });
     }
-    container?.addEventListener('mouseleave', () => { active = null; layout(); });
+    if (hasHover) {
+        container?.addEventListener('mouseleave', () => { active = null; layout(); });
+    }
+    document.addEventListener('click', e => {
+        if (container && !container.contains(e.target) && active !== null) {
+            active = null;
+            layout();
+        }
+    });
 
     fetch('/api/royalty/current').then(res => (res.ok ? res.json() : null)).then(royalty => {
         if (!royalty || !royalty.is_published) return;

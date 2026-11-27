@@ -995,29 +995,27 @@ func galleryUpload(t *testing.T, role, title string, photo []byte, name string) 
 func TestGalleryCreateStoresAndRecords(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
-	db, mock := mockDB(t)
-	mock.ExpectQuery(`INSERT INTO gallery_items`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(3))
+	db, _ := mockDB(t)
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).CreateGalleryItem(rec, galleryUpload(t, "admin", "Sports Day", testPNG, "p.png"))
-	if rec.Code != http.StatusCreated {
+	if rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "/api/gallery/photo/gallery_") {
-		t.Errorf("response has no public photo URL: %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "decommissioned") {
+		t.Errorf("expected decommissioned error message: %s", rec.Body.String())
 	}
-	if len(storedFiles(t, root)) != 1 {
-		t.Error("no file stored")
+	if len(storedFiles(t, root)) != 0 {
+		t.Error("file was stored when it should be rejected")
 	}
 }
 
 func TestGalleryFailuresLeaveNothingBehind(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
-	db, mock := mockDB(t)
-	mock.ExpectQuery(`INSERT INTO gallery_items`).WillReturnError(missingTable)
+	db, _ := mockDB(t)
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).CreateGalleryItem(rec, galleryUpload(t, "admin", "T", testPNG, "p.png"))
-	if rec.Code != http.StatusServiceUnavailable {
+	if rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d", rec.Code)
 	}
 	if files := storedFiles(t, root); len(files) != 0 {
@@ -1030,7 +1028,7 @@ func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
 	t.Setenv("UPLOAD_ROOT", root)
 	db, _ := mockDB(t)
 	h := NewGalleryHandler(db)
-	for _, role := range []string{"staff", "teacher", "student", "parent"} {
+	for _, role := range []string{"staff", "teacher", "student", "parent", "admin"} {
 		rec := httptest.NewRecorder()
 		h.CreateGalleryItem(rec, galleryUpload(t, role, "T", testPNG, "p.png"))
 		if rec.Code != http.StatusForbidden {
@@ -1039,8 +1037,8 @@ func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	h.CreateGalleryItem(rec, galleryUpload(t, "admin", "T", []byte("<svg onload=alert(1)>"), "p.png"))
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("a non-image got %d", rec.Code)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("expected 403 forbidden, got %d", rec.Code)
 	}
 	if files := storedFiles(t, root); len(files) != 0 {
 		t.Fatalf("stored: %v", files)
@@ -1048,35 +1046,33 @@ func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
 }
 
 func TestGalleryListIsEmptyNotAnErrorBeforeTheMigration(t *testing.T) {
-	db, mock := mockDB(t)
-	mock.ExpectQuery(`FROM gallery_items`).WillReturnError(missingTable)
+	db, _ := mockDB(t)
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).ListGallery(rec, httptest.NewRequest(http.MethodGet, "/api/gallery", nil))
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+	}
+	var items []DeveloperGalleryItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(items) == 0 {
+		t.Fatalf("expected developer-configured items, got none")
 	}
 }
 
 func TestGalleryDeleteRemovesRowThenFile(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
-	if err := os.MkdirAll(filepath.Join(root, "gallery"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(root, "gallery", "g.png")
-	if err := os.WriteFile(file, testPNG, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	db, mock := mockDB(t)
-	mock.ExpectQuery(`DELETE FROM gallery_items`).WithArgs(3).WillReturnRows(sqlmock.NewRows([]string{"p"}).AddRow("/static/uploads/gallery/g.png"))
+	db, _ := mockDB(t)
 	req := mux.SetURLVars(httptest.NewRequest(http.MethodDelete, "/api/gallery/3", nil), map[string]string{"id": "3"})
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).DeleteGalleryItem(rec, middleware.WithIdentity(req, "admin", "admin"))
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d", rec.Code)
 	}
-	if _, err := os.Stat(file); !os.IsNotExist(err) {
-		t.Fatal("file not removed")
+	if !strings.Contains(rec.Body.String(), "decommissioned") {
+		t.Errorf("expected decommissioned message, got %s", rec.Body.String())
 	}
 }
 
@@ -1246,7 +1242,7 @@ func TestGalleryRefusesAPhotographWithoutConsent(t *testing.T) {
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).CreateGalleryItem(rec, middleware.WithIdentity(req, "admin", "admin"))
-	if rec.Code != http.StatusBadRequest {
+	if rec.Code != http.StatusForbidden {
 		t.Fatalf("got %d", rec.Code)
 	}
 	if files := storedFiles(t, root); len(files) != 0 {

@@ -16,7 +16,29 @@ import (
 // managed Postgres and short enough that a sick one is reported as sick.
 const healthCheckTimeout = 2 * time.Second
 
-// Health answers the deployment platform's liveness/readiness probe.
+// Healthz answers the deployment platform's liveness probe.
+//
+// WHAT IT REPORTS: A fixed JSON status: {"status":"ok"} with HTTP 200 OK.
+//
+// WHAT IT DOES NOT DO: It does not query PostgreSQL, does not call
+// db.PingContext(), does not perform authentication database lookups,
+// does not initialize database connections, and does not expose internal
+// configuration. It permanently ignores any query parameters or headers.
+//
+// RATIONALE: Automated periodic liveness probes from container platforms (such
+// as Render) or uptime monitors must verify that the HTTP process is alive and
+// serving requests without keeping scale-to-zero serverless databases (such
+// as Neon) awake 24/7. Both /healthz and /health use this handler.
+func Healthz() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	}
+}
+
+// Health answers the deployment platform's database-aware diagnostic and readiness probe.
 //
 // WHAT IT REPORTS AND WHAT IT DOES NOT. The body is a fixed status word and,
 // at most, the word "database". It never carries a driver error, a connection
@@ -54,6 +76,47 @@ func Health(db *sql.DB) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
+	}
+}
+
+// AdminHealth provides database diagnostics for authorized administrators.
+// It verifies database connectivity and reports connection pool statistics
+// without exposing sensitive credentials or connection strings.
+func AdminHealth(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		status := "ok"
+		dbStatus := "connected"
+		code := http.StatusOK
+
+		if db == nil {
+			logHealthFailure("admin diagnostic: database handle is not configured")
+			status, dbStatus, code = "degraded", "unconfigured", http.StatusServiceUnavailable
+		} else {
+			ctx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
+			defer cancel()
+			if err := db.PingContext(ctx); err != nil {
+				logHealthFailure("admin diagnostic: " + err.Error())
+				status, dbStatus, code = "degraded", "unreachable", http.StatusServiceUnavailable
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(code)
+
+		resp := map[string]interface{}{
+			"status":   status,
+			"database": dbStatus,
+		}
+		if db != nil {
+			stats := db.Stats()
+			resp["pool"] = map[string]int{
+				"open_connections": stats.OpenConnections,
+				"in_use":           stats.InUse,
+				"idle":             stats.Idle,
+			}
+		}
+		_ = json.NewEncoder(w).Encode(resp)
 	}
 }
 

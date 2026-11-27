@@ -21,7 +21,21 @@
 # effect on files git is already following. Those have to be untracked
 # explicitly with `git rm --cached`, and they remain in history regardless.
 frontend/static/uploads/
+.env
 .env.*
+.env.supabase
+.env.neon
 !.env.example
 !.env.production.example
+!.env.supabase.example
 !backend/.env.production.example
+
+# Database backups and migration dumps
+/backups/
+*.dump
+*.backup
+*.sql.gz
+
+# Local UAT and regression evidence
+/uat-reports/
+/regression-reports/

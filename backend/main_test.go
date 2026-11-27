@@ -205,3 +205,31 @@ func TestPublicStaticAssetsAreStillServed(t *testing.T) {
 		})
 	}
 }
+
+// TestCanonicalOriginEnvironmentIsolation verifies that canonical origin redirect
+// is strictly applied in production and completely disabled in non-production environments.
+func TestCanonicalOriginEnvironmentIsolation(t *testing.T) {
+	cases := []struct {
+		env     string
+		baseURL string
+		want    string
+	}{
+		{helpers.EnvProduction, "https://richsteveschool.com.ng", "https://richsteveschool.com.ng"},
+		{helpers.EnvProduction, "https://richsteveschool.com.ng/", "https://richsteveschool.com.ng"},
+		{helpers.EnvDevelopment, "http://localhost:8080", ""},
+		{helpers.EnvTest, "http://localhost:8080", ""},
+		{helpers.EnvStaging, "https://staging.richsteveschool.com.ng", ""},
+		{"unknown", "https://richsteveschool.com.ng", ""},
+		{"", "https://richsteveschool.com.ng", ""},
+	}
+
+	for _, c := range cases {
+		t.Run("env_"+c.env, func(t *testing.T) {
+			t.Setenv("APP_ENV", c.env)
+			t.Setenv("APP_BASE_URL", c.baseURL)
+			if got := canonicalOrigin(); got != c.want {
+				t.Errorf("canonicalOrigin() with APP_ENV=%q, APP_BASE_URL=%q = %q, want %q", c.env, c.baseURL, got, c.want)
+			}
+		})
+	}
+}

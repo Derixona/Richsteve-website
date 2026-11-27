@@ -17,9 +17,10 @@ function matchesAccept(file, accept) {
  */
 export function createFileUpload(options) {
     const { id, name, heading, subtext, dropText, maxSizeNotice, accept, maxSizeBytes, replaceText, removeText, onChange, onError } = options;
-    const input = el('input', { id, name, type: 'file', accept, style: { display: 'none' } });
+    const label = el('label', { for: id, class: 'sr-only' }, heading);
+    const input = el('input', { id, name, type: 'file', accept, 'aria-label': heading, style: { display: 'none' } });
     const host = el('div');
-    const wrap = el('div', { class: 'upload-component-wrap' }, input, host);
+    const wrap = el('div', { class: 'upload-component-wrap' }, label, input, host);
     let file = null, previewUrl = '';
 
     function setFile(next) {
@@ -50,11 +51,16 @@ export function createFileUpload(options) {
     const browse = () => input.click();
 
     function uploadCard() {
+        const browseBtn = el('button', {
+            type: 'button',
+            class: 'upload-browse-btn',
+            'aria-label': `${heading}. Choose file`,
+            onClick: e => { e.stopPropagation(); browse(); },
+        }, 'Browse Files');
+
         const zone = el('div', {
-            class: 'upload-dropzone', role: 'button', tabindex: 0,
-            'aria-label': `${heading}. Drag and drop files here, or press enter to browse files.`,
+            class: 'upload-dropzone',
             onClick: browse,
-            onKeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); browse(); } },
             onDragover: e => { e.preventDefault(); e.stopPropagation(); zone.classList.add('is-drag-over'); },
             onDragleave: e => { e.preventDefault(); e.stopPropagation(); zone.classList.remove('is-drag-over'); },
             onDrop: e => {
@@ -71,7 +77,7 @@ export function createFileUpload(options) {
                 svgEl('svg', { width: 36, height: 36, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
                     svgEl('path', { d: 'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2' }), svgEl('polyline', { points: '7 9 12 4 17 9' }), svgEl('line', { x1: 12, y1: 4, x2: 12, y2: 16 }))),
             el('p', { class: 'upload-instruction' }, dropText, maxSizeNotice ? el('span', { class: 'upload-max-size' }, maxSizeNotice) : null),
-            el('button', { type: 'button', class: 'upload-browse-btn', onClick: e => { e.stopPropagation(); browse(); } }, 'Browse Files'));
+            browseBtn);
         return el('div', { class: 'upload-card-outer' }, el('div', { class: 'upload-card-inner' },
             el('div', { class: 'upload-card-header' }, el('h4', { class: 'upload-heading' }, heading), el('p', { class: 'upload-subtext' }, subtext)), zone));
     }

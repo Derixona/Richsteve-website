@@ -3,6 +3,7 @@ package middleware
 import (
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -108,27 +109,58 @@ func RateLimit(max int, window time.Duration) func(http.Handler) http.Handler {
 	}
 }
 
+// isLoopbackHost reports whether a host header (with optional port) refers to
+// the local machine (localhost, 127.0.0.1, ::1).
+func isLoopbackHost(hostPort string) bool {
+	h := strings.TrimSpace(hostPort)
+	if strings.HasPrefix(h, "[") && strings.Contains(h, "]") {
+		// IPv6 literal e.g. [::1]:8080 or [::1]
+		h = h[1:strings.Index(h, "]")]
+	} else if strings.Contains(h, ":") {
+		h = strings.SplitN(h, ":", 2)[0]
+	}
+	h = strings.ToLower(strings.TrimSpace(h))
+	if h == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
 // CanonicalHost sends browsers from any other host to the one in canonicalOrigin,
 // so that a session is only ever issued on the host Paystack and reset links return
 // to. The session cookie is host-only, so a sign-in on the default Render host
 // would be lost on the way back from a payment (audit RSA-010).
 //
-// Pass "" to disable it. Only safe reads are redirected: a POST is never replayed
-// elsewhere. /health and the Paystack webhook are exempt, since the platform and
-// Paystack call those directly.
-func CanonicalHost(canonicalOrigin string) func(http.Handler) http.Handler {
+// Pass "" to disable it (e.g. in development environments where no external canonical
+// origin redirect is configured). Only safe reads are redirected: a POST is never replayed
+// elsewhere. /health, /healthz and the Paystack webhook are exempt,
+// since the platform and Paystack call those directly.
+//
+// If allowLoopback is true (permitted ONLY when explicitly configured in non-deployed/
+// development environments), requests with loopback Host headers (localhost, 127.0.0.1, ::1)
+// are allowed without redirecting to canonicalOrigin. In production/staging (allowLoopback=false),
+// loopback Host headers are NEVER exempt and cannot bypass canonical host enforcement.
+func CanonicalHost(canonicalOrigin string, allowLoopback ...bool) func(http.Handler) http.Handler {
 	origin := strings.TrimRight(strings.TrimSpace(canonicalOrigin), "/")
 	host := ""
 	if _, after, found := strings.Cut(origin, "://"); found {
 		host = strings.ToLower(after)
 	}
+	exemptLoopback := len(allowLoopback) > 0 && allowLoopback[0]
 	return func(next http.Handler) http.Handler {
 		if host == "" {
 			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			safeRead := r.Method == http.MethodGet || r.Method == http.MethodHead
-			if safeRead && !strings.EqualFold(r.Host, host) && r.URL.Path != "/health" && r.URL.Path != "/payment/webhook" {
+			if safeRead && !strings.EqualFold(r.Host, host) &&
+				!(exemptLoopback && isLoopbackHost(r.Host)) &&
+				r.URL.Path != "/health" &&
+				r.URL.Path != "/healthz" &&
+				r.URL.Path != "/payment/webhook" {
 				http.Redirect(w, r, origin+r.URL.RequestURI(), http.StatusMovedPermanently)
 				return
 			}
