@@ -44,7 +44,7 @@ const testPaystackSecret = "sk_test_not_a_real_key_do_not_leak_me"
 //
 // The secret is set deliberately: an endpoint can only be shown not to leak a
 // value that is actually there to be leaked.
-func newInitializePaymentHandler(t *testing.T, paystack *stubPaystack) (*PaymentHandler, sqlmock.Sqlmock) {
+func newInitializePaymentHandler(t *testing.T, paystack paystackClient) (*PaymentHandler, sqlmock.Sqlmock) {
 	t.Helper()
 
 	t.Setenv("PAYSTACK_SECRET_KEY", testPaystackSecret)

@@ -24,7 +24,12 @@ import (
 // browser against the reference this server had already used; see
 // frontend/templates/student/payment.html, which now follows the hosted
 // checkout URL instead of initializing a transaction of its own.
-const paystackBaseURL = "https://api.paystack.co"
+// paystackBaseURL is a variable, not a constant, for the same reason
+// brevoEndpoint is one in the email package: a test can point the real
+// request-building code at an httptest server and assert on the exact JSON
+// sent, split fields included, without a Paystack account or the network.
+// Everywhere outside tests it is this URL.
+var paystackBaseURL = "https://api.paystack.co"
 
 // paystackHTTPClient is shared across calls; Paystack's API is reasonably
 // fast, but a generous timeout avoids hanging a request forever if their
@@ -59,6 +64,15 @@ type paystackInitializeRequest struct {
 	Reference   string                 `json:"reference"`
 	CallbackURL string                 `json:"callback_url,omitempty"`
 	Metadata    map[string]interface{} `json:"metadata,omitempty"`
+	// Single-subaccount split (Option A of the fee/charge separation): when
+	// Subaccount is set, TransactionCharge kobo of Amount settles to that
+	// subaccount and the remainder to the main account. Bearer "subaccount"
+	// makes the subaccount bear Paystack's processing fee, so the fee is
+	// deducted from the school-charge share and the main fee arrives intact.
+	// All three are omitted entirely on a plain (unsplit) transaction.
+	Subaccount        string `json:"subaccount,omitempty"`
+	TransactionCharge int64  `json:"transaction_charge,omitempty"`
+	Bearer            string `json:"bearer,omitempty"`
 }
 
 type paystackInitializeResponse struct {
@@ -74,7 +88,26 @@ type paystackInitializeResponse struct {
 // InitializeTransaction asks Paystack to start a new transaction. amountKobo
 // must already be expressed in kobo (naira * 100). It returns the hosted
 // checkout URL and access code Paystack generated for this transaction.
-func (s *PaystackService) InitializeTransaction(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}) (authorizationURL string, accessCode string, err error) {
+func (s *PaystackService) InitializeTransaction(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}) (string, string, error) {
+	return s.initialize(email, amountKobo, reference, callbackURL, metadata, "", 0)
+}
+
+// InitializeTransactionWithSplit is InitializeTransaction with the school's
+// fee/charge split applied: chargeKobo (the school payment charge portion of
+// amountKobo, already in kobo) settles to the given charge subaccount, the
+// remainder -- the main fee -- settles to the main account, and the
+// subaccount bears Paystack's processing fee. An empty subaccount or a
+// non-positive charge falls back to a plain unsplit transaction, which is
+// also what happens while PAYSTACK_CHARGE_SUBACCOUNT is unset.
+func (s *PaystackService) InitializeTransactionWithSplit(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}, subaccount string, chargeKobo int64) (string, string, error) {
+	subaccount = strings.TrimSpace(subaccount)
+	if subaccount == "" || chargeKobo <= 0 || chargeKobo >= amountKobo {
+		return s.initialize(email, amountKobo, reference, callbackURL, metadata, "", 0)
+	}
+	return s.initialize(email, amountKobo, reference, callbackURL, metadata, subaccount, chargeKobo)
+}
+
+func (s *PaystackService) initialize(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}, subaccount string, chargeKobo int64) (authorizationURL string, accessCode string, err error) {
 	key, err := s.secretKey()
 	if err != nil {
 		return "", "", err
@@ -97,6 +130,11 @@ func (s *PaystackService) InitializeTransaction(email string, amountKobo int64, 
 		Reference:   reference,
 		CallbackURL: callbackURL,
 		Metadata:    metadata,
+	}
+	if subaccount != "" {
+		payload.Subaccount = subaccount
+		payload.TransactionCharge = chargeKobo
+		payload.Bearer = "subaccount"
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

@@ -65,3 +65,14 @@ services:
       # dashboard; shown to families at checkout as its own line.
       - key: PAYMENT_CHARGE_PERCENT
         sync: false
+      # Fee/charge split (Option A): the ACCT_... code of the Paystack
+      # subaccount the school payment CHARGE settles to. When set (and the
+      # charge percent is above 0), each transaction splits at initialize:
+      # the main fee settles intact to the main account, the charge settles
+      # to this subaccount bearing Paystack's processing fee. Create the
+      # subaccount in the Paystack dashboard first (it settles to its own
+      # bank account), paste its code here, then run one small test payment
+      # and confirm both settlements before relying on it. Leave unset to
+      # keep single-account settlement.
+      - key: PAYSTACK_CHARGE_SUBACCOUNT
+        sync: false

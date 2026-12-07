@@ -30,6 +30,24 @@ type paystackClient interface {
 	VerifyTransaction(reference string) (status string, amountKobo int64, currency string, rawResponse string, err error)
 }
 
+// splitPaystackClient is the optional fee/charge split capability. It is
+// asserted, not required, so existing test doubles that implement only
+// paystackClient keep working: a client without it simply initializes unsplit
+// transactions, exactly as before the split existed.
+type splitPaystackClient interface {
+	InitializeTransactionWithSplit(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}, subaccount string, chargeKobo int64) (authorizationURL string, accessCode string, err error)
+}
+
+// chargeSubaccountCode is the Paystack subaccount (ACCT_...) the school
+// payment CHARGE settles to, from PAYSTACK_CHARGE_SUBACCOUNT. Empty means no
+// split is configured and every transaction settles whole to the main
+// account, as it always has. The code itself is not a secret -- it identifies
+// the account, it cannot move money out of it -- but it is still only ever
+// read from the environment, never from a request.
+func chargeSubaccountCode() string {
+	return strings.TrimSpace(os.Getenv("PAYSTACK_CHARGE_SUBACCOUNT"))
+}
+
 type PaymentHandler struct {
 	DB *sql.DB
 	// PaystackService talks to the Paystack Transactions API for
@@ -618,13 +636,36 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// it for this one transaction and it is useless without the public key --
 	// but it is what lets the page open the checkout for the transaction THIS
 	// server created instead of creating one of its own.
-	authorizationURL, accessCode, err := h.PaystackService.InitializeTransaction(studentEmail, amountKobo, reference, callbackURL, map[string]interface{}{
+	// FEE/CHARGE SPLIT (Option A): when a charge subaccount is configured and
+	// this transaction carries a school charge, the charge portion settles to
+	// that subaccount -- bearing Paystack's processing fee -- and the main fee
+	// settles intact to the main account. Verification/reconciliation are
+	// untouched: Paystack still reports the transaction total, which is what
+	// amount_paid was recorded as, so webhook and callback agree as before.
+	// With no subaccount configured (or a zero charge) this is the plain
+	// single-account initialize it has always been.
+	metadata := map[string]interface{}{
 		"student_id": studentDBID,
 		"reg_number": studentRegNumber,
 		"fee_type":   req.FeeType,
 		"session_id": sessionID,
 		"term_id":    termID,
-	})
+	}
+	subaccount := chargeSubaccountCode()
+	chargeKobo := helpers.NairaToKobo(chargeAmount)
+	splitApplied := false
+	var authorizationURL, accessCode string
+	if subaccount != "" && chargeKobo > 0 {
+		metadata["paystack_split"] = "charge_subaccount_bearer"
+		if splitter, ok := h.PaystackService.(splitPaystackClient); ok {
+			authorizationURL, accessCode, err = splitter.InitializeTransactionWithSplit(studentEmail, amountKobo, reference, callbackURL, metadata, subaccount, chargeKobo)
+			splitApplied = err == nil
+		} else {
+			err = fmt.Errorf("payment service does not support split initialization")
+		}
+	} else {
+		authorizationURL, accessCode, err = h.PaystackService.InitializeTransaction(studentEmail, amountKobo, reference, callbackURL, metadata)
+	}
 	if err != nil {
 		log.Printf("Paystack initialize failed for reference %s: %v", reference, err)
 		// Not reflected: the error can be "PAYSTACK_SECRET_KEY is not
@@ -659,6 +700,9 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		"outstanding":            outstanding,
 		"payment_charge_percent": percent,
 		"payment_charge":         chargeAmount,
+		// True when the charge portion settles to the charge subaccount
+		// (bearing Paystack's fee) and the main fee settles intact.
+		"paystack_split_applied": splitApplied,
 		"email":                  studentEmail,
 		"public_key":             strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
 	})
