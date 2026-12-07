@@ -189,7 +189,7 @@ func (h *PaymentHandler) PaystackWebhook(w http.ResponseWriter, r *http.Request)
 	// redelivered webhook, a webhook racing the student's browser, and a
 	// repeated delivery after a successful one all resolve to a single recorded
 	// payment and a single receipt email.
-	newStatus, err := h.reconcilePayment(r.Context(), payment)
+	newStatus, err := h.reconcilePayment(payment)
 	if err != nil {
 		// Genuinely worth retrying: either our database or Paystack's API
 		// failed, and both are transient.

@@ -21,24 +21,19 @@
 # effect on files git is already following. Those have to be untracked
 # explicitly with `git rm --cached`, and they remain in history regardless.
 frontend/static/uploads/
-.env
 .env.*
-.env.supabase
-.env.neon
 !.env.example
 !.env.production.example
-!.env.supabase.example
 !backend/.env.production.example
 
-# Database backups and migration dumps
-/backups/
-*.dump
-*.backup
-*.sql.gz
-
-# Local UAT and regression evidence
-/uat-reports/
-/regression-reports/
-
-# Project-local browser test dependencies
-frontend/node_modules/
+# ---------------------------------------------------------------------------
+# Local tooling artifacts — never source (added 2026-12-07 with the history
+# purge; these paths previously entered history and had to be rewritten out)
+# ---------------------------------------------------------------------------
+/pgtest2/
+phase*-evidence/
+phase*-reports/
+Figma/
+*.deb
+.vscode/
+scratch/

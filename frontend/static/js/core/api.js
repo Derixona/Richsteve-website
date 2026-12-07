@@ -93,7 +93,14 @@ export async function request(path, method = 'GET', body, signal) {
     const result = await response.json().catch(() => { throw new Error('The server returned an unreadable response. Your changes have not been confirmed.'); });
     if (!response.ok) {
         const detail = Array.isArray(result?.errors) ? ' ' + result.errors.map(e => e.error || e.message || JSON.stringify(e)).join('; ') : '';
-        throw new Error((result?.error || (response.status === 401 ? 'Your session has expired. Please sign in again.' : response.status === 403 ? 'You do not have permission to perform this action.' : 'The request could not be completed.')) + detail);
+        const failure = new Error((result?.error || (response.status === 401 ? 'Your session has expired. Please sign in again.' : response.status === 403 ? 'You do not have permission to perform this action.' : 'The request could not be completed.')) + detail);
+        // Structured fields ride along so callers can react to the KIND of
+        // refusal (e.g. the fee-outstanding result lock) without matching on
+        // message text, which is written for humans and may be reworded.
+        failure.status = response.status;
+        failure.code = result?.code || '';
+        failure.outstanding = result?.outstanding;
+        throw failure;
     }
     return result;
 }

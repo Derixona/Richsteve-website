@@ -55,7 +55,7 @@ export function mountMakePayment(container) {
         paintNotices();
         setBusy(false);
     }
-    function confirmPay(fee) {
+    function confirmPay(fee, chargePercent = 0) {
         error = '';
         paintNotices();
         const slot = place();
@@ -98,23 +98,20 @@ export function mountMakePayment(container) {
                 }
             }
         }
-        const modalChildren = [
-            el('p', null, `${fee.fee_type} · Current outstanding: ${naira(fee.outstanding)}`),
-        ];
-        if (fee.can_proceed_online === false && fee.rejection_reason) {
-            modalChildren.push(el('p', { style: { color: 'var(--text-danger, #d32f2f)', fontWeight: 'bold' } }, fee.rejection_reason));
-            yes.disabled = true;
-        } else if (fee.total_charges > 0 && Array.isArray(fee.charges_breakdown) && fee.charges_breakdown.length > 0) {
-            modalChildren.push(el('div', { style: { margin: '12px 0', padding: '10px 14px', background: 'var(--surface-2, #f5f5f5)', borderRadius: '6px' } }, [
-                el('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: '6px' } }, [el('span', null, 'Tuition / School Fee:'), el('strong', null, naira(fee.outstanding))]),
-                ...fee.charges_breakdown.map(c => el('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px', fontSize: '0.9em', color: 'var(--text-muted)' } }, [el('span', null, `${c.name}:`), el('span', null, naira(c.amount_naira))])),
-                el('div', { style: { display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border, #ddd)', paddingTop: '6px', marginTop: '6px', fontWeight: 'bold' } }, [el('span', null, 'Total Payable:'), el('span', null, naira(fee.gross_payable || fee.outstanding))]),
-            ]));
-        } else {
-            modalChildren.push(el('p', null, 'The school server will calculate the final amount again before opening secure checkout.'));
-        }
-        modalChildren.push(slot, el('div', { class: 'actions' }, yes, no));
-        const modal = Modal({ title: 'Continue to Paystack?', onClose: dismiss, children: modalChildren });
+        const charge = Number(fee.charge_amount || 0);
+        const payable = Number(fee.payable_total || (Number(fee.outstanding) + charge));
+        const modal = Modal({ title: 'Continue to Paystack?', onClose: dismiss, children: [
+            el('p', null, el('strong', null, fee.fee_type)),
+            Table({ label: 'Payment breakdown', headers: ['Item', 'Amount'], rows: [
+                ['Outstanding fee', naira(fee.outstanding)],
+                ...(charge > 0 ? [[`School payment charge (${chargePercent}%)`, naira(charge)]] : []),
+                ['Total to pay', naira(payable)],
+            ] }),
+            charge > 0
+                ? el('p', null, 'The school payment charge is the school\'s own charge for paying online. It is separate from Paystack\'s processing fee, which Paystack deducts from what it settles to the school — it is not added twice.')
+                : el('p', null, 'No school payment charge applies. You will pay exactly the outstanding fee.'),
+            el('p', null, 'The school server calculates this amount again before opening secure checkout, so the total on Paystack\'s page is the total shown here.'),
+            slot, el('div', { class: 'actions' }, yes, no)] });
     }
     function paint() {
         const d = resource.data;
@@ -123,9 +120,10 @@ export function mountMakePayment(container) {
             el('div', { class: 'metric-grid' }, [['Total due', d.total_due], ['Approved paid', d.total_paid], ['Awaiting approval', d.total_pending_approval], ['Outstanding', d.outstanding]].map(([label, amount]) => el('section', { class: 'card' }, el('p', null, label), el('strong', null, naira(Number(amount)))))),
             el('section', { class: 'card' },
                 el('h2', null, 'Current fees'),
+                Number(d.payment_charge_percent) > 0 ? el('p', null, `A school payment charge of ${Number(d.payment_charge_percent)}% is added when you pay online. Clicking Pay Now shows the fee, the charge, and the total before checkout.`) : null,
                 Table({ label: 'Current fees', headers: ['Fee', 'Due', 'Approved paid', 'Pending approval', 'Outstanding', 'Action'], rows: d.fees.map(f => [
                     f.fee_type, naira(f.amount_due), naira(f.amount_paid), naira(f.pending_approval), naira(f.outstanding),
-                    f.pending_approval > 0 ? 'Awaiting school approval' : f.outstanding <= 0 ? 'Paid' : el('button', { type: 'button', disabled: busy, onClick: () => confirmPay(f) }, 'Pay Now')]) }),
+                    f.pending_approval > 0 ? 'Awaiting school approval' : f.outstanding <= 0 ? 'Paid' : el('button', { type: 'button', disabled: busy, onClick: () => confirmPay(f, Number(d.payment_charge_percent || 0)) }, 'Pay Now')]) }),
                 d.total_pending_approval > 0 ? el('p', null, 'Verified payments awaiting school approval do not yet reduce the outstanding balance. Do not pay the same fee again while it is awaiting approval.') : null,
                 el('a', { href: '/student/payment-history' }, 'View payment history →'))) : null);
     }
@@ -156,7 +154,7 @@ function openPaymentDetail(id) {
         show(body, showReceipt ? OfficialPaymentReceipt({ payment: p, onClose: () => { showReceipt = false; paint(); } }) : frag(
             el('p', null, el('strong', null, p.student_name), ` · ${p.student_reg_number} · ${p.student_class}`),
             p.payment_status === 'success' && p.approval_status === 'approved' ? el('div', { style: { margin: '0 0 16px' } }, el('button', { type: 'button', onClick: () => { showReceipt = true; paint(); } }, 'View Official Receipt')) : null,
-            Table({ label: 'Payment details', headers: ['Field', 'Value'], rows: [['Record ID', p.id], ['Amount', naira(p.amount_paid)], ['Date', new Date(p.date_paid).toLocaleString()], ['Gateway status', p.payment_status], ['School approval', p.approval_status], ['Method', p.payment_method || 'Not supplied'], ['Reference', p.payment_reference || 'Not supplied by this record'], ['Fee', p.fee_type || 'Not supplied by this record'], ['Approved by', p.approved_by || '—']] }),
+            Table({ label: 'Payment details', headers: ['Field', 'Value'], rows: [['Record ID', p.id], ...(Number(p.charge_amount) > 0 ? [['Fee amount', naira(p.fee_amount)], ['School payment charge', naira(p.charge_amount)]] : []), ['Amount', naira(p.amount_paid)], ['Date', new Date(p.date_paid).toLocaleString()], ['Gateway status', p.payment_status], ['School approval', p.approval_status], ['Method', p.payment_method || 'Not supplied'], ['Reference', p.payment_reference || 'Not supplied by this record'], ['Fee', p.fee_type || 'Not supplied by this record'], ['Approved by', p.approved_by || '—']] }),
             el('p', null, 'Only gateway-successful and school-approved payments count as paid. The school’s receipt notification is sent through the existing backend workflow.')));
     }
     const modal = Modal({ title: 'Payment record', onClose: () => { resource.cancel(); modal.close(); }, children: [body] });

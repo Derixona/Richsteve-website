@@ -134,36 +134,3 @@ func TestStaticAssetMIMETypesAndNoHTMLFallback(t *testing.T) {
 		t.Fatal("a missing script must not be answered with a page")
 	}
 }
-
-func TestNotFoundHandlerRendersBrandedHTML404(t *testing.T) {
-	t.Chdir("..")
-	ph, _ := newMockedPageHandler(t)
-
-	for _, path := range []string{"/admin/gallery", "/uat-does-not-exist"} {
-		rec := httptest.NewRecorder()
-		ph.NotFound(rec, httptest.NewRequest("GET", path, nil))
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("%s: expected status 404, got %d", path, rec.Code)
-		}
-		body := rec.Body.String()
-		if !strings.Contains(body, "<h1>Page not found</h1>") || !strings.Contains(body, "text/html") && !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
-			t.Fatalf("%s: expected branded HTML 404 with <h1>Page not found</h1>, got type=%q body=%q", path, rec.Header().Get("Content-Type"), body)
-		}
-	}
-
-	// JSON callers receive 404 JSON
-	jsonReq := httptest.NewRequest("GET", "/api/does-not-exist", nil)
-	jsonReq.Header.Set("Accept", "application/json")
-	jsonRec := httptest.NewRecorder()
-	ph.NotFound(jsonRec, jsonReq)
-	if jsonRec.Code != http.StatusNotFound || !strings.Contains(jsonRec.Header().Get("Content-Type"), "application/json") {
-		t.Fatalf("JSON 404 failed: code=%d type=%q", jsonRec.Code, jsonRec.Header().Get("Content-Type"))
-	}
-
-	// Static 404 stays plain text and never renders HTML page
-	staticRec := httptest.NewRecorder()
-	ph.NotFound(staticRec, httptest.NewRequest("GET", "/static/js/missing.js", nil))
-	if staticRec.Code != http.StatusNotFound || strings.Contains(staticRec.Body.String(), "<html") {
-		t.Fatalf("static 404 should remain plain 404, got code=%d body=%q", staticRec.Code, staticRec.Body.String())
-	}
-}

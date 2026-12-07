@@ -442,3 +442,16 @@ func TestAnUnreachableStoreIsAnError(t *testing.T) {
 		t.Fatal("no error when Cloudinary is unreachable")
 	}
 }
+
+// TestHealthCheckRefusesAnUnconfiguredService pins the diagnostic's failure
+// mode: with no client there is nothing to check, and the answer is an error
+// naming that fact -- never a panic, and never a silent pass.
+func TestHealthCheckRefusesAnUnconfiguredService(t *testing.T) {
+	var svc *CloudinaryService
+	if _, err := svc.HealthCheck(context.Background()); err == nil {
+		t.Fatal("HealthCheck on a nil service reported success")
+	}
+	if _, err := (&CloudinaryService{}).HealthCheck(context.Background()); err == nil {
+		t.Fatal("HealthCheck on a client-less service reported success")
+	}
+}

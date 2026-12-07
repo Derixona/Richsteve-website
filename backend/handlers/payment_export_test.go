@@ -69,7 +69,7 @@ func TestPaymentExportGeneratesValidCSV(t *testing.T) {
 	// Columns matching SELECT in ExportApprovedPayments
 	cols := []string{
 		"id", "student_id", "student_reg_number", "student_class", "student_name",
-		"paid_by", "amount_paid", "date_paid", "payment_method", "approved_by",
+		"paid_by", "amount_paid", "fee_amount", "charge_amount", "date_paid", "payment_method", "approved_by",
 		"approved_at", "payment_reference", "payment_status", "approval_status",
 		"fee_type", "avatar_path", "session_name", "term_name",
 	}
@@ -77,13 +77,13 @@ func TestPaymentExportGeneratesValidCSV(t *testing.T) {
 	rows := sqlmock.NewRows(cols).
 		AddRow(
 			101, 12, "RCCU/2026/012", "Primary 4", "Daniel Okoh",
-			"Chief Okoh", 45000.00, testDatePaid, "Paystack", "Admin",
+			"Chief Okoh", 45000.00, 43750.00, 1250.00, testDatePaid, "Paystack", "Admin",
 			testApprovedAt, "REF-101-ABCD", "success", "approved",
 			"Tuition Fee", "/static/uploads/avatars/student_12.jpg", "2026/2027", "First Term",
 		).
 		AddRow(
 			102, 15, "RCCU/2026/015", "JSS 2", "=FormulaInjectionStudent",
-			"Mrs. Injection", 35000.00, testDatePaid, "bank_transfer", "Admin",
+			"Mrs. Injection", 35000.00, 35000.00, 0.00, testDatePaid, "bank_transfer", "Admin",
 			testApprovedAt, "+REF-102-INJECT", "success", "approved",
 			"-Discounted Fee", "", "2026/2027", "First Term",
 		)
@@ -138,6 +138,8 @@ func TestPaymentExportGeneratesValidCSV(t *testing.T) {
 		"Payment Date",
 		"Payment Time",
 		"Payment Method",
+		"Fee Amount",
+		"School Payment Charge",
 		"Amount Paid",
 		"Payment Status",
 		"Payment Reference",
@@ -168,26 +170,32 @@ func TestPaymentExportGeneratesValidCSV(t *testing.T) {
 	if row1[3] != "Primary 4" {
 		t.Errorf("row1 class: got %q, want %q", row1[3], "Primary 4")
 	}
-	if row1[7] != "45000.00" {
-		t.Errorf("row1 amount: got %q, want %q", row1[7], "45000.00")
+	if row1[7] != "43750.00" {
+		t.Errorf("row1 fee amount: got %q, want %q", row1[7], "43750.00")
 	}
-	if row1[8] != "Approved" {
-		t.Errorf("row1 status: got %q, want %q", row1[8], "Approved")
+	if row1[8] != "1250.00" {
+		t.Errorf("row1 charge amount: got %q, want %q", row1[8], "1250.00")
 	}
-	if row1[9] != "REF-101-ABCD" {
-		t.Errorf("row1 ref: got %q, want %q", row1[9], "REF-101-ABCD")
+	if row1[9] != "45000.00" {
+		t.Errorf("row1 amount paid (total): got %q, want %q", row1[9], "45000.00")
 	}
-	if row1[10] != "Tuition Fee" {
-		t.Errorf("row1 fee_type: got %q, want %q", row1[10], "Tuition Fee")
+	if row1[10] != "Approved" {
+		t.Errorf("row1 status: got %q, want %q", row1[10], "Approved")
 	}
-	if row1[11] != "2026/2027" {
-		t.Errorf("row1 session: got %q, want %q", row1[11], "2026/2027")
+	if row1[11] != "REF-101-ABCD" {
+		t.Errorf("row1 ref: got %q, want %q", row1[11], "REF-101-ABCD")
 	}
-	if row1[12] != "First Term" {
-		t.Errorf("row1 term: got %q, want %q", row1[12], "First Term")
+	if row1[12] != "Tuition Fee" {
+		t.Errorf("row1 fee_type: got %q, want %q", row1[12], "Tuition Fee")
 	}
-	if row1[14] != "Admin" {
-		t.Errorf("row1 approved_by: got %q, want %q", row1[14], "Admin")
+	if row1[13] != "2026/2027" {
+		t.Errorf("row1 session: got %q, want %q", row1[13], "2026/2027")
+	}
+	if row1[14] != "First Term" {
+		t.Errorf("row1 term: got %q, want %q", row1[14], "First Term")
+	}
+	if row1[16] != "Admin" {
+		t.Errorf("row1 approved_by: got %q, want %q", row1[16], "Admin")
 	}
 
 	// Verify Formula Injection Sanitization on Row 2
@@ -200,12 +208,12 @@ func TestPaymentExportGeneratesValidCSV(t *testing.T) {
 		t.Errorf("row2 sanitized formula name: got %q, want %q", row2[1], "'=FormulaInjectionStudent")
 	}
 	// Reference begins with '+', must be sanitized to "'+REF-102-INJECT"
-	if row2[9] != "'+REF-102-INJECT" {
-		t.Errorf("row2 sanitized formula reference: got %q, want %q", row2[9], "'+REF-102-INJECT")
+	if row2[11] != "'+REF-102-INJECT" {
+		t.Errorf("row2 sanitized formula reference: got %q, want %q", row2[11], "'+REF-102-INJECT")
 	}
 	// Fee type begins with '-', must be sanitized to "'-Discounted Fee"
-	if row2[10] != "'-Discounted Fee" {
-		t.Errorf("row2 sanitized fee_type: got %q, want %q", row2[10], "'-Discounted Fee")
+	if row2[12] != "'-Discounted Fee" {
+		t.Errorf("row2 sanitized fee_type: got %q, want %q", row2[12], "'-Discounted Fee")
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -224,7 +232,7 @@ func TestPaymentExportWithFilters(t *testing.T) {
 
 	cols := []string{
 		"id", "student_id", "student_reg_number", "student_class", "student_name",
-		"paid_by", "amount_paid", "date_paid", "payment_method", "approved_by",
+		"paid_by", "amount_paid", "fee_amount", "charge_amount", "date_paid", "payment_method", "approved_by",
 		"approved_at", "payment_reference", "payment_status", "approval_status",
 		"fee_type", "avatar_path", "session_name", "term_name",
 	}
@@ -232,7 +240,7 @@ func TestPaymentExportWithFilters(t *testing.T) {
 	rows := sqlmock.NewRows(cols).
 		AddRow(
 			201, 20, "RCCU/2026/020", "SS 3", "Grace Unogwu",
-			"Grace", 50000.00, time.Now(), "card", "Admin",
+			"Grace", 50000.00, 50000.00, 0.00, time.Now(), "card", "Admin",
 			nil, "REF-201", "success", "approved",
 			"Tuition Fee", "", "2026/2027", "Second Term",
 		)
@@ -285,7 +293,7 @@ func TestPaymentExportZIPArchive(t *testing.T) {
 
 	cols := []string{
 		"id", "student_id", "student_reg_number", "student_class", "student_name",
-		"paid_by", "amount_paid", "date_paid", "payment_method", "approved_by",
+		"paid_by", "amount_paid", "fee_amount", "charge_amount", "date_paid", "payment_method", "approved_by",
 		"approved_at", "payment_reference", "payment_status", "approval_status",
 		"fee_type", "avatar_path", "session_name", "term_name",
 	}
@@ -293,7 +301,7 @@ func TestPaymentExportZIPArchive(t *testing.T) {
 	rows := sqlmock.NewRows(cols).
 		AddRow(
 			301, 30, "RCCU/2026/030", "Primary 1", "Ene Idoko",
-			"Mr. Idoko", 25000.00, time.Now(), "Paystack", "Admin",
+			"Mr. Idoko", 25000.00, 25000.00, 0.00, time.Now(), "Paystack", "Admin",
 			nil, "REF-301", "success", "approved",
 			"Development Levy", "https://res.cloudinary.com/rccu/image/upload/avatar.jpg", "2026/2027", "First Term",
 		)

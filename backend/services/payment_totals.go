@@ -45,6 +45,12 @@ const totalAmountPaidQuery = `
 // abandoned checkouts, rejected payments, and successful payments still
 // awaiting approval. None of those is a row with both states set.
 //
+// amount_paid (the TOTAL charged on Paystack, fee + school payment charge)
+// is summed here on purpose, and this is the one money total that should NOT
+// switch to fee_amount: "money taken" is what families paid in total, and the
+// school keeps the charge portion. Fee-settlement sums are the opposite --
+// they sum fee_amount (migration 038) so the charge can never settle a fee.
+//
 // amount_paid IS THE AUTHORITATIVE COLUMN. It is what the family actually paid,
 // NUMERIC(12,2) NOT NULL CHECK (amount_paid > 0) since 001_core_tables.sql.
 // Nothing here sums an amount from anywhere else, and in particular not

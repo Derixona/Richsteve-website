@@ -134,13 +134,64 @@ export function mountRoyaltyManager(container) {
     paintRecords();
 }
 
-/** Decommissioned under Project Owner Directives: gallery content is developer-controlled via codebase. */
+/** While this list is empty the public gallery shows its bundled images. */
 export function mountGalleryManager(container) {
+    let busy = false;
+    const noticeHost = contents(), listHost = contents();
+    const setNotice = noticeSetter(noticeHost);
+    const items = createResource('/api/gallery', paintList);
+    const button = el('button', { type: 'submit' }, 'Add to gallery');
+    const fieldset = el('fieldset', null, el('legend', { class: 'sr-only' }, 'New gallery photograph'),
+        el('div', { class: 'form-grid' },
+            Field('Photograph *', el('input', { name: 'photo', type: 'file', required: true, accept: 'image/jpeg,image/png,image/gif' }), 'JPG, PNG or GIF, up to 5 MB.'),
+            Field('Title *', el('input', { name: 'title', required: true, maxlength: 150 })),
+            Field('Category', el('input', { name: 'category', maxlength: 80 })),
+            Field('Description', el('input', { name: 'description', maxlength: 2000 }))),
+        el('label', { class: 'check' }, el('input', { name: 'consent_confirmed', type: 'checkbox', required: true }), el('span', null, 'I confirm the school holds consent, from a parent or guardian where a student is a minor, for anyone identifiable in this photograph.')),
+        button);
+    function setBusy(next) { busy = next; fieldset.disabled = busy; button.textContent = busy ? 'Saving…' : 'Add to gallery'; paintList(); }
+    const form = el('form', { onSubmit: async event => {
+        event.preventDefault();
+        const body = new FormData(form);
+        setBusy(true);
+        setNotice();
+        try {
+            await request('/api/gallery', 'POST', body);
+            setNotice('Photograph added to the gallery.');
+            form.reset();
+            items.reload();
+        } catch (err) {
+            setNotice('', err.message);
+        }
+        setBusy(false);
+    } }, fieldset);
+    async function remove(id) {
+        setBusy(true);
+        setNotice();
+        try {
+            await request(`/api/gallery/${id}`, 'DELETE');
+            setNotice('Photograph removed.');
+            items.reload();
+        } catch (err) {
+            setNotice('', err.message);
+        }
+        setBusy(false);
+    }
+    function paintList() {
+        const data = items.data;
+        show(listHost,
+            items.loading ? el('p', { role: 'status' }, 'Loading…') : null,
+            items.error ? ErrorNotice(items.error) : null,
+            data && data.length === 0 ? el('p', null, 'None yet. The gallery page is showing its bundled images.') : null,
+            data?.length ? Table({ label: 'Gallery photographs', headers: ['Photograph', 'Title', 'Category', 'Action'], rows: data.map(i => [
+                el('img', { src: i.photo_url, alt: i.title, width: 96 }), i.title, i.category, el('button', { class: 'secondary', type: 'button', disabled: busy, onClick: () => remove(i.id) }, 'Remove')]) }) : null);
+    }
     show(container, el('div', { class: 'stack' },
-        el('section', { class: 'card' },
-            el('h2', null, 'School Gallery Decommissioned'),
-            el('p', null, 'Administrator gallery management has been decommissioned under Project Owner Directives.'),
-            el('p', null, 'Public website gallery content is now exclusively controlled by the developer through codebase configuration (frontend/data/gallery.json).'))));
+        el('p', null, 'Photographs added here appear publicly on the gallery page straight away.'),
+        noticeHost,
+        el('section', { class: 'card' }, el('h2', null, 'Add a photograph'), form),
+        el('section', { class: 'card' }, el('h2', null, 'Current photographs'), listHost)));
+    paintList();
 }
 
 /** Guardian messages the system will not send on its own. Suppressing keeps the record and who decided. */

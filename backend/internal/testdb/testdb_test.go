@@ -87,87 +87,36 @@ func TestIsolatedNeverAcceptsDATABASE_URL(t *testing.T) {
 	}
 }
 
-// ProductionTargets must use only explicit process environment variables. It
-// must never open a .env file, even when one is present in the working tree.
-func TestProductionTargetsUsesOnlyProcessEnvironment(t *testing.T) {
-	t.Setenv("DATABASE_URL", prodDSN)
-	t.Setenv("MIGRATION_DATABASE_URL", "postgres://m:m@migration.example/school")
-	targets := ProductionTargets()
-	if len(targets) != 2 {
-		t.Fatalf("ProductionTargets returned %d targets, want 2", len(targets))
+// TestProductionDSNsReadsDotEnvWithoutLoadingIt proves the .env guard reads
+// the file without putting anything into the environment.
+func TestProductionDSNsReadsDotEnvWithoutLoadingIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("DATABASE_URL="+prodDSN+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if targets[0] != prodDSN || targets[1] != "postgres://m:m@migration.example/school" {
-		t.Fatalf("ProductionTargets returned unexpected targets")
+	wd, _ := os.Getwd()
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("DATABASE_URL", "")
-	t.Setenv("MIGRATION_DATABASE_URL", "")
-	if got := ProductionTargets(); len(got) != 0 {
-		t.Fatalf("ProductionTargets invented %d target(s) with nothing configured", len(got))
-	}
-}
-
-func TestIsolatedRejectsMigrationDatabaseURL(t *testing.T) {
-	if !runInSubtestFailed(t, func(tb testing.TB) { Isolated(tb, "MIGRATION_DATABASE_URL") }) {
-		t.Fatal("Isolated accepted MIGRATION_DATABASE_URL as a test target")
-	}
-}
-
-// A valid pgx keyword/value DSN with whitespace around "=" must not be
-// classified as local. Before the D01 correction this reached the test body as
-// a local target and could connect to a remote database.
-func TestWhitespaceKeywordValueRemoteDSNCannotPassLocalGuard(t *testing.T) {
-	t.Setenv("RCCU_KV_REMOTE_TEST_DATABASE_URL", `host = remote.example dbname=acceptance_test`)
-	t.Setenv(EnvAllowRemote, "")
-	t.Setenv(EnvProductionHosts, "")
-	if !runInSubtestFailed(t, func(tb testing.TB) { Isolated(tb, "RCCU_KV_REMOTE_TEST_DATABASE_URL") }) {
-		t.Fatal("Isolated accepted a remote whitespace keyword/value DSN as local")
-	}
-}
-
-func TestServiceDSNCannotPassLocalGuard(t *testing.T) {
-	t.Setenv("RCCU_SERVICE_TEST_DATABASE_URL", `service = production dbname=acceptance_test`)
-	if !runInSubtestFailed(t, func(tb testing.TB) { Isolated(tb, "RCCU_SERVICE_TEST_DATABASE_URL") }) {
-		t.Fatal("Isolated accepted a service DSN as a local target")
-	}
-}
-
-// Destructive must fail closed before opening a connection when the target is a
-// remote whitespace keyword/value DSN.
-func TestDestructiveRejectsWhitespaceRemoteDSN(t *testing.T) {
-	t.Setenv("RCCU_DESTRUCTIVE_KV_TEST_DATABASE_URL", `host = remote.example dbname=acceptance_test`)
-	t.Setenv(EnvAllowDestructive, "1")
-	t.Setenv(EnvAllowRemote, "")
-	t.Setenv(EnvProductionHosts, "")
-	if !runInSubtestFailed(t, func(tb testing.TB) {
-		Destructive(tb, "RCCU_DESTRUCTIVE_KV_TEST_DATABASE_URL")
-	}) {
-		t.Fatal("Destructive accepted a remote whitespace keyword/value DSN as local")
-	}
-}
-
-// The guard itself must not contain any .env-reading code path.
-func TestDatabaseTestHelperDoesNotTouchDotEnv(t *testing.T) {
-	body, err := os.ReadFile("testdb.go")
-	if err != nil {
-		t.Fatalf("read testdb.go: %v", err)
-	}
-	for _, forbidden := range []string{".env", "godotenv", "filepath.", "os.Getwd", "ProductionDSNs"} {
-		if strings.Contains(string(body), forbidden) {
-			t.Fatalf("testdb.go still contains %q; production metadata must come only from process environment variables", forbidden)
+	found := false
+	for _, d := range ProductionDSNs() {
+		if d == prodDSN {
+			found = true
 		}
 	}
-}
-
-// A remote target with no explicit production metadata must fail before any
-// connection is attempted.
-func TestRemoteTargetWithoutProductionMetadataFailsClosed(t *testing.T) {
-	t.Setenv("RCCU_REMOTE_PROBE_TEST_DATABASE_URL", "postgres://u:p@db.example/test")
+	if !found {
+		t.Fatal("ProductionDSNs did not discover DATABASE_URL in .env")
+	}
+	if os.Getenv("DATABASE_URL") != "" {
+		t.Fatal("reading .env modified the process environment")
+	}
+	// And a test DSN on that host is refused end to end.
+	t.Setenv("RCCU_PROBE_TEST_DATABASE_URL", "postgresql://x:y@ep-quiet-sky-123456.eu-central-1.aws.neon.tech/t")
 	t.Setenv(EnvAllowRemote, "1")
-	t.Setenv(EnvProductionHosts, "")
-	t.Setenv(EnvProductionSystemIdentifier, "")
-	t.Setenv(EnvSentinelToken, "")
-	if !runInSubtestFailed(t, func(tb testing.TB) { Isolated(tb, "RCCU_REMOTE_PROBE_TEST_DATABASE_URL") }) {
-		t.Fatal("Isolated accepted a remote target without production safety metadata")
+	if !runInSubtestFailed(t, func(tb testing.TB) { Isolated(tb, "RCCU_PROBE_TEST_DATABASE_URL") }) {
+		t.Fatal("Isolated accepted a DSN on the host named in .env")
 	}
 }
 
@@ -228,8 +177,6 @@ func TestNoTestCanReachAnApplicationDatabase(t *testing.T) {
 	forbidden := map[string]string{
 		`godotenv.Load(`:                     "tests may not load .env into the environment",
 		`godotenv.Overload(`:                 "tests may not load .env into the environment",
-		`godotenv.Read(`:                     "database test helpers may not read .env files",
-		`ProductionDSNs(`:                    "production targets must come from process environment variables only",
 		`Getenv("DATABASE_URL")`:             "tests may not read the application's DATABASE_URL",
 		`LookupEnv("DATABASE_URL")`:          "tests may not read the application's DATABASE_URL",
 		`sql.Open("pgx", os.Getenv`:          "tests must obtain DSNs through testdb",

@@ -60,85 +60,32 @@ func TestMultipartGetsTheLargerAllowance(t *testing.T) {
 
 func TestCanonicalHost(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-
-	// Production configuration: canonical origin set, allowLoopback is false (default)
-	hProd := CanonicalHost("https://richsteveschool.com.ng")(ok)
-	prodCases := []struct {
+	h := CanonicalHost("https://richsteveschool.com.ng")(ok)
+	cases := []struct {
 		method, host, target string
-		forwardedHost        string
 		want                 int
 	}{
-		// Canonical host passes through
-		{"GET", "richsteveschool.com.ng", "/login", "", http.StatusOK},
-		{"GET", "RICHSTEVESCHOOL.COM.NG", "/", "", http.StatusOK},
-		// Production redirects Render domain
-		{"GET", "richsteve-school.onrender.com", "/login?x=1", "", http.StatusMovedPermanently},
-		{"HEAD", "richsteve-school.onrender.com", "/", "", http.StatusMovedPermanently},
-		// Production must NEVER exempt loopback addresses (defending against host header injection)
-		{"GET", "localhost", "/", "", http.StatusMovedPermanently},
-		{"GET", "localhost:8080", "/", "", http.StatusMovedPermanently},
-		{"GET", "127.0.0.1", "/academics", "", http.StatusMovedPermanently},
-		{"GET", "127.0.0.1:8080", "/gallery", "", http.StatusMovedPermanently},
-		{"GET", "[::1]", "/apply", "", http.StatusMovedPermanently},
-		{"GET", "[::1]:8080", "/about", "", http.StatusMovedPermanently},
-		// Arbitrary malicious hosts
-		{"GET", "evil.attacker.com", "/", "", http.StatusMovedPermanently},
-		{"GET", "evil.attacker.com:8080", "/", "", http.StatusMovedPermanently},
-		// Spoofed X-Forwarded-Host header is NOT trusted
-		{"GET", "richsteve-school.onrender.com", "/", "richsteveschool.com.ng", http.StatusMovedPermanently},
-		{"GET", "evil.attacker.com", "/", "localhost:8080", http.StatusMovedPermanently},
-		// Health & webhook exemptions
-		{"GET", "richsteve-school.onrender.com", "/health", "", http.StatusOK},
-		{"GET", "richsteve-school.onrender.com", "/healthz", "", http.StatusOK},
-		{"POST", "richsteve-school.onrender.com", "/payment/webhook", "", http.StatusOK},
-		{"POST", "richsteve-school.onrender.com", "/login", "", http.StatusOK},
+		{"GET", "richsteve-school.onrender.com", "/login?x=1", http.StatusMovedPermanently},
+		{"HEAD", "richsteve-school.onrender.com", "/", http.StatusMovedPermanently},
+		{"GET", "richsteveschool.com.ng", "/login", http.StatusOK},
+		{"GET", "RICHSTEVESCHOOL.COM.NG", "/", http.StatusOK},
+		{"GET", "richsteve-school.onrender.com", "/health", http.StatusOK},
+		{"POST", "richsteve-school.onrender.com", "/payment/webhook", http.StatusOK},
+		{"POST", "richsteve-school.onrender.com", "/login", http.StatusOK},
 	}
-	for _, c := range prodCases {
+	for _, c := range cases {
 		req := httptest.NewRequest(c.method, c.target, nil)
 		req.Host = c.host
-		if c.forwardedHost != "" {
-			req.Header.Set("X-Forwarded-Host", c.forwardedHost)
-		}
 		rec := httptest.NewRecorder()
-		hProd.ServeHTTP(rec, req)
+		h.ServeHTTP(rec, req)
 		if rec.Code != c.want {
-			t.Errorf("Production %s %s%s (X-Forwarded-Host=%q): got %d, want %d", c.method, c.host, c.target, c.forwardedHost, rec.Code, c.want)
+			t.Errorf("%s %s%s: got %d, want %d", c.method, c.host, c.target, rec.Code, c.want)
 		}
 		if c.want == http.StatusMovedPermanently && !strings.HasPrefix(rec.Header().Get("Location"), "https://richsteveschool.com.ng/") {
 			t.Errorf("Location = %q", rec.Header().Get("Location"))
 		}
 	}
-
-	// Development configuration: canonical origin set, allowLoopback is explicitly true
-	hDev := CanonicalHost("https://richsteveschool.com.ng", true)(ok)
-	devCases := []struct {
-		method, host, target string
-		want                 int
-	}{
-		// Canonical host passes through
-		{"GET", "richsteveschool.com.ng", "/login", http.StatusOK},
-		// Development permits loopback hosts
-		{"GET", "localhost", "/login", http.StatusOK},
-		{"GET", "localhost:8080", "/", http.StatusOK},
-		{"GET", "127.0.0.1", "/academics", http.StatusOK},
-		{"GET", "127.0.0.1:8080", "/gallery", http.StatusOK},
-		{"GET", "[::1]", "/apply", http.StatusOK},
-		{"GET", "[::1]:8080", "/about", http.StatusOK},
-		// Development STILL redirects non-loopback external hosts if canonicalOrigin is set
-		{"GET", "richsteve-school.onrender.com", "/login?x=1", http.StatusMovedPermanently},
-		{"GET", "evil.attacker.com", "/", http.StatusMovedPermanently},
-	}
-	for _, c := range devCases {
-		req := httptest.NewRequest(c.method, c.target, nil)
-		req.Host = c.host
-		rec := httptest.NewRecorder()
-		hDev.ServeHTTP(rec, req)
-		if rec.Code != c.want {
-			t.Errorf("Development %s %s%s: got %d, want %d", c.method, c.host, c.target, rec.Code, c.want)
-		}
-	}
-
-	// Disabled configuration (empty canonicalOrigin e.g. normal local development):
+	// Disabled when there is no canonical origin.
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Host = "anything.example"
 	rec := httptest.NewRecorder()

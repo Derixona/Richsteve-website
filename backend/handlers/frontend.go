@@ -101,11 +101,11 @@ var portalRoutes = map[string]string{
 	"/admin/dashboard": "admin", "/admin/onboard": "admin", "/admin/registration": "admin", "/admin/students": "admin", "/admin/pending-students": "admin",
 	"/admin/parents": "admin", "/admin/teachers": "admin", "/admin/attendance": "admin", "/admin/classes": "admin", "/admin/academic-sessions": "admin",
 	"/admin/fees": "admin", "/admin/payments": "admin", "/admin/results": "admin", "/admin/attendance-history": "admin", "/admin/promotion": "admin",
-	"/admin/graduated-students": "admin", "/admin/emails": "admin", "/admin/feedback": "admin", "/admin/royalty": "admin",
+	"/admin/graduated-students": "admin", "/admin/emails": "admin", "/admin/feedback": "admin", "/admin/royalty": "admin", "/admin/gallery": "admin",
 	"/admin/notification-queue": "admin", "/admin/noticeboard": "admin", "/admin/settings": "admin",
 	"/admin-staff/dashboard": "staff", "/admin-staff/pending-students": "staff", "/admin-staff/add-parent": "staff", "/admin-staff/result-entry": "staff",
 	"/admin-staff/attendance-history": "staff", "/admin-staff/classes": "staff", "/admin-staff/promotion": "staff", "/admin-staff/graduated-students": "staff",
-	"/admin-staff/noticeboard": "staff", "/admin-staff/settings": "staff",
+	"/admin-staff/royalty": "staff", "/admin-staff/gallery": "staff", "/admin-staff/noticeboard": "staff", "/admin-staff/settings": "staff",
 	"/teacher/dashboard": "teacher", "/teacher/my-class": "teacher", "/teacher/attendance": "teacher", "/teacher/ca": "teacher", "/teacher/ca-review": "teacher",
 	"/teacher/result-prep": "teacher", "/teacher/publish-results": "teacher", "/teacher/score-entry": "teacher", "/teacher/noticeboard": "teacher", "/teacher/settings": "teacher",
 	"/student/dashboard": "student", "/student/attendance": "student", "/student/result": "student", "/student/payment": "student", "/student/payment-history": "student",
@@ -115,9 +115,9 @@ var portalRoutes = map[string]string{
 
 // portalMenus is the sidebar for each role.
 var portalMenus = map[string][][2]string{
-	"admin":   {{"Dashboard", "dashboard"}, {"Onboard", "onboard"}, {"Students", "students"}, {"Pending Registrations", "pending-students"}, {"Parents", "parents"}, {"Teachers", "teachers"}, {"Classes", "classes"}, {"Academic Sessions", "academic-sessions"}, {"Fee Structures", "fees"}, {"Payments", "payments"}, {"Attendance History", "attendance-history"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Emails", "emails"}, {"Visitor Feedback", "feedback"}, {"Royalty Showcase", "royalty"}, {"Notification Queue", "notification-queue"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
+	"admin":   {{"Dashboard", "dashboard"}, {"Onboard", "onboard"}, {"Students", "students"}, {"Pending Registrations", "pending-students"}, {"Parents", "parents"}, {"Teachers", "teachers"}, {"Classes", "classes"}, {"Academic Sessions", "academic-sessions"}, {"Fee Structures", "fees"}, {"Payments", "payments"}, {"Attendance History", "attendance-history"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Emails", "emails"}, {"Visitor Feedback", "feedback"}, {"Royalty Showcase", "royalty"}, {"School Gallery", "gallery"}, {"Notification Queue", "notification-queue"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"staff":   {{"Dashboard", "dashboard"}, {"Pending Registrations", "pending-students"}, {"Attendance History", "attendance-history"}, {"Classes", "classes"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
-	"teacher": {{"Dashboard", "dashboard"}, {"My Class", "dashboard?view=my-class"}, {"Attendance", "dashboard?view=attendance"}, {"Continuous Assessment", "dashboard?view=ca"}, {"Class CA Review", "dashboard?view=ca-review"}, {"Result Preparation", "dashboard?view=result-prep"}, {"Publish Results", "dashboard?view=publish-results"}, {"Score Entry", "score-entry"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
+	"teacher": {{"Dashboard", "dashboard"}, {"My Class", "dashboard?view=my-class"}, {"Attendance", "dashboard?view=attendance"}, {"Class CA Review", "dashboard?view=ca-review"}, {"Publish Results", "dashboard?view=publish-results"}, {"Score Entry", "score-entry"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"student": {{"Dashboard", "dashboard"}, {"My Attendance", "dashboard?view=attendance"}, {"My Results", "result"}, {"Make Payment", "payment"}, {"Payment History", "payment-history"}, {"Timetable", "timetable"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"parent":  {{"Dashboard", "dashboard"}, {"My Children", "children"}, {"Child Results", "result"}, {"School News", "news"}, {"Noticeboard", "noticeboard"}},
 }
@@ -151,8 +151,10 @@ func portalPageFor(path, view, role string) (file, module string) {
 		return "workspace", "emails"
 	case path == "/admin/feedback":
 		return "workspace", "visitor-feedback"
-	case path == "/admin/royalty":
+	case path == "/admin/royalty", path == "/admin-staff/royalty":
 		return "workspace", "royalty-manager"
+	case path == "/admin/gallery", path == "/admin-staff/gallery":
+		return "workspace", "gallery-manager"
 	case path == "/admin/notification-queue":
 		return "workspace", "notification-queue"
 	case strings.HasSuffix(path, "/promotion"):
@@ -196,9 +198,22 @@ func portalPageFor(path, view, role string) (file, module string) {
 }
 
 // buildPortalMenu resolves the sidebar links and which of them is current.
-func buildPortalMenu(role, prefix, path, view string, badge interface{}) []portalMenuItem {
-	items := make([]portalMenuItem, 0, len(portalMenus[role]))
-	for _, entry := range portalMenus[role] {
+func buildPortalMenu(role, prefix, path, view, userID string, badge interface{}) []portalMenuItem {
+	entries := portalMenus[role]
+	if role == "staff" {
+		// Admin-staff accounts also manage the public media pages. Both kinds
+		// (the env office account and Admin Staff employees) carry role
+		// "staff"; teachers never do, so the role alone decides.
+		entries = make([][2]string, 0, len(portalMenus[role])+2)
+		for _, entry := range portalMenus[role] {
+			if entry[1] == "noticeboard" {
+				entries = append(entries, [2]string{"Royalty Showcase", "royalty"}, [2]string{"School Gallery", "gallery"})
+			}
+			entries = append(entries, entry)
+		}
+	}
+	items := make([]portalMenuItem, 0, len(entries))
+	for _, entry := range entries {
 		label, target := entry[0], entry[1]
 		item := portalMenuItem{Label: label, Href: "/" + prefix + "/" + target}
 		if base, query, hasQuery := strings.Cut(target, "?"); hasQuery {
@@ -529,13 +544,14 @@ func renderPortalPage(w http.ResponseWriter, r *http.Request, data map[string]in
 	}
 	file, module := portalPageFor(clean, view, expected)
 	avatar, _ := page["ProfileAvatar"].(string)
+	menuUserID, _ := middleware.UserIDFromContext(r)
 	writePage(w, "portal/"+file, frontendView{
 		Page:   page,
 		Meta:   pageMeta{Title: fmt.Sprint(page["Title"])},
 		PageID: file,
 		Module: module,
 		Entry:  "portal",
-		Portal: portalShell{Prefix: prefix, Avatar: avatar, Menu: buildPortalMenu(expected, prefix, clean, view, page["NewFeedbackCount"])},
+		Portal: portalShell{Prefix: prefix, Avatar: avatar, Menu: buildPortalMenu(expected, prefix, clean, view, menuUserID, page["NewFeedbackCount"])},
 	})
 	return true
 }

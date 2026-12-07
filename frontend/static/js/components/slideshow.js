@@ -38,20 +38,7 @@ export function initSlideshow(container) {
         if (paused && timer !== null) { clearInterval(timer); timer = null; }
         if (!paused && timer === null) timer = setInterval(() => go((current + 1) % slides.length), INTERVAL);
     }
-    dots.forEach((dot, i) => {
-        dot.addEventListener('click', () => go(i));
-        dot.addEventListener('keydown', e => {
-            let next = -1;
-            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % slides.length;
-            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + slides.length) % slides.length;
-            else if (e.key === 'Home') next = 0;
-            else if (e.key === 'End') next = slides.length - 1;
-            if (next < 0) return;
-            e.preventDefault();
-            go(next);
-            dots[next]?.focus();
-        });
-    });
+    dots.forEach((dot, i) => dot.addEventListener('click', () => go(i)));
     container.addEventListener('mouseenter', () => { hovering = true; sync(); });
     container.addEventListener('mouseleave', () => { hovering = false; sync(); });
     container.addEventListener('focusin', () => { hovering = true; sync(); });

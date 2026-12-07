@@ -3033,7 +3033,6 @@ form details {
 }
 
 .rccu-slideshow-dot {
-  position: relative;
   width: 8px;
   height: 8px;
   min-height: auto !important;
@@ -3048,23 +3047,8 @@ form details {
     background-color 0.35s ease;
 }
 
-.rccu-slideshow-dot::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 24px;
-  height: 24px;
-  transform: translate(-50%, -50%);
-}
-
 .rccu-slideshow-dot:hover {
   background: rgba(255, 255, 255, 0.85);
-}
-
-.rccu-slideshow-dot:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 3px;
 }
 
 .rccu-slideshow-dot.is-active {
@@ -4999,8 +4983,7 @@ form details {
     transform 0.18s ease;
 }
 
-.upload-dropzone:hover,
-.upload-dropzone:focus-within {
+.upload-dropzone:hover {
   border-color: #3b82f6;
   background: #f0f7ff;
 }
@@ -5052,9 +5035,7 @@ form details {
   color: #ffffff;
   font-size: 0.82rem;
   font-weight: 600;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 10px 20px;
+  padding: 8px 20px;
   border-radius: 8px;
   border: none;
   cursor: pointer;
@@ -5064,38 +5045,9 @@ form details {
     transform 0.18s ease;
 }
 
-.upload-meta-row .actions button,
-.upload-meta-row .actions .button {
-  min-height: 44px;
-}
-
-@media (max-width: 640px) {
-  .auth-corner-tr {
-    width: 76px;
-    height: 54px;
-  }
-  .auth-brand-bar {
-    padding: 20px 84px 12px 18px;
-  }
-}
-
-@media (max-width: 440px) {
-  .auth-corner-tr {
-    display: none;
-  }
-  .auth-brand-bar {
-    padding: 20px 18px 12px;
-  }
-}
-
 .upload-browse-btn:hover {
   filter: brightness(1.15);
   transform: translateY(-1px);
-}
-
-.upload-browse-btn:focus-visible {
-  outline: 3px solid #816200;
-  outline-offset: 3px;
 }
 
 .upload-preview-container {
@@ -5129,7 +5081,7 @@ form details {
   --dashboard-topbar-bg: #ffffff;
   --dashboard-text-primary: #002045;
   --dashboard-text-secondary: #475569;
-  --dashboard-text-muted: #64748b;
+  --dashboard-text-muted: #4f6378; /* contrast pass 2026-12-07: was #64748b (4.55:1 on --dashboard-bg) */
   --dashboard-border: #e2e8f0;
   --dashboard-accent: #fed65b;
   --dashboard-table-header-bg: #f1f4fa;
@@ -7511,7 +7463,7 @@ form details {
   .portal
   button:not(.secondary):not(.drawer-close):not(.portal-menu):not(
     .auth-toggle-btn
-  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn),
+  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn):not(.logout):not(.btn-export-csv),
 [data-theme="dark"] .portal .button:not(.secondary),
 [data-theme="dark"] .portal .primary-gold-btn,
 [data-theme="dark"] .portal .liquid-gold-btn,
@@ -7535,7 +7487,7 @@ form details {
   .portal
   button:not(.secondary):not(.drawer-close):not(.portal-menu):not(
     .auth-toggle-btn
-  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn)
+  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn):not(.logout):not(.btn-export-csv)
   *,
 [data-theme="dark"] .portal .button:not(.secondary) *,
 [data-theme="dark"] .portal .primary-gold-btn *,
@@ -7696,71 +7648,16 @@ form details {
   max-width: 380px;
 }
 
-.proprietor-card h3 {
-  color: #002045;
-  font-family: Montserrat, sans-serif;
-  font-size: 1.25rem;
-  font-weight: 700;
-  margin: 0 0 10px;
-}
-
 .proprietor-card .proprietor {
-  width: 100%;
-  height: 250px;
-  max-height: 280px;
-  object-fit: cover;
-  object-position: center 15%;
-  border-radius: 14px;
-  margin: 14px 0 16px;
-  display: block;
-  box-shadow: 0 4px 14px rgba(0, 32, 69, 0.1);
-  border: 1px solid rgba(0, 32, 69, 0.08);
-}
-
-.proprietor-card p {
-  font-size: 0.95rem;
-  line-height: 1.6;
-  color: #334155;
-  margin: 0 0 16px;
-}
-
-.proprietor-card .actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 18px;
-}
-
-.proprietor-card .actions .button {
-  width: 100%;
-  text-align: center;
-  justify-content: center;
-  padding: 12px 18px;
-  font-weight: 700;
-  border-radius: 8px;
-  box-sizing: border-box;
-}
-
-.proprietor-card .actions .button:not(.secondary) {
-  background: #fed65b;
-  color: #002045;
-  border: 1px solid transparent;
-}
-
-.proprietor-card .actions .button:not(.secondary):hover {
-  background: #fcc934;
-  color: #001733;
-}
-
-.proprietor-card .actions .button.secondary {
-  background: #ffffff;
-  border: 1.5px solid #cbd5e1;
-  color: #002045;
-}
-
-.proprietor-card .actions .button.secondary:hover {
-  background: #f8fafc;
-  border-color: #002045;
+  width: 100% !important;
+  height: 250px !important;
+  max-height: 280px !important;
+  object-fit: cover !important;
+  object-position: center 15% !important;
+  border-radius: 14px !important;
+  margin: 14px 0 16px !important;
+  display: block !important;
+  box-shadow: 0 4px 14px rgba(0, 32, 69, 0.1) !important;
 }
 
 @media (max-width: 900px) {
@@ -7798,31 +7695,6 @@ form details {
 [data-theme="dark"] .public-apply-banner {
   background: #064e3b22 !important;
   border-color: #059669 !important;
-}
-
-[data-theme="dark"] .proprietor-card {
-  background: #0b192c;
-  border-color: #1a2f4d;
-}
-
-[data-theme="dark"] .proprietor-card h3 {
-  color: #ffffff;
-}
-
-[data-theme="dark"] .proprietor-card p {
-  color: #cbd5e1;
-}
-
-[data-theme="dark"] .proprietor-card .actions .button.secondary {
-  background: #14243b;
-  border-color: #334e68;
-  color: #f8fafc;
-}
-
-[data-theme="dark"] .proprietor-card .actions .button.secondary:hover {
-  background: #1e3a5f;
-  border-color: #fed65b;
-  color: #fed65b;
 }
 
 [data-theme="dark"] .public-apply-banner strong,
@@ -8633,23 +8505,8 @@ form details {
   color: #ffffff;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .royalty-panel,
-  .royalty-panel-img,
-  .royalty-detail,
-  .royalty-subtitle {
-    transition: none !important;
-    transform: none !important;
-  }
-  .coverflow-card-positioner,
-  .coverflow-card-hover-wrapper,
-  .coverflow-card {
-    transition: none !important;
-  }
-}
-
 /* ==========================================================================
-   PHASE 31.32 — MAIN GALLERY: BRANDED WATERMARK COVERFLOW (/gallery)
+   PHASE 31.32 — MAIN GALLERY: CINEMATIC 3D COVERFLOW (/gallery)
    ========================================================================== */
 .gallery-page-container {
   width: 100%;
@@ -8657,83 +8514,25 @@ form details {
 }
 
 .coverflow-cinema-container {
-  background: #ffffff;
+  background: radial-gradient(
+    circle at 50% 25%,
+    #082348 0%,
+    #001733 55%,
+    #000c1d 100%
+  );
   padding: 56px 20px 72px;
   min-height: 700px;
   overflow: hidden;
   position: relative;
-  color: #0f172a;
+  color: #ffffff;
   border-radius: 24px;
-  border: 1px solid rgba(0, 32, 69, 0.08);
   margin: 12px auto 32px;
   user-select: none;
   outline: none;
-  box-shadow: 0 20px 50px rgba(0, 23, 51, 0.06);
-  transition: background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
-}
-
-/* Subtle Animated Ambient Lighting */
-.coverflow-ambient-layer {
-  position: absolute;
-  inset: -25px;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(circle at 18% 28%, rgba(254, 214, 91, 0.15) 0%, transparent 45%),
-    radial-gradient(circle at 82% 72%, rgba(147, 197, 253, 0.18) 0%, transparent 50%),
-    radial-gradient(circle at 50% 50%, rgba(254, 214, 91, 0.07) 0%, transparent 60%);
-  animation: coverflowAmbientDrift 24s ease-in-out infinite alternate;
-}
-
-@keyframes coverflowAmbientDrift {
-  0% {
-    transform: scale(1) translate(0, 0);
-    opacity: 0.85;
-  }
-  50% {
-    transform: scale(1.08) translate(-1.5%, 2%);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(0.98) translate(1.5%, -1.5%);
-    opacity: 0.85;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .coverflow-ambient-layer {
-    animation: none !important;
-  }
-}
-
-/* Stationary Official School Logo Watermark Layer */
-.coverflow-watermark-layer {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  z-index: 1;
-  overflow: hidden;
-}
-
-.coverflow-watermark-logo {
-  width: min(520px, 80vw);
-  height: auto;
-  max-height: 520px;
-  aspect-ratio: 501 / 498;
-  object-fit: contain;
-  pointer-events: none;
-  user-select: none;
-  opacity: 0.055; /* Approx 5.5% in light mode (4-7%) */
-  filter: grayscale(100%) contrast(1.1);
-  /* The logo remains strictly stationary */
+  box-shadow: 0 25px 60px rgba(0, 12, 29, 0.4);
 }
 
 .coverflow-cinema-header {
-  position: relative;
-  z-index: 2;
   text-align: center;
   margin-bottom: 24px;
 }
@@ -8749,7 +8548,7 @@ form details {
   display: inline-block;
   width: 32px;
   height: 2px;
-  background: #d97706;
+  background: #fed65b;
 }
 
 .coverflow-eyebrow-text {
@@ -8758,21 +8557,21 @@ form details {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.15em;
-  color: #845305;
+  color: #fed65b;
 }
 
 .coverflow-cinema-title {
   font-family: Montserrat, sans-serif;
   font-size: clamp(2rem, 3.6vw, 2.8rem);
   font-weight: 800;
-  color: #0f172a;
+  color: #ffffff;
   margin: 0 0 10px;
   letter-spacing: -0.02em;
 }
 
 .coverflow-cinema-subtitle {
   font-size: 1.05rem;
-  color: #475569;
+  color: #94a3b8;
   max-width: 600px;
   margin: 0 auto;
   line-height: 1.5;
@@ -8780,7 +8579,6 @@ form details {
 
 .coverflow-stage {
   position: relative;
-  z-index: 2;
   width: 100%;
   height: 460px;
   perspective: 1200px;
@@ -8811,7 +8609,7 @@ form details {
 }
 
 .coverflow-card-positioner:focus-visible {
-  outline: 3px solid #d97706;
+  outline: 3px solid #fed65b;
   outline-offset: 4px;
 }
 
@@ -8835,24 +8633,24 @@ form details {
   border-radius: 20px;
   overflow: hidden;
   background: #001733;
-  border: 1px solid rgba(0, 32, 69, 0.15);
-  box-shadow: 0 16px 36px rgba(0, 23, 51, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
   position: relative;
   margin: 0;
   -webkit-box-reflect: below 8px
-    linear-gradient(to bottom, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.25) 100%);
+    linear-gradient(to bottom, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.35) 100%);
   transition:
     border-color 0.35s ease,
     box-shadow 0.35s ease;
 }
 
 .is-active-card .coverflow-card {
-  border: 3px solid #002045;
+  border: 3px solid #ffffff;
   box-shadow:
-    0 25px 60px rgba(0, 23, 51, 0.3),
-    0 0 35px rgba(254, 214, 91, 0.35);
+    0 25px 60px rgba(0, 0, 0, 0.75),
+    0 0 35px rgba(254, 214, 91, 0.28);
 }
 
 .coverflow-img-box {
@@ -8932,238 +8730,74 @@ form details {
 
 .coverflow-reflection-floor {
   position: relative;
-  z-index: 2;
   width: 80%;
   max-width: 900px;
   height: 40px;
   margin: 0 auto;
   background: radial-gradient(
     ellipse at 50% 0%,
-    rgba(0, 32, 69, 0.08) 0%,
-    rgba(255, 255, 255, 0) 70%
+    rgba(254, 214, 91, 0.16) 0%,
+    rgba(0, 23, 51, 0) 70%
   );
   pointer-events: none;
 }
 
 .coverflow-nav-controls {
-  position: relative;
-  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 20px;
   margin-top: 24px;
 }
 
 .coverflow-arrow-btn {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  border: 2px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 1.25rem;
+  border: 2px solid #fed65b;
+  background: #001733;
+  color: #fed65b;
+  font-size: 1.3rem;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition: all 0.25s ease;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
 .coverflow-arrow-btn:hover {
-  background: #fefce8;
-  border-color: #d97706;
-  color: #845305;
-  transform: scale(1.06);
-  box-shadow: 0 6px 16px rgba(217, 119, 6, 0.2);
+  background: #fed65b;
+  color: #002045;
+  transform: scale(1.08);
+  box-shadow: 0 6px 18px rgba(254, 214, 91, 0.4);
 }
 
 .coverflow-dots {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
+  gap: 8px;
 }
 
-.coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot {
-  all: unset;
-  position: relative;
-  width: 8px;
-  height: 8px;
-  min-width: 8px;
-  min-height: 8px;
-  max-width: 8px;
-  max-height: 8px;
-  border-radius: 50%;
-  background: #94a3b8;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  cursor: pointer;
-  outline: none;
-  transition: transform 0.25s ease, background-color 0.25s ease;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  display: inline-block;
-  vertical-align: middle;
-}
-
-/* Accessible touch/click target (36x36px hit target) without increasing visible size */
-.coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 36px;
-  height: 36px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  pointer-events: auto;
-}
-
-.coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot:hover {
-  background: #64748b;
-  transform: scale(1.15);
-}
-
-.coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot:focus-visible {
-  outline: 2px solid #d97706;
-  outline-offset: 3px;
-}
-
-.coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot.is-active {
+.coverflow-dot {
   width: 10px;
   height: 10px;
-  min-width: 10px;
-  min-height: 10px;
-  max-width: 10px;
-  max-height: 10px;
   border-radius: 50%;
-  background: #d97706;
-  box-shadow: 0 0 8px rgba(217, 119, 6, 0.4);
-  transform: none;
+  background: rgba(255, 255, 255, 0.3);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: all 0.25s ease;
 }
 
-/* Accessible screen-reader pause button focus appearance */
-.coverflow-sr-pause-btn:focus-visible {
-  position: static;
-  width: auto;
-  height: auto;
-  padding: 8px 16px;
-  margin: 14px auto 0;
-  display: block;
-  overflow: visible;
-  clip: auto;
-  white-space: normal;
-  border-radius: 6px;
-  background: #d97706;
-  color: #ffffff;
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-align: center;
-  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.3);
-  outline: 2px solid #92400e;
-  outline-offset: 2px;
-}
-
-/* ==========================================================================
-   DARK MODE (/gallery)
-   Refined charcoal / dark slate background, soft gold ambient lighting,
-   and 5-9% subtle school logo watermark.
-   ========================================================================== */
-[data-theme="dark"] .coverflow-cinema-container {
-  background: #0f172a;
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45);
-}
-
-[data-theme="dark"] .coverflow-ambient-layer {
-  background:
-    radial-gradient(circle at 20% 30%, rgba(254, 214, 91, 0.1) 0%, transparent 50%),
-    radial-gradient(circle at 80% 70%, rgba(59, 130, 246, 0.09) 0%, transparent 55%),
-    radial-gradient(circle at 50% 50%, rgba(254, 214, 91, 0.05) 0%, transparent 60%);
-}
-
-[data-theme="dark"] .coverflow-watermark-logo {
-  opacity: 0.075; /* Approx 7.5% in dark mode (5-9%) */
-  filter: grayscale(100%) brightness(1.25) contrast(1.1);
-}
-
-[data-theme="dark"] .coverflow-eyebrow-line {
+.coverflow-dot.is-active {
   background: #fed65b;
+  width: 26px;
+  border-radius: 12px;
 }
 
-[data-theme="dark"] .coverflow-eyebrow-text {
-  color: #fed65b;
-}
-
-[data-theme="dark"] .coverflow-cinema-title {
-  color: #ffffff;
-}
-
-[data-theme="dark"] .coverflow-cinema-subtitle {
-  color: #94a3b8;
-}
-
-[data-theme="dark"] .coverflow-card-positioner:focus-visible {
-  outline: 3px solid #fed65b;
-  outline-offset: 4px;
-}
-
-[data-theme="dark"] .coverflow-card {
-  background: #001733;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
-  -webkit-box-reflect: below 8px
-    linear-gradient(to bottom, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.35) 100%);
-}
-
-[data-theme="dark"] .is-active-card .coverflow-card {
-  border: 3px solid #ffffff;
-  box-shadow:
-    0 25px 60px rgba(0, 0, 0, 0.75),
-    0 0 35px rgba(254, 214, 91, 0.28);
-}
-
-[data-theme="dark"] .coverflow-reflection-floor {
-  background: radial-gradient(
-    ellipse at 50% 0%,
-    rgba(254, 214, 91, 0.16) 0%,
-    rgba(15, 23, 42, 0) 70%
-  );
-}
-
-[data-theme="dark"] .coverflow-arrow-btn {
-  border: 2px solid #fed65b;
-  background: #1e293b;
-  color: #fed65b;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
-
-[data-theme="dark"] .coverflow-arrow-btn:hover {
-  background: #fed65b;
-  color: #0f172a;
-  box-shadow: 0 6px 18px rgba(254, 214, 91, 0.4);
-}
-
-[data-theme="dark"] .coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot {
-  background: rgba(255, 255, 255, 0.35);
-}
-
-[data-theme="dark"] .coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot:hover {
+.coverflow-dot:hover {
   background: rgba(254, 214, 91, 0.8);
-}
-
-[data-theme="dark"] .coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot.is-active {
-  background: #fed65b;
-  box-shadow: 0 0 10px rgba(254, 214, 91, 0.5);
-}
-
-[data-theme="dark"] .coverflow-cinema-container .coverflow-nav-controls .coverflow-dots button.coverflow-dot:focus-visible {
-  outline: 2px solid #fed65b;
-  outline-offset: 3px;
 }
 
 /* Responsive adjustments for Coverflow */
@@ -9181,10 +8815,6 @@ form details {
     margin-left: -140px;
     margin-top: -180px;
   }
-  .coverflow-watermark-logo {
-    width: min(400px, 75vw);
-    max-height: 400px;
-  }
 }
 
 @media (max-width: 600px) {
@@ -9200,30 +8830,6 @@ form details {
     height: 320px;
     margin-left: -125px;
     margin-top: -160px;
-  }
-  .coverflow-watermark-logo {
-    width: min(300px, 70vw);
-    max-height: 300px;
-  }
-}
-
-@media (max-width: 360px) {
-  .coverflow-cinema-container {
-    padding: 24px 8px 40px;
-    min-height: 480px;
-  }
-  .coverflow-stage {
-    height: 310px;
-  }
-  .coverflow-card-positioner {
-    width: 210px;
-    height: 270px;
-    margin-left: -105px;
-    margin-top: -135px;
-  }
-  .coverflow-watermark-logo {
-    width: min(220px, 65vw);
-    max-height: 220px;
   }
 }
 
@@ -9266,4 +8872,327 @@ dialog .print-result {
   body:has(dialog[open] .official-result-sheet) .result-sheet-screen-toolbar {
     display: none !important;
   }
+}
+
+/* ====================================================================
+   CONTRAST PASS (2026-12-07) — text must be readable in BOTH themes.
+   Measured with WCAG 2.x relative-luminance ratios:
+   - Gold accent TEXT (#fed65b) on light surfaces was 1.3-1.4:1 — invisible.
+     Light surfaces now use dark gold #7a5600 (6.0-6.6:1 on white/cream).
+   - Dark portal generic text (p/li/small/labels/links) fell back to the
+     light-theme colours --muted #43474e (1.7:1) and --navy #002045 (1.0:1)
+     on dark cards. It now uses the dashboard text tokens.
+   - Public pages had no dark rules at all (cream/white in dark mode).
+     They now get a scoped dark scheme; the navy footer and the white
+     official result sheet / payment receipt are deliberately untouched.
+   ==================================================================== */
+
+/* ---- Light theme: gold-coloured TEXT on light surfaces ---- */
+:root:not([data-theme="dark"]) .portal .workspace .eyebrow,
+:root:not([data-theme="dark"]) .gold-accent,
+:root:not([data-theme="dark"]) .badge-gold {
+  color: #7a5600 !important;
+}
+/* A gold-background button must never carry gold text (invisible in light). */
+:root:not([data-theme="dark"]) .primary-gold-btn {
+  color: var(--navy) !important;
+  -webkit-text-fill-color: var(--navy) !important;
+}
+
+/* ---- Placeholders: explicit in both themes ---- */
+input::placeholder,
+textarea::placeholder {
+  color: #5b7186; /* 5.1:1 on white */
+  opacity: 1;
+}
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder {
+  color: #94a3b8; /* 5.4:1 on --dashboard-input-bg */
+  opacity: 1;
+}
+
+/* ---- Dark theme, portal: generic text elements ---- */
+[data-theme="dark"] .portal p,
+[data-theme="dark"] .portal li,
+[data-theme="dark"] .portal td,
+[data-theme="dark"] .portal label,
+[data-theme="dark"] .portal legend,
+[data-theme="dark"] .portal dt,
+[data-theme="dark"] .portal dd,
+[data-theme="dark"] .portal figcaption,
+[data-theme="dark"] .portal caption {
+  color: var(--dashboard-text-secondary);
+}
+[data-theme="dark"] .portal small {
+  color: var(--dashboard-text-muted);
+}
+[data-theme="dark"] .portal .notice.error p {
+  color: #fca5a5;
+}
+
+/* ---- Dark theme, public pages ---- */
+[data-theme="dark"] body {
+  background: #0b1220;
+  color: #e2e8f0;
+}
+[data-theme="dark"] h1,
+[data-theme="dark"] h2,
+[data-theme="dark"] h3 {
+  color: #f8fafc;
+}
+[data-theme="dark"] p,
+[data-theme="dark"] li {
+  color: #cbd5e1;
+}
+[data-theme="dark"] small {
+  color: #94a3b8;
+}
+[data-theme="dark"] a:not(.button):not(.primary-gold-btn):not(.liquid-gold-btn):not(.pay-fees-btn) {
+  color: #fed65b;
+}
+[data-theme="dark"] .card {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: #1e2d45;
+  border-color: #334155;
+  color: #f8fafc;
+}
+[data-theme="dark"] .secondary {
+  background: #1e2d45;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+/* ---- Contrast pass 2 (2026-12-07): measured in a real browser ---- */
+/* The skip link sits on a gold background: navy text, never gold. */
+[data-theme="dark"] .skip {
+  color: var(--navy) !important;
+}
+/* Official result sheet / payment receipt stay white documents in both
+   themes (they are printed); dark generic text must not leak into them. */
+[data-theme="dark"] .official-result-sheet,
+[data-theme="dark"] .official-payment-receipt {
+  background: #ffffff !important;
+  color: #0d1c2e !important;
+}
+[data-theme="dark"] .official-result-sheet :is(p, li, td, th, small, label, h1, h2, h3, h4),
+[data-theme="dark"] .official-payment-receipt :is(p, li, td, th, small, label, h1, h2, h3, h4) {
+  color: #0d1c2e !important;
+}
+/* Cream/white public panels become dark panels in dark mode. */
+[data-theme="dark"] .sticky-paper-card,
+[data-theme="dark"] .empty-paper-sheet,
+[data-theme="dark"] .passport-requirements-card,
+[data-theme="dark"] .school-mottos-card {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] .motto-label {
+  color: #94a3b8;
+}
+[data-theme="dark"] .motto-text {
+  color: #f8fafc;
+}
+[data-theme="dark"] .notice {
+  background: #1e2d45;
+  color: #cbd5e1;
+}
+[data-theme="dark"] .notice.error {
+  background: #2d1214;
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
+
+/* ---- Contrast pass 3 (2026-12-07): public/auth/apply measured failures ---- */
+/* Light: small grey labels on cream were 4.3:1; gold cursor/eyebrow on cream ~1.3:1. */
+:root:not([data-theme="dark"]) .royalty-pre-eyebrow,
+:root:not([data-theme="dark"]) .typewriter-cursor {
+  color: #7a5600 !important;
+}
+:root:not([data-theme="dark"]) .auth-brand-divider {
+  color: #51657c;
+}
+:root:not([data-theme="dark"]) .auth-brand-levels,
+:root:not([data-theme="dark"]) .registration-portal-subtitle {
+  color: #4f6378;
+}
+:root:not([data-theme="dark"]) .auth-or-divider span {
+  color: #51657c;
+}
+/* Dark: auth/apply cards and panels become dark surfaces. */
+[data-theme="dark"] .auth-card,
+[data-theme="dark"] .auth-motto-card,
+[data-theme="dark"] .registration-portal-card,
+[data-theme="dark"] .upload-card-inner,
+[data-theme="dark"] .registration-progress-card,
+[data-theme="dark"] .passport-radio-option,
+[data-theme="dark"] .export-toolbar,
+[data-theme="dark"] .receipt-screen-toolbar {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] h4,
+[data-theme="dark"] h5,
+[data-theme="dark"] h6 {
+  color: #f8fafc;
+}
+[data-theme="dark"] .auth-brand-name {
+  color: #f8fafc;
+}
+[data-theme="dark"] .auth-brand-levels,
+[data-theme="dark"] .registration-portal-subtitle {
+  color: #94a3b8;
+}
+[data-theme="dark"] .apply-eyebrow,
+[data-theme="dark"] #apply .eyebrow,
+[data-theme="dark"] .register-page-wrap .eyebrow {
+  color: #fed65b;
+}
+[data-theme="dark"] .motto-badge {
+  color: #fed65b;
+}
+[data-theme="dark"] .number {
+  color: #fed65b;
+}
+[data-theme="dark"] .check-icon {
+  color: #4ade80;
+}
+[data-theme="dark"] .progress-status-msg {
+  color: #cbd5e1;
+}
+/* The receipt amount highlight lives ON the white receipt document: keep
+   its navy text on cream in both themes. */
+[data-theme="dark"] .receipt-amount-highlight-card :is(p, strong, span, div) {
+  color: #0d1c2e !important;
+}
+
+/* ---- Contrast pass 4 (2026-12-07): apply/login measured failures ---- */
+.registration-session-line {
+  margin: 8px 0 0;
+  font-size: 0.92rem;
+  color: #4f6378; /* 5.6:1 on cream (was inline #64748b at 4.3:1) */
+}
+[data-theme="dark"] .registration-session-line {
+  color: #94a3b8;
+}
+[data-theme="dark"] .passport-confirmation-section,
+[data-theme="dark"] .passport-preview,
+[data-theme="dark"] .upload-dropzone {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] .passport-radio-text {
+  color: #cbd5e1;
+}
+[data-theme="dark"] legend {
+  color: #f8fafc;
+}
+[data-theme="dark"] .registration-progress-card strong {
+  color: #f8fafc;
+}
+[data-theme="dark"] .registration-progress-card .progress-stats {
+  color: #94a3b8;
+}
+[data-theme="dark"] .registration-progress-card .progress-track {
+  background: #334155;
+}
+[data-theme="dark"] .passport-requirements-card .check-icon {
+  color: #4ade80;
+}
+[data-theme="dark"] .typewriter-heading {
+  color: #f8fafc;
+}
+[data-theme="dark"] .auth-remember-check {
+  color: #cbd5e1;
+}
+[data-theme="dark"] .motto-level {
+  color: #94a3b8;
+}
+
+/* ---- Contrast pass 5 (2026-12-07): last measured failures ---- */
+.progress-percent-value {
+  font-size: 0.95rem;
+  color: var(--navy);
+}
+[data-theme="dark"] .progress-percent-value {
+  color: #f8fafc;
+}
+[data-theme="dark"] .upload-max-size {
+  color: #94a3b8;
+}
+
+/* ---- Contrast pass 6 (2026-12-07): inline styles moved to classes ---- */
+.apply-field-legend {
+  font-weight: 700;
+  color: var(--navy);
+  text-transform: uppercase;
+  padding: 0 8px;
+}
+[data-theme="dark"] .apply-field-legend {
+  color: #f8fafc;
+}
+.apply-field-hint {
+  font-size: 0.86rem;
+  color: #4f6378;
+  margin: 0 0 14px;
+}
+[data-theme="dark"] .apply-field-hint {
+  color: #94a3b8;
+}
+.admission-status-open {
+  color: #166534;
+  font-weight: 600;
+}
+.admission-status-closed {
+  color: #8e1717;
+  font-weight: 600;
+}
+[data-theme="dark"] .admission-status-open {
+  color: #4ade80;
+}
+[data-theme="dark"] .admission-status-closed {
+  color: #fca5a5;
+}
+
+/* ---- Contrast pass 7 (2026-12-07): registration.js toggles a class ---- */
+.progress-percent-value.is-complete {
+  color: #166534;
+}
+[data-theme="dark"] .progress-percent-value.is-complete {
+  color: #4ade80;
+}
+/* Passport upload fieldsets keep a white surface in light; darken in dark. */
+[data-theme="dark"] .passport-upload-section {
+  background: #172338;
+  border-color: #334155;
+}
+
+/* ---- Contrast pass 8 (2026-12-07): fieldset surface moved from inline style ---- */
+.passport-upload-section {
+  border: 1px solid #d2dced;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 24px 0;
+  background: #ffffff;
+}
+
+/* ---- Contrast pass 9 (2026-12-07): auth/apply page surface itself ---- */
+/* .auth-portal-page paints its own near-white gradient (with the student
+   photo at 8% multiply) over the body. In dark mode that gradient must go
+   dark too, or every heading/text-colour fix above lands light-on-white. */
+[data-theme="dark"] .auth-portal-page {
+  background: linear-gradient(135deg, #0b1220 0%, #101c30 55%, #0b1220 100%);
+  color: #e2e8f0;
+}
+[data-theme="dark"] .auth-portal-page::before {
+  opacity: 0.22;
+  mix-blend-mode: screen;
 }

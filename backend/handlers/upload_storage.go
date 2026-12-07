@@ -51,12 +51,16 @@ const uploadCleanupTimeout = 15 * time.Second
 
 // UploadsDir is the on-disk root that "/static/uploads/" URLs are served from.
 //
-// UPLOAD_ROOT overrides it. It is the LOCAL STORAGE fallback: it matters when
-// Cloudinary is not configured, and it is what lets a deployment that prefers
-// a mounted disk point uploads at a persistent volume instead of the ephemeral
-// container filesystem. When it is unset the behaviour is byte-for-byte what it
-// was before this file existed, which is what keeps local development and the
-// existing tests unchanged.
+// UPLOAD_ROOT overrides it for LOCAL DEVELOPMENT (pointing the fallback at a
+// scratch directory, as the tests do). It is NOT a production storage option:
+// StoreUpload refuses to write to local disk in a deployed environment even
+// when UPLOAD_ROOT is set, because a container filesystem -- mounted volume
+// or not -- is the school's to configure and verify, whereas Cloudinary is
+// the durable store this code guarantees. Production therefore requires
+// Cloudinary (all three variables), and the startup validation enforces it.
+// When UPLOAD_ROOT is unset the behaviour is byte-for-byte what it was before
+// this file existed, which is what keeps local development and the existing
+// tests unchanged.
 //
 // A relative UPLOAD_ROOT is resolved against the working directory, so an
 // absolute path is what production should use.

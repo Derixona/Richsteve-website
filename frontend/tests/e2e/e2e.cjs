@@ -304,7 +304,7 @@ const notice = page => page.locator('.notice:not(.preserve-text)').last();
     });
     await check('portal: no horizontal overflow on phone for every admin page', async () => {
         const ctx = await signedIn('admin', { viewport: { width: 360, height: 740 } });
-        for (const route of ['dashboard', 'students', 'teachers', 'parents', 'payments', 'pending-students', 'classes', 'fees', 'academic-sessions', 'noticeboard', 'settings', 'royalty', 'emails', 'feedback']) {
+        for (const route of ['dashboard', 'students', 'teachers', 'parents', 'payments', 'pending-students', 'classes', 'fees', 'academic-sessions', 'noticeboard', 'settings', 'royalty', 'gallery', 'emails', 'feedback']) {
             const page = await open(ctx, `/admin/${route}`);
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
             assert.ok(overflow <= 2, `/admin/${route} overflows by ${overflow}px`);
@@ -476,12 +476,17 @@ const notice = page => page.locator('.notice:not(.preserve-text)').last();
         clean(page);
         await ctx.close();
     });
-    await check('admin: gallery management decommissioned, royalty requires consent to publish, notification queue loads', async () => {
+    await check('admin: gallery upload and removal, royalty requires consent to publish, notification queue loads', async () => {
         const ctx = await signedIn('admin');
         let page = await open(ctx, '/admin/gallery');
-        assert.ok(page.url().includes('/404') || (await page.locator('h1, h2, p').allInnerTexts()).some(t => /not found|404/i.test(t)), 'admin gallery is 404');
-        const apiPost = await api(page, 'POST', '/api/gallery');
-        assert.equal(apiPost.status, 403, 'POST /api/gallery is 403 Forbidden');
+        await page.setInputFiles('input[name="photo"]', { name: 'g.png', mimeType: 'image/png', buffer: PNG });
+        await page.fill('input[name="title"]', 'E2E Photo');
+        await page.locator('input[name="consent_confirmed"]').check();
+        await page.getByRole('button', { name: 'Add to gallery' }).click();
+        const row = page.locator('tbody tr', { hasText: 'E2E Photo' });
+        await row.waitFor({ timeout: 20000 });
+        await row.getByRole('button', { name: 'Remove' }).click();
+        await page.waitForFunction(() => ![...document.querySelectorAll('tbody tr')].some(r => r.innerText.includes('E2E Photo')));
         clean(page);
         page = await open(ctx, '/admin/royalty');
         assert.equal(await page.locator('label.check input').isVisible(), false);

@@ -16,29 +16,6 @@ const (
 	PaymentStatusAbandoned = "abandoned"
 )
 
-// Payment initialization lifecycle states (Migration 039). Independent from
-// payment_status (gateway payment outcome) and approval_status (school review),
-// tracking the cross-instance initialization/lease/checkout-persistence phase.
-const (
-	PaymentInitInitializing = "initializing"
-	PaymentInitReady        = "ready"
-	PaymentInitFailed       = "init_failed"
-	PaymentInitUncertain    = "init_uncertain"
-	PaymentInitSuperseded   = "superseded"
-	PaymentInitManualReview = "manual_review_required"
-)
-
-// Principal allocation statuses (Migration 040).
-const (
-	PrincipalAllocUnallocated                 = "unallocated"
-	PrincipalAllocVerifiedAwaitingApproval    = "verified_awaiting_approval"
-	PrincipalAllocReconstructedAwaitingApp    = "reconstructed_awaiting_approval"
-	PrincipalAllocAllocatedVerified           = "allocated_verified"
-	PrincipalAllocReconstructedVerified       = "reconstructed_verified"
-	PrincipalAllocManualReconciliationReq     = "manual_reconciliation_required"
-	PrincipalAllocRejectedNoAllocation        = "rejected_no_allocation"
-)
-
 // Approval status values. approval_status is the school's own decision about a
 // verified payment, and it is deliberately a SEPARATE column from
 // payment_status rather than more values folded into it.
@@ -77,13 +54,19 @@ const (
 )
 
 type Payment struct {
-	ID                int        `json:"id" db:"id"`
-	StudentID         int        `json:"student_id" db:"student_id"`
-	StudentRegNumber  string     `json:"student_reg_number" db:"student_reg_number"`
-	StudentClass      string     `json:"student_class" db:"student_class"`
-	StudentName       string     `json:"student_name" db:"student_name"`
-	PaidBy            string     `json:"paid_by" db:"paid_by"`
-	AmountPaid        float64    `json:"amount_paid" db:"amount_paid"`
+	ID               int     `json:"id" db:"id"`
+	StudentID        int     `json:"student_id" db:"student_id"`
+	StudentRegNumber string  `json:"student_reg_number" db:"student_reg_number"`
+	StudentClass     string  `json:"student_class" db:"student_class"`
+	StudentName      string  `json:"student_name" db:"student_name"`
+	PaidBy           string  `json:"paid_by" db:"paid_by"`
+	AmountPaid       float64 `json:"amount_paid" db:"amount_paid"`
+	// FeeAmount is the outstanding-fee portion of AmountPaid and ChargeAmount
+	// is the school payment charge portion (migration 038):
+	// AmountPaid = FeeAmount + ChargeAmount. Fee balances sum FeeAmount;
+	// Paystack reconciliation and money-received totals use AmountPaid.
+	FeeAmount         float64    `json:"fee_amount" db:"fee_amount"`
+	ChargeAmount      float64    `json:"charge_amount" db:"charge_amount"`
 	DatePaid          time.Time  `json:"date_paid" db:"date_paid"`
 	PaymentSucceed    bool       `json:"payment_succeed" db:"payment_succeed"`
 	PaymentMethod     string     `json:"payment_method" db:"payment_method"`

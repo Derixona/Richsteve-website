@@ -1,5 +1,0 @@
-         db         |   usr    | port |                  data_dir                  
---------------------+----------+------+--------------------------------------------
- acceptance_test_db | postgres | 5433 | /home/learn2earnlab/isolated-acceptance-pg
-(1 row)
-

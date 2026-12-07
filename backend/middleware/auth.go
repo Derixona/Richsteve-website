@@ -204,6 +204,61 @@ func RequireAnyRole(allowed ...string) func(http.Handler) http.Handler {
 	return RequireRole(allowed...)
 }
 
+// IsAdminOrAdminStaff reports whether the request identity is the main admin
+// account or an admin-staff account. There are two kinds of admin-staff
+// account, and both carry role "staff": the environment-configured office
+// account (user ID "admin_staff") and employees stored in the teachers table
+// with employee_role "Admin Staff", whose user ID is their teacher record ID
+// (see handlers/auth.go matchTeacherAccount). Ordinary teachers carry role
+// "teacher", never "staff", so the staff role IS the admin-staff distinction:
+// there is no third, lesser kind of staff account to exclude.
+func IsAdminOrAdminStaff(r *http.Request) bool {
+	role, ok := RoleFromContext(r)
+	if !ok {
+		return false
+	}
+	switch normalizeRole(role) {
+	case helpers.RoleAdmin, helpers.RoleStaff:
+		return true
+	}
+	return false
+}
+
+// RequireAdminOrAdminStaff permits the main admin and admin-staff accounts
+// (both the env office account and Admin Staff employees -- see
+// IsAdminOrAdminStaff). All other roles are refused.
+func RequireAdminOrAdminStaff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := RoleFromContext(r); !ok {
+			handleUnauthorized(w, r)
+			return
+		}
+		if !IsAdminOrAdminStaff(r) {
+			writeAuthError(w, http.StatusForbidden, "Forbidden")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireAdminStaff permits only admin-staff accounts (role "staff": the env
+// office account and Admin Staff employees alike), for office pages under
+// /admin-staff/. The main admin is refused here and uses the /admin pages.
+func RequireAdminStaff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := RoleFromContext(r); !ok {
+			handleUnauthorized(w, r)
+			return
+		}
+		role, _ := RoleFromContext(r)
+		if normalizeRole(role) != helpers.RoleStaff {
+			writeAuthError(w, http.StatusForbidden, "Forbidden")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // WithIdentity returns a copy of r carrying the same identity that
 // AuthMiddleWare puts on a request once it has validated a token.
 //
@@ -299,4 +354,3 @@ func RequireStudentOnboardingComplete(db *sql.DB) func(http.Handler) http.Handle
 		})
 	}
 }
-

@@ -1,4 +1,9 @@
-/** A teacher's score sheet. Marks stay in the page until the server confirms a save. */
+/** The one score-entry sheet. A teacher enters CA and exam marks for the
+ * class-subject pairs they are assigned to -- one teacher may hold several
+ * subjects, and a class teacher assigned a subject enters that subject's
+ * marks here too. The pickers are built only from the caller's own
+ * assignments, and the server re-checks every subject before writing.
+ * Marks stay in the page until the server confirms a save. */
 import { el, frag, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
 import { confirmAction, ErrorNotice, Field, Notice } from '../core/ui.js';
@@ -174,7 +179,7 @@ export function mountScoreEntry(container) {
         loadSheet();
     }
     show(container, el('div', { class: 'stack' },
-        el('p', null, 'Save subject marks for your assigned class–subject pairs only.'),
+        el('p', null, 'Enter CA and exam marks for your assigned class–subject pairs. A teacher may be assigned more than one subject — each appears in the subject list for its class.'),
         noticeHost,
         el('section', { class: 'card' }, el('h2', null, 'Assigned academic context'), fieldset, contextNote),
         sheetHost,

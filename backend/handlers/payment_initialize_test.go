@@ -4,7 +4,6 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,13 +94,13 @@ func expectInitializeLookupsWithPending(mock sqlmock.Sqlmock, studentID string, 
 	// What counts toward the fee. Note the approval_status condition: this is
 	// the query that decides the amount a student is asked for, so it is also
 	// the query that would let an unapproved payment reduce what they owe.
-	mock.ExpectQuery(`SELECT COALESCE\(SUM\(amount_paid\), 0\) FROM payments .*approval_status = 'approved'`).
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(fee_amount\), 0\) FROM payments .*approval_status = 'approved'`).
 		WithArgs(11, 1, 2, "tuition").
 		WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(alreadyPaid))
 	// What is already with the office, awaiting a decision. Queued second
 	// because that is the order the handler asks in; a non-zero answer here is
 	// what makes the handler refuse to start a second transaction.
-	mock.ExpectQuery(`SELECT COALESCE\(SUM\(amount_paid\), 0\) FROM payments .*approval_status = 'pending'`).
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(fee_amount\), 0\) FROM payments .*approval_status = 'pending'`).
 		WithArgs(11, 1, 2, "tuition").
 		WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(pendingApproval))
 }
@@ -114,10 +113,6 @@ func expectInitializeLookupsWithPending(mock sqlmock.Sqlmock, studentID string, 
 // what it does. Every attempt retires whatever came before it and then mints a
 // reference of its own.
 func expectPendingAttemptRetired(mock sqlmock.Sqlmock, studentID int) {
-	mock.ExpectBegin()
-	mock.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)`).
-		WithArgs(fmt.Sprintf("pay_init:%d:1:2:tuition", studentID)).
-		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE payments SET payment_status = 'abandoned'`).
 		WithArgs(studentID, 1, 2, "tuition").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -130,13 +125,12 @@ func expectPendingAttemptRetired(mock sqlmock.Sqlmock, studentID int) {
 // The reference is captured rather than matched because it is generated, not
 // chosen: what matters is that it is new every time, which is a property of the
 // sequence of attempts rather than of any single one.
-func expectPendingAttemptInserted(mock sqlmock.Sqlmock, studentID int, amount float64) *string {
+func expectPendingAttemptInserted(mock sqlmock.Sqlmock, studentID int, amount, feeAmount, chargeAmount float64) *string {
 	captured := new(string)
 	mock.ExpectExec(`INSERT INTO payments`).
 		WithArgs(studentID, "RC-011", "JSS 1", "Ada Okoro", "Ada Okoro", amount,
-			captureString{into: captured}, "tuition", 1, 2).
+			captureString{into: captured}, "tuition", 1, 2, feeAmount, chargeAmount).
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
 	return captured
 }
 
@@ -175,7 +169,7 @@ func TestPayNowInitializesOnTheServerAndReturnsTheHostedCheckout(t *testing.T) {
 
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	reference := expectPendingAttemptInserted(mock, 11, 25000)
+	reference := expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -249,7 +243,7 @@ func TestPayNowInitializesOnlyWhatIsStillOwed(t *testing.T) {
 
 	expectInitializeLookups(mock, "11", 25000, 10000)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, 15000)
+	expectPendingAttemptInserted(mock, 11, 15000, 15000, 0)
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -274,7 +268,7 @@ func TestInitializePaymentNeverReturnsTheSecretKey(t *testing.T) {
 
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, 25000)
+	expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -305,7 +299,7 @@ func TestPayNowReportsAFailedInitializationAsAFailure(t *testing.T) {
 
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, 25000)
+	expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -356,7 +350,7 @@ func TestEveryPayNowAttemptGetsItsOwnUniqueReference(t *testing.T) {
 	// Attempt one.
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	first := expectPendingAttemptInserted(mock, 11, 25000)
+	first := expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -370,7 +364,7 @@ func TestEveryPayNowAttemptGetsItsOwnUniqueReference(t *testing.T) {
 	// precisely the situation the old reuse branch reacted to.
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	second := expectPendingAttemptInserted(mock, 11, 25000)
+	second := expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 
 	rec = httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -421,14 +415,10 @@ func TestASecondPayNowRetiresTheAttemptItSupersedes(t *testing.T) {
 	handler, mock := newInitializePaymentHandler(t, paystack)
 
 	expectInitializeLookups(mock, "11", 25000, 0)
-	mock.ExpectBegin()
-	mock.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)`).
-		WithArgs("pay_init:11:1:2:tuition").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE payments SET payment_status = 'abandoned'`).
 		WithArgs(11, 1, 2, "tuition").
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	expectPendingAttemptInserted(mock, 11, 25000)
+	expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -486,5 +476,41 @@ func TestARetiredAttemptStillSettlesIfTheStudentActuallyPaid(t *testing.T) {
 	expectNoReceipt(t, sent, "a payment on a retired attempt that Paystack confirmed")
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("the retired attempt was not settled as expected: %v", err)
+	}
+}
+
+// TestPayNowRetriesOnceWhenAnotherAttemptWinsTheRace pins the one-pending-
+// attempt index (migration 039) handling: a double click in two tabs can
+// both pass the retire step, and the loser's INSERT is refused with SQLSTATE
+// 23505. The handler must retire the winner and retry its own insert once --
+// not answer 500 for a payment the student is actively trying to make. The
+// winner's row becomes 'abandoned', which reconcilePayment can still revive
+// if Paystack confirms that money moved, so no payment is lost by the retry.
+func TestPayNowRetriesOnceWhenAnotherAttemptWinsTheRace(t *testing.T) {
+	paystack := &stubPaystack{authorizationURL: "https://checkout.paystack.com/race"}
+	handler, mock := newInitializePaymentHandler(t, paystack)
+
+	expectInitializeLookups(mock, "11", 25000, 0)
+	expectPendingAttemptRetired(mock, 11)
+	// The losing insert: refused by idx_payments_one_pending_attempt.
+	captured := new(string)
+	mock.ExpectExec(`INSERT INTO payments`).
+		WithArgs(11, "RC-011", "JSS 1", "Ada Okoro", "Ada Okoro", 25000.0,
+			captureString{into: captured}, "tuition", 1, 2, 25000.0, 0.0).
+		WillReturnError(errors.New("pgx: duplicate key value violates unique constraint \"idx_payments_one_pending_attempt\" (SQLSTATE 23505)"))
+	// The retry: retire the winner, insert ours.
+	expectPendingAttemptRetired(mock, 11)
+	expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
+
+	rec := httptest.NewRecorder()
+	handler.InitializePayment(rec, payNowRequest(t, "11"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Pay Now after a lost race was answered %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if paystack.initCalls != 1 {
+		t.Errorf("Paystack was initialized %d times, want exactly 1 (only the surviving attempt reaches checkout)", paystack.initCalls)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("the database was not touched as expected: %v", err)
 	}
 }

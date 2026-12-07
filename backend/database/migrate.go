@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -375,36 +374,9 @@ func VerifySchemaCurrent(db *sql.DB) error {
 	return nil
 }
 
-// migrationQueryer is the read-only slice of *sql.DB / *sql.Tx used by the
-// migration-ledger query. Keeping it as an interface lets the status command
-// run the exact same SQL inside a read-only transaction.
-type migrationQueryer interface {
-	QueryRow(query string, args ...any) *sql.Row
-	Query(query string, args ...any) (*sql.Rows, error)
-}
-
 // PendingMigrations inspects embedded migrations and reports the versions that have
 // not yet been applied to the database, without executing any schema mutations.
 func PendingMigrations(db *sql.DB) ([]string, error) {
-	return pendingMigrations(db)
-}
-
-// PendingMigrationsReadOnly is the -migrate-status path. It reads the ledger
-// inside a READ ONLY transaction and always rolls that transaction back, so a
-// status command cannot write even if a future query is added by mistake.
-func PendingMigrationsReadOnly(ctx context.Context, db *sql.DB) ([]string, error) {
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, fmt.Errorf("begin read-only migration status transaction: %w", err)
-	}
-	pending, queryErr := pendingMigrations(tx)
-	if rollbackErr := tx.Rollback(); rollbackErr != nil && queryErr == nil {
-		return nil, fmt.Errorf("roll back migration status transaction: %w", rollbackErr)
-	}
-	return pending, queryErr
-}
-
-func pendingMigrations(q migrationQueryer) ([]string, error) {
 	files, err := loadMigrations()
 	if err != nil {
 		return nil, err
@@ -415,13 +387,13 @@ func pendingMigrations(q migrationQueryer) ([]string, error) {
 	// to_regclass resolves through the search path, so this asks about the same
 	// table the SELECT below reads. Filtering information_schema by name alone
 	// would also match a schema_migrations in some other schema.
-	err = q.QueryRow(`SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists)
+	err = db.QueryRow(`SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists)
 	if err != nil {
 		return nil, fmt.Errorf("check schema_migrations existence: %w", err)
 	}
 
 	if exists {
-		rows, err := q.Query(`SELECT version FROM schema_migrations`)
+		rows, err := db.Query(`SELECT version FROM schema_migrations`)
 		if err != nil {
 			return nil, fmt.Errorf("read schema_migrations: %w", err)
 		}

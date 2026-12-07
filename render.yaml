@@ -1,14 +1,12 @@
 # Render Deployment Configuration for Richsteve Academy (RCCU)
 #
 # Secrets are NOT declared with values here: sync: false makes Render ask for each
-# one in the dashboard and never overwrite it. See .env.production.example and
-# docs/production-remediation/14_RENDER_CONFIGURATION_REPORT.md.
+# one in the dashboard and never overwrite it. See backend/.env.production.example
+# and docs/DEPLOYMENT.md.
 #
 # The server refuses to start if a required value is missing or unsafe, or if a
 # database migration has not been applied. Render then keeps the previous instance
-# serving. Migrations are never run by this file: they are a separate, authorized
-# step that uses MIGRATION_DATABASE_URL. That variable is intentionally NOT listed
-# here: the web service must not receive migration credentials.
+# serving. Migrations are never run by this file: they are a separate, authorized step.
 #
 # plan: free sleeps when idle and loses its disk on every restart. All uploads go to
 # Cloudinary, so nothing is lost, but cold starts delay the first request and a
@@ -23,7 +21,7 @@ services:
     # Only Go is built. Pages, styles and scripts are served from frontend/ as they are.
     buildCommand: cd backend && go build -tags netgo -ldflags '-s -w' -o app
     startCommand: cd backend && ./app
-    healthCheckPath: /healthz
+    healthCheckPath: /health
     envVars:
       - key: PORT
         value: 10000
@@ -45,6 +43,10 @@ services:
         sync: false
       - key: ADMIN_PASSWORD_HASH_B64
         sync: false
+      - key: ADMIN_STAFF_ID
+        sync: false
+      - key: ADMIN_STAFF_PASSWORD_HASH_B64
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY
@@ -58,4 +60,8 @@ services:
       - key: PAYSTACK_SECRET_KEY
         sync: false
       - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      # School payment charge percentage (0 = no charge). Set in the Render
+      # dashboard; shown to families at checkout as its own line.
+      - key: PAYMENT_CHARGE_PERCENT
         sync: false

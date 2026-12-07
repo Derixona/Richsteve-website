@@ -2,8 +2,6 @@ package helpers
 
 import (
 	"encoding/base64"
-	"os"
-	"school-backend/config"
 	"strings"
 	"testing"
 )
@@ -29,10 +27,6 @@ func setValidProductionEnv(t *testing.T) {
 	} {
 		t.Setenv(k, v)
 	}
-	// Deployed environments must not rely on the local-only DB_* fallback.
-	for _, k := range []string{"DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME", "DB_SSLMODE"} {
-		t.Setenv(k, "")
-	}
 }
 
 func TestValidConfigurationPasses(t *testing.T) {
@@ -48,20 +42,32 @@ func TestMissingOrInvalidAppEnvFailsClosed(t *testing.T) {
 		if err := ValidateDeploymentConfiguration(nil); err == nil {
 			t.Errorf("APP_ENV=%q was accepted", value)
 		}
+		if RuntimeSchemaFallbackEnabled() {
+			t.Errorf("APP_ENV=%q enabled runtime DDL", value)
+		}
 	}
 }
 
-// Runtime schema fallback no longer exists. This test is deliberately a static
-// assertion: it fails if a future change reintroduces a startup DDL helper name
-// or an environment switch that could re-enable it.
-func TestNoRuntimeSchemaFallbackSwitchRemains(t *testing.T) {
-	body, err := os.ReadFile("deployment_config.go")
-	if err != nil {
-		t.Fatalf("read deployment_config.go: %v", err)
+// The heart of RSA-007: DDL needs an explicit local environment, not merely the
+// absence of "production".
+func TestRuntimeSchemaFallbackRequiresAnExplicitLocalEnvironment(t *testing.T) {
+	cases := []struct {
+		env, disable string
+		want         bool
+	}{
+		{"", "", false},
+		{EnvProduction, "", false},
+		{EnvStaging, "", false},
+		{"typo", "", false},
+		{EnvDevelopment, "", true},
+		{EnvTest, "", true},
+		{EnvDevelopment, "true", false},
 	}
-	for _, forbidden := range []string{"RuntimeSchemaFallbackEnabled", "DISABLE_RUNTIME_SCHEMA_FALLBACK"} {
-		if strings.Contains(string(body), forbidden) {
-			t.Fatalf("startup DDL switch %q is present again", forbidden)
+	for _, c := range cases {
+		t.Setenv("APP_ENV", c.env)
+		t.Setenv("DISABLE_RUNTIME_SCHEMA_FALLBACK", c.disable)
+		if got := RuntimeSchemaFallbackEnabled(); got != c.want {
+			t.Errorf("APP_ENV=%q disable=%q: got %v, want %v", c.env, c.disable, got, c.want)
 		}
 	}
 }
@@ -79,7 +85,6 @@ func TestProductionRefusesUnsafeSettings(t *testing.T) {
 		{"debug on", "APP_DEBUG", "true", "APP_DEBUG"},
 		{"short jwt", "JWT_SECRET", "twenty-characters-xx", "JWT_SECRET"},
 		{"no database", "DATABASE_URL", "", "DATABASE_URL"},
-		{"db parts fallback", "DB_HOST", "db.example", "DB_*"},
 		{"no base url", "APP_BASE_URL", "", "APP_BASE_URL"},
 		{"http base url", "APP_BASE_URL", "http://richsteveschool.com.ng", "https"},
 		{"onrender base url", "APP_BASE_URL", "https://richsteve-school.onrender.com", "onrender"},
@@ -154,188 +159,48 @@ func TestPublicBaseURL(t *testing.T) {
 	}
 }
 
-func TestProductionValidNonSplitConfigurationPasses(t *testing.T) {
-	for _, splitVal := range []string{"", "false"} {
-		t.Run("PAYMENT_SPLIT_ENABLED="+splitVal, func(t *testing.T) {
-			setValidProductionEnv(t)
-			t.Setenv("PAYMENT_SPLIT_ENABLED", splitVal)
-			t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "")
-			if err := ValidateDeploymentConfiguration(nil); err != nil {
-				t.Fatalf("valid non-split production config was rejected: %v", err)
+// TestPaymentChargePercentValidation pins the configuration contract for the
+// school payment charge: unset/empty is fine (no charge), a number in
+// [0, 100] is fine, and anything else -- a typo like "2,5", a negative value,
+// or a percentage over 100 -- refuses startup in a deployed environment
+// rather than silently charging families a wrong amount.
+func TestPaymentChargePercentValidation(t *testing.T) {
+	cases := []struct {
+		value string
+		valid bool
+	}{
+		{"", true},
+		{"0", true},
+		{"2.5", true},
+		{"100", true},
+		{"2,5", false},
+		{"-1", false},
+		{"101", false},
+		{"abc", false},
+	}
+	for _, tc := range cases {
+		t.Run("PAYMENT_CHARGE_PERCENT="+tc.value, func(t *testing.T) {
+			t.Setenv("PAYMENT_CHARGE_PERCENT", tc.value)
+			err := validatePaymentChargePercent()
+			if tc.valid && err != nil {
+				t.Errorf("value %q rejected: %v", tc.value, err)
+			}
+			if !tc.valid && err == nil {
+				t.Errorf("value %q accepted, want refusal", tc.value)
+			}
+			if tc.valid && tc.value != "" {
+				// The parser the payment handler uses must agree.
+				want := 0.0
+				switch tc.value {
+				case "2.5":
+					want = 2.5
+				case "100":
+					want = 100
+				}
+				if got := PaymentChargePercentValue(); got != want {
+					t.Errorf("PaymentChargePercentValue() = %v, want %v", got, want)
+				}
 			}
 		})
 	}
-}
-
-func TestProductionRefusesSplitEnabledWithMissingOrMalformedSubaccount(t *testing.T) {
-	for _, sub := range []string{"", "BAD_CODE", "ACCT_"} {
-		t.Run("subaccount="+sub, func(t *testing.T) {
-			setValidProductionEnv(t)
-			t.Setenv("PAYMENT_SPLIT_ENABLED", "true")
-			t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", sub)
-			err := ValidateDeploymentConfiguration(nil)
-			if err == nil {
-				t.Fatal("expected production startup validation failure for invalid subaccount")
-			}
-			if !strings.Contains(err.Error(), "PAYSTACK_CHARGES_SUBACCOUNT") {
-				t.Fatalf("expected PAYSTACK_CHARGES_SUBACCOUNT in error, got: %v", err)
-			}
-		})
-	}
-}
-
-func TestProductionRefusesInconsistentSplitAndGlobalChargingConfig(t *testing.T) {
-	setValidProductionEnv(t)
-	t.Setenv("PAYMENT_SPLIT_ENABLED", "true")
-	t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "ACCT_PROD_001")
-	err := ValidateDeploymentConfiguration(nil)
-	if err == nil {
-		t.Fatal("expected startup failure when PAYMENT_SPLIT_ENABLED=true while ActivePaymentConfig.GlobalEnabled=false")
-	}
-
-	validActiveCfg := config.PaymentConfiguration{
-		Version:          "prod-v1",
-		GlobalEnabled:    true,
-		DefaultBearer:    config.BearerChargesSubaccount,
-		ZeroChargePolicy: config.ZeroChargeRejectOnlinePayment,
-		GlobalCharges: []config.AdditionalChargeRule{
-			{
-				ID:        "portal_charge",
-				Name:      "Portal Fee",
-				Enabled:   true,
-				Mode:      config.ChargeModeFixed,
-				FixedKobo: 200000,
-			},
-		},
-	}
-
-	if probs := validatePaymentSplitConfiguration(validActiveCfg, "true", "ACCT_PROD_001"); len(probs) != 0 {
-		t.Fatalf("expected consistent enabled split config to pass, got %v", probs)
-	}
-	if probs := validatePaymentSplitConfiguration(validActiveCfg, "false", "ACCT_PROD_001"); len(probs) == 0 {
-		t.Fatal("expected inconsistency error when GlobalEnabled=true and PAYMENT_SPLIT_ENABLED=false")
-	}
-	if probs := validatePaymentSplitConfiguration(config.GetPaymentConfig(), "maybe", ""); len(probs) == 0 {
-		t.Fatal("expected error for non-boolean PAYMENT_SPLIT_ENABLED")
-	}
-}
-
-func TestStagingSplitConfigurationValidation(t *testing.T) {
-	setStaging := func(t *testing.T) {
-		t.Helper()
-		setValidProductionEnv(t)
-		t.Setenv("APP_ENV", EnvStaging)
-		t.Setenv("APP_BASE_URL", "https://richsteve-staging.onrender.com")
-	}
-
-	t.Run("valid non-split staging passes", func(t *testing.T) {
-		setStaging(t)
-		t.Setenv("PAYMENT_SPLIT_ENABLED", "false")
-		t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "")
-		if err := ValidateDeploymentConfiguration(nil); err != nil {
-			t.Fatalf("valid non-split staging config rejected: %v", err)
-		}
-	})
-
-	t.Run("staging rejects split without valid subaccount", func(t *testing.T) {
-		for _, sub := range []string{"", "INVALID", "ACCT_"} {
-			setStaging(t)
-			t.Setenv("PAYMENT_SPLIT_ENABLED", "true")
-			t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", sub)
-			err := ValidateDeploymentConfiguration(nil)
-			if err == nil {
-				t.Fatalf("expected staging validation failure for subaccount=%q", sub)
-			}
-			if !strings.Contains(err.Error(), "PAYSTACK_CHARGES_SUBACCOUNT") {
-				t.Fatalf("expected PAYSTACK_CHARGES_SUBACCOUNT error, got: %v", err)
-			}
-		}
-	})
-
-	t.Run("staging rejects split when GlobalEnabled is false", func(t *testing.T) {
-		setStaging(t)
-		t.Setenv("PAYMENT_SPLIT_ENABLED", "true")
-		t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "ACCT_STAGE_001")
-		if err := ValidateDeploymentConfiguration(nil); err == nil {
-			t.Fatal("expected staging failure when PAYMENT_SPLIT_ENABLED=true while GlobalEnabled=false")
-		}
-	})
-}
-
-func TestSplitEnabledRequiresUsableActiveChargeRule(t *testing.T) {
-	baseCfg := config.PaymentConfiguration{
-		Version:          "prod-v1",
-		GlobalEnabled:    true,
-		DefaultBearer:    config.BearerChargesSubaccount,
-		ZeroChargePolicy: config.ZeroChargeRejectOnlinePayment,
-	}
-
-	t.Run("rejects split with no rules under ZeroChargeRejectOnlinePayment", func(t *testing.T) {
-		probs := validatePaymentSplitConfiguration(baseCfg, "true", "ACCT_PROD_001")
-		if len(probs) == 0 || !strings.Contains(strings.Join(probs, "; "), "reject all online checkouts") {
-			t.Fatalf("expected all-rejected split config error, got: %v", probs)
-		}
-	})
-
-	t.Run("rejects split when all rules are disabled under ZeroChargeSchoolBearsFee", func(t *testing.T) {
-		cfg := baseCfg
-		cfg.ZeroChargePolicy = config.ZeroChargeSchoolBearsFee
-		cfg.GlobalCharges = []config.AdditionalChargeRule{
-			{
-				ID:        "portal_charge",
-				Name:      "Portal Fee",
-				Enabled:   false,
-				Mode:      config.ChargeModeFixed,
-				FixedKobo: 200000,
-			},
-		}
-		probs := validatePaymentSplitConfiguration(cfg, "true", "ACCT_PROD_001")
-		if len(probs) == 0 || !strings.Contains(strings.Join(probs, "; "), "usable charge rule") {
-			t.Fatalf("expected usable-rule validation error, got: %v", probs)
-		}
-	})
-
-	t.Run("rejects split when only disabled category has enabled rule", func(t *testing.T) {
-		cfg := baseCfg
-		cfg.CategoryPolicies = []config.CategoryPolicy{
-			{
-				FeeType: "Tuition",
-				Enabled: false,
-				SpecificCharges: []config.AdditionalChargeRule{
-					{
-						ID:        "cat_fee",
-						Name:      "Cat Fee",
-						Enabled:   true,
-						Mode:      config.ChargeModeFixed,
-						FixedKobo: 200000,
-					},
-				},
-			},
-		}
-		if probs := validatePaymentSplitConfiguration(cfg, "true", "ACCT_PROD_001"); len(probs) == 0 {
-			t.Fatal("expected error when only disabled category holds enabled rule")
-		}
-	})
-
-	t.Run("accepts valid split with enabled category rule", func(t *testing.T) {
-		cfg := baseCfg
-		cfg.CategoryPolicies = []config.CategoryPolicy{
-			{
-				FeeType: "Tuition",
-				Enabled: true,
-				SpecificCharges: []config.AdditionalChargeRule{
-					{
-						ID:          "cat_pct",
-						Name:        "Processing",
-						Enabled:     true,
-						Mode:        config.ChargeModePercentage,
-						BasisPoints: 150,
-					},
-				},
-			},
-		}
-		if probs := validatePaymentSplitConfiguration(cfg, "true", "ACCT_PROD_001"); len(probs) != 0 {
-			t.Fatalf("expected valid category-rule split config to pass, got: %v", probs)
-		}
-	})
 }

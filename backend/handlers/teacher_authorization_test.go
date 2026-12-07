@@ -247,3 +247,76 @@ func TestTeacherIDFromRequestRefusesANonNumericIdentity(t *testing.T) {
 		t.Errorf("a malformed identity queried the database: %v", err)
 	}
 }
+
+// ---- Score entry follows subject assignment ---------------------------------
+//
+// The responsibility model: a teacher enters CA and exam marks for exactly
+// the (class, subject) pairs they are assigned to -- possibly several
+// subjects, possibly several classes. A class teacher assigned a subject
+// enters that subject's marks through this same gate; class-teacher status
+// alone (attendance, CA review, publishing) confers no score-entry rights.
+
+// TestAssignedTeacherEntersCAAndExamForSeveralSubjects is the multi-assignment
+// case: one teacher holds Mathematics and English in the batch class, and a
+// single batch spanning both subjects is authorized per subject and writes
+// CA + exam for each.
+func TestAssignedTeacherEntersCAAndExamForSeveralSubjects(t *testing.T) {
+	handler, mock := newBatchTestHandler(t)
+
+	expectActiveSession(mock)
+	expectTeacherAuthorized(mock, 10, 11)
+	expectResultContext(mock)
+	expectNotPublished(mock)
+	expectRoster(mock, rosterStudent{101, "RCC/0001"})
+	expectClassSubjects(mock, classSubject{10, "Mathematics"}, classSubject{11, "English Language"})
+
+	mock.ExpectBegin()
+	expectSavedRow(mock, 101, "RCC/0001", "Mathematics", 20, 45, 65, "B", "Very Good")
+	expectSavedRow(mock, 101, "RCC/0001", "English Language", 18, 40, 58, "C", "Good")
+	mock.ExpectCommit()
+
+	rec := httptest.NewRecorder()
+	handler.SaveResultsBatch(rec, batchCall(t, "teacher", batchUserID, batchBody(t,
+		scoreEntry{StudentID: 101, SubjectID: 10, CAScore: 20, ExamScore: 45},
+		scoreEntry{StudentID: 101, SubjectID: 11, CAScore: 18, ExamScore: 40},
+	)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, strings.TrimSpace(rec.Body.String()))
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("the database was not touched as expected: %v", err)
+	}
+}
+
+// TestBatchRefusesTheWholeSheetWhenOneSubjectIsUnassigned pins the atomic
+// refusal across assignments: authorized for Mathematics but not English, a
+// batch carrying both writes NOTHING -- not even the Mathematics rows --
+// because the batch is all-or-nothing and a partly-authorized sheet is not a
+// thing this endpoint can honour.
+func TestBatchRefusesTheWholeSheetWhenOneSubjectIsUnassigned(t *testing.T) {
+	handler, mock := newBatchTestHandler(t)
+
+	expectActiveSession(mock)
+	mock.ExpectQuery("FROM teachers WHERE id").
+		WithArgs(batchTeacherID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery("FROM teacher_assignments").
+		WithArgs(batchTeacherID, batchClassID, 10).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery("FROM teacher_assignments").
+		WithArgs(batchTeacherID, batchClassID, 11).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	// No Begin queued: nothing may be written.
+
+	rec := httptest.NewRecorder()
+	handler.SaveResultsBatch(rec, batchCall(t, "teacher", batchUserID, batchBody(t,
+		scoreEntry{StudentID: 101, SubjectID: 10, CAScore: 20, ExamScore: 45},
+		scoreEntry{StudentID: 101, SubjectID: 11, CAScore: 18, ExamScore: 40},
+	)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a partially unassigned batch, got %d: %s", rec.Code, strings.TrimSpace(rec.Body.String()))
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("a partially unassigned batch went further than the authorization check: %v", err)
+	}
+}

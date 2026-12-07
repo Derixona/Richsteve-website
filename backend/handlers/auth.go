@@ -415,6 +415,10 @@ func (h *AuthHandler) matchStudentAccount(identifier, password string) (*authent
 	).Scan(&studentID, &fullName, &passwordHash, &role, &status)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			// No account with this identifier in this table. Spend the same
+			// bcrypt work a real row would have cost, so response timing
+			// cannot reveal whether the identifier exists anywhere.
+			helpers.BurnDummyPasswordCheck(password)
 			return nil, nil
 		}
 		log.Printf("login: the students lookup failed: %v", err)
@@ -476,6 +480,10 @@ func (h *AuthHandler) matchTeacherAccount(identifier, password string) (*authent
 	).Scan(&teacherID, &fullName, &passwordHash, &role, &employeeRole)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			// No account with this identifier in this table. Spend the same
+			// bcrypt work a real row would have cost, so response timing
+			// cannot reveal whether the identifier exists anywhere.
+			helpers.BurnDummyPasswordCheck(password)
 			return nil, nil
 		}
 		log.Printf("login: the teachers lookup failed: %v", err)
@@ -511,6 +519,10 @@ func (h *AuthHandler) matchParentAccount(identifier, password string) (*authenti
 	).Scan(&parentID, &fullName, &passwordHash, &role)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			// No account with this identifier in this table. Spend the same
+			// bcrypt work a real row would have cost, so response timing
+			// cannot reveal whether the identifier exists anywhere.
+			helpers.BurnDummyPasswordCheck(password)
 			return nil, nil
 		}
 		log.Printf("login: the parents lookup failed: %v", err)

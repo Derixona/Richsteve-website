@@ -33,20 +33,34 @@ import (
 // goes through it, and that raising the percentage moves the customer's amount
 // by the right arithmetic and only once.
 
-// TestTheSchoolPaymentChargeIsCurrentlyZero states the configured value, so that
-// a change to it is a deliberate act rather than something that arrives with
-// another change.
-//
-// If this fails, the question to ask is not "why did the test break" but "did
-// the school mean to start charging, and has the customer-facing amount been
-// reviewed". Every family's Pay Now amount moves with this number.
-func TestTheSchoolPaymentChargeIsCurrentlyZero(t *testing.T) {
-	if PaymentChargePercent != 0 {
-		t.Errorf("PaymentChargePercent is %v, so the school has started charging a "+
-			"customer-facing payment charge. That may well be intended -- but it changes "+
-			"what every family is asked to pay, so it should be a deliberate decision "+
-			"recorded here rather than a side effect of another change.",
-			PaymentChargePercent)
+// TestPaymentChargePercentDefaultsToZeroAndReadsTheEnvironment states the
+// configuration contract: unset means no charge (the behaviour the school had
+// before the charge existed), a set value is used as-is, and an invalid value
+// (non-numeric, negative, over 100) reads as 0 here while deployment
+// validation refuses to start a deployed service on it. Changing the charge
+// is therefore a configuration decision, recorded in PAYMENT_CHARGE_PERCENT,
+// not a code change.
+func TestPaymentChargePercentDefaultsToZeroAndReadsTheEnvironment(t *testing.T) {
+	cases := []struct {
+		name string
+		env  string
+		want float64
+	}{
+		{name: "unset reads as empty", env: "", want: 0},
+		{name: "zero means no charge", env: "0", want: 0},
+		{name: "two and a half percent", env: "2.5", want: 2.5},
+		{name: "one percent", env: "1", want: 1},
+		{name: "not a number falls back to no charge", env: "abc", want: 0},
+		{name: "negative falls back to no charge", env: "-1", want: 0},
+		{name: "over one hundred falls back to no charge", env: "101", want: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PAYMENT_CHARGE_PERCENT", tc.env)
+			if got := paymentChargePercent(); got != tc.want {
+				t.Errorf("paymentChargePercent() with PAYMENT_CHARGE_PERCENT=%q = %v, want %v", tc.env, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -133,7 +147,7 @@ func TestTheChargeIsNeverAppliedToANegativeOrZeroBalance(t *testing.T) {
 // the charge function would diverge the moment the constant stopped being zero.
 func TestPayNowChargesExactlyWhatConfiguredChargeSays(t *testing.T) {
 	const outstanding = 25000.0
-	want := payableTotal(outstanding, PaymentChargePercent)
+	want := payableTotal(outstanding, paymentChargePercent())
 
 	paystack := &stubPaystack{authorizationURL: "https://checkout.paystack.com/charged"}
 	handler, mock := newInitializePaymentHandler(t, paystack)
@@ -143,7 +157,7 @@ func TestPayNowChargesExactlyWhatConfiguredChargeSays(t *testing.T) {
 	// The pending row records what the attempt is FOR, which is the charged
 	// amount -- the same figure Paystack is asked for and the same one
 	// reconcilePayment later compares Paystack's answer against.
-	expectPendingAttemptInserted(mock, 11, want)
+	expectPendingAttemptInserted(mock, 11, want, outstanding, chargeOn(outstanding, paymentChargePercent()))
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -155,7 +169,7 @@ func TestPayNowChargesExactlyWhatConfiguredChargeSays(t *testing.T) {
 	// Paystack is asked for the charged amount, in kobo, converted ONCE.
 	if wantKobo := helpers.NairaToKobo(want); paystack.initAmountKobo != wantKobo {
 		t.Errorf("Paystack was asked for %d kobo, want %d -- the outstanding fee plus the "+
-			"school's %v%% charge", paystack.initAmountKobo, wantKobo, PaymentChargePercent)
+			"school's %v%% charge", paystack.initAmountKobo, wantKobo, paymentChargePercent())
 	}
 
 	var response struct {
@@ -191,7 +205,7 @@ func TestTheSchoolChargeIsNotMultipliedBy100Twice(t *testing.T) {
 
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, payableTotal(25000, PaymentChargePercent))
+	expectPendingAttemptInserted(mock, 11, payableTotal(25000, paymentChargePercent()), 25000, chargeOn(25000, paymentChargePercent()))
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -223,14 +237,14 @@ func TestTheSchoolChargeIsNotMultipliedBy100Twice(t *testing.T) {
 // charge, and nothing else at all.
 func TestTheAmountSentToPaystackIsOnlyTheFeeAndTheSchoolCharge(t *testing.T) {
 	const outstanding = 25000.0
-	schoolChargeKobo := helpers.NairaToKobo(chargeOn(outstanding, PaymentChargePercent))
+	schoolChargeKobo := helpers.NairaToKobo(chargeOn(outstanding, paymentChargePercent()))
 
 	paystack := &stubPaystack{authorizationURL: "https://checkout.paystack.com/nopaystackfee"}
 	handler, mock := newInitializePaymentHandler(t, paystack)
 
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, payableTotal(outstanding, PaymentChargePercent))
+	expectPendingAttemptInserted(mock, 11, payableTotal(outstanding, paymentChargePercent()), outstanding, chargeOn(outstanding, paymentChargePercent()))
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))
@@ -244,5 +258,50 @@ func TestTheAmountSentToPaystackIsOnlyTheFeeAndTheSchoolCharge(t *testing.T) {
 			"them for it twice: Paystack already deducts it from the settlement.",
 			paystack.initAmountKobo, want, base, schoolChargeKobo,
 			base*15/1000+10000)
+	}
+}
+
+// TestPayNowAddsTheConfiguredChargeAtCheckout is the end-to-end wiring for a
+// non-zero charge: with PAYMENT_CHARGE_PERCENT=2.5, a 25,000 outstanding fee
+// must reach Paystack as 25,625 (2,562,500 kobo), the pending row must record
+// fee 25,000 + charge 625, and the response must break the total down so the
+// page can show the family exactly what they are paying for. This is the
+// behaviour the school asked to be able to verify: clicking Pay Now adds the
+// charge during checkout, computed by the server, never by the browser.
+func TestPayNowAddsTheConfiguredChargeAtCheckout(t *testing.T) {
+	t.Setenv("PAYMENT_CHARGE_PERCENT", "2.5")
+
+	paystack := &stubPaystack{authorizationURL: "https://checkout.paystack.com/charged25"}
+	handler, mock := newInitializePaymentHandler(t, paystack)
+
+	expectInitializeLookups(mock, "11", 25000, 0)
+	expectPendingAttemptRetired(mock, 11)
+	expectPendingAttemptInserted(mock, 11, 25625, 25000, 625)
+
+	rec := httptest.NewRecorder()
+	handler.InitializePayment(rec, payNowRequest(t, "11"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Pay Now was answered %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if paystack.initAmountKobo != 2562500 {
+		t.Errorf("Paystack was asked for %d kobo, want 2562500 (25,000 fee + 625 school charge at 2.5%%)", paystack.initAmountKobo)
+	}
+
+	var response struct {
+		Amount               float64 `json:"amount"`
+		AmountKobo           int64   `json:"amount_kobo"`
+		Outstanding          float64 `json:"outstanding"`
+		PaymentChargePercent float64 `json:"payment_charge_percent"`
+		PaymentCharge        float64 `json:"payment_charge"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("initialize response is not valid JSON: %v (%s)", err, rec.Body.String())
+	}
+	if response.Outstanding != 25000 || response.PaymentChargePercent != 2.5 || response.PaymentCharge != 625 || response.Amount != 25625 {
+		t.Errorf("breakdown = outstanding %v, percent %v, charge %v, amount %v; want 25000, 2.5, 625, 25625",
+			response.Outstanding, response.PaymentChargePercent, response.PaymentCharge, response.Amount)
+	}
+	if response.AmountKobo != 2562500 {
+		t.Errorf("amount_kobo = %d, want 2562500 -- the same total as amount, converted once", response.AmountKobo)
 	}
 }

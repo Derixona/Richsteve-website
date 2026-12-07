@@ -75,6 +75,56 @@ func (h *StudentAttendanceHandler) SaveClassAttendance(w http.ResponseWriter, r 
 		return
 	}
 
+	// Every student named must actually be IN this class. The check above
+	// proves the teacher owns the class; without this one they could mark
+	// attendance for students in other classes by naming their IDs, writing
+	// register rows under this class for children who were never in the room.
+	// (The same membership rule the score writes enforce via the roster.)
+	if len(req.Records) == 0 {
+		writeJSONError(w, http.StatusBadRequest, "No attendance records were submitted")
+		return
+	}
+	var className string
+	if err := h.DB.QueryRow("SELECT name FROM classes WHERE id = $1", req.ClassID).Scan(&className); err != nil {
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusBadRequest, "Class not found")
+			return
+		}
+		log.Printf("failed to resolve class %d for attendance: %v", req.ClassID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify the class roster")
+		return
+	}
+	roster := make(map[int]bool)
+	rosterRows, err := h.DB.Query("SELECT id FROM students WHERE class = $1", className)
+	if err != nil {
+		log.Printf("failed to load roster for class %s: %v", className, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify the class roster")
+		return
+	}
+	for rosterRows.Next() {
+		var id int
+		if err := rosterRows.Scan(&id); err == nil {
+			roster[id] = true
+		}
+	}
+	rosterRows.Close()
+	if err := rosterRows.Err(); err != nil {
+		log.Printf("failed to read roster for class %s: %v", className, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify the class roster")
+		return
+	}
+	for _, record := range req.Records {
+		status := strings.ToLower(strings.TrimSpace(record.Status))
+		if status != "present" && status != "absent" {
+			writeJSONError(w, http.StatusBadRequest, "Attendance status must be 'present' or 'absent'")
+			return
+		}
+		if !roster[record.StudentID] {
+			writeJSONError(w, http.StatusBadRequest, "A student in this attendance submission is not in the selected class")
+			return
+		}
+	}
+
 	// Resolve active academic session and term
 	sessionID, _, _ := helpers.ActiveAcademicSession(h.DB)
 	var termID int
@@ -107,10 +157,10 @@ func (h *StudentAttendanceHandler) SaveClassAttendance(w http.ResponseWriter, r 
 	defer stmt.Close()
 
 	for _, record := range req.Records {
+		// Status and membership were validated against the roster above, so
+		// nothing is silently skipped here: every submitted record is written
+		// or the whole save fails.
 		status := strings.ToLower(strings.TrimSpace(record.Status))
-		if status != "present" && status != "absent" {
-			continue
-		}
 		var sID, tID interface{}
 		if sessionID > 0 {
 			sID = sessionID

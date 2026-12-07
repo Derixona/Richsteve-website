@@ -551,7 +551,10 @@ func countPaymentsAwaitingApproval(db *sql.DB) (int, error) {
 // accepted it, and BOTH are required -- a checkout still in flight and a settled
 // payment nobody has reviewed yet contribute nothing, exactly as they contribute
 // nothing to the Total Amount Paid card. So these twelve months sum to the same
-// money that card shows.
+// money that card shows. amount_paid is deliberate here (see
+// services/payment_totals.go): these figures are money TAKEN, charge included,
+// labelled "Approved collections" -- fee-settlement sums elsewhere use
+// fee_amount so the school charge can never settle a fee.
 const feeCollectionMonthQuery = `
 	SELECT to_char(m, 'Mon YYYY'), to_char(m, 'Mon'), COALESCE(SUM(p.amount_paid), 0)
 	FROM generate_series(
@@ -932,7 +935,7 @@ func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
 	// (Graduated Students); the normal student directory only ever shows
 	// currently active students.
 	students := make([]models.Student, 0)
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, status, COALESCE(gender, ''), created_at, COALESCE(avatar_path, '') FROM students WHERE status = 'active' ORDER BY full_name")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, is_first_login, role, status, COALESCE(gender, ''), created_at, COALESCE(avatar_path, '') FROM students WHERE status = 'active' ORDER BY full_name")
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Database error: failed to query students", err)
 		return
@@ -941,7 +944,7 @@ func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
 	var firstLoginPending, maleCount, femaleCount int
 	for rows.Next() {
 		var student models.Student
-		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.PasswordHashed, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt, &student.AvatarPath); err != nil {
+		if err := rows.Scan(&student.ID, &student.FullName, &student.PhoneNumber, &student.Email, &student.Class, &student.Session, &student.Payment, &student.RegNumber, &student.UserName, &student.IsFirstLogin, &student.Role, &student.Status, &student.Gender, &student.CreatedAt, &student.AvatarPath); err != nil {
 			writePageError(w, http.StatusInternalServerError, "Database error: failed to scan student row", err)
 			return
 		}
@@ -972,7 +975,7 @@ func (h *PageHandler) Teachers(w http.ResponseWriter, r *http.Request) {
 
 func (h *PageHandler) teacherList() []models.Teacher {
 	teachers := make([]models.Teacher, 0)
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, is_present, role, created_at, COALESCE(avatar_path, '') FROM teachers")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, is_first_login, is_present, role, created_at, COALESCE(avatar_path, '') FROM teachers")
 	if err != nil {
 		log.Printf("Database error: failed to query teachers: %v", err)
 		return teachers
@@ -980,7 +983,7 @@ func (h *PageHandler) teacherList() []models.Teacher {
 	defer rows.Close()
 	for rows.Next() {
 		var teacher models.Teacher
-		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.PasswordHashed, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt, &teacher.AvatarPath); err != nil {
+		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt, &teacher.AvatarPath); err != nil {
 			log.Printf("Database error: failed to scan teacher row: %v", err)
 			continue
 		}
@@ -1908,12 +1911,12 @@ func (h *PageHandler) parentDashboardView(parent models.Parent, title string, re
 		// The figures behind the badge, so the page can say WHAT is owed rather
 		// than only that something is. Rendered from the same FeeBalance the
 		// status came from, so the badge and the numbers cannot disagree.
-		"FeeTotalDue":    feeBalance.TotalDue,
-		"FeeTotalPaid":   feeBalance.TotalPaid,
-		"FeeOutstanding": feeBalance.Outstanding,
-		"FeeStatus":      string(feeBalance.Status),
+		"FeeTotalDue":     feeBalance.TotalDue,
+		"FeeTotalPaid":    feeBalance.TotalPaid,
+		"FeeOutstanding":  feeBalance.Outstanding,
+		"FeeStatus":       string(feeBalance.Status),
 		"SelectedChildID": childID,
-		"CurrentSession": currentSessionName(h.DB), "CurrentTerm": currentTermName(h.DB),
+		"CurrentSession":  currentSessionName(h.DB), "CurrentTerm": currentTermName(h.DB),
 	}, nil
 }
 
@@ -1989,4 +1992,3 @@ func (h *PageHandler) Noticeboard(w http.ResponseWriter, r *http.Request) {
 	role, _ := middleware.RoleFromContext(r)
 	h.render(w, r, nil, "", map[string]interface{}{"Title": "Notice Board", "Role": role})
 }
-

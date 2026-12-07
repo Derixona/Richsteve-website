@@ -61,6 +61,40 @@ func teacherTeachesSubject(db *sql.DB, teacherID, classID, subjectID int) (bool,
 	return exists, nil
 }
 
+// teacherHasAssignmentInClass reports whether the teacher holds ANY subject
+// assignment in this class. It is the gate for class-scoped reads (listing a
+// class's students for CA entry, opening a student's CA form): a teacher who
+// teaches nothing in a class -- and is not its class teacher -- has no
+// business reading its roster, however the request is shaped. Fails closed:
+// incomplete IDs answer false.
+func teacherHasAssignmentInClass(db *sql.DB, teacherID, classID int) (bool, error) {
+	if db == nil || teacherID <= 0 || classID <= 0 {
+		return false, nil
+	}
+	var exists bool
+	err := db.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1 FROM teacher_assignments
+			WHERE teacher_id = $1 AND class_id = $2
+		)
+	`, teacherID, classID).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+// teacherMayAccessClass reports whether this teacher may work with this class
+// at all: as its class teacher, or as a subject teacher assigned in it. Every
+// class-scoped teacher read goes through here so the rule lives in one place.
+func teacherMayAccessClass(db *sql.DB, teacherID, classID int) (bool, error) {
+	isClassTeacher, err := TeacherIsClassTeacher(db, teacherID, classID)
+	if err != nil || isClassTeacher {
+		return isClassTeacher, err
+	}
+	return teacherHasAssignmentInClass(db, teacherID, classID)
+}
+
 // teacherIDFromRequest resolves the authenticated caller to a teachers.id.
 //
 // It returns (0, false) for every role but "teacher", and for a teacher whose
@@ -95,6 +129,15 @@ func teacherIDFromRequest(db *sql.DB, r *http.Request) (int, bool) {
 // authorizeScoreWrite is the single gate a single-subject result write passes
 // through: resolve the caller to a teacher, then check this one (class, subject)
 // pair.
+//
+// SCORE ENTRY FOLLOWS SUBJECT ASSIGNMENT. A teacher enters CA and exam marks
+// for exactly the (class, subject) pairs an administrator assigned them --
+// one teacher may hold several subjects, in one class or across classes, and
+// a class teacher assigned a subject enters that subject's marks like any
+// subject teacher. Being class teacher confers no score-entry rights by
+// itself: it governs attendance, CA review and publishing (see
+// TeacherIsClassTeacher callers), never who may write marks. That keeps one
+// accountable author per subject sheet.
 //
 // It returns the teacher's ID when the caller may write those marks, and writes
 // the response itself when they may not -- so a caller that forgets to check the
@@ -764,4 +807,3 @@ func (h *ResultHandler) GetTeacherRoleStatus(w http.ResponseWriter, r *http.Requ
 		"can_review_ca":            isClassTeacher,
 	})
 }
-

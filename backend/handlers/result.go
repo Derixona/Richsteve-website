@@ -160,6 +160,12 @@ func (h *ResultHandler) GetSubjectsForClass(w http.ResponseWriter, r *http.Reque
 			writeJSONError(w, http.StatusForbidden, "Only a teacher may enter subject scores")
 			return
 		}
+		// A teacher sees only the subjects they are assigned to teach in
+		// this class -- a teacher may hold several assignments, and each one
+		// appears here. The join is on subject_id AND class_id, so a subject
+		// they teach in a different class does not leak into this one, and
+		// class-teacher status does not widen the list: score entry follows
+		// assignment (see authorizeScoreWrite).
 		query = `
 			SELECT s.id, s.name
 			FROM subjects s
@@ -825,9 +831,9 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 	userID := strconv.Itoa(teacherID)
 
 	var req struct {
-		ClassID   int `json:"class_id"`
-		SessionID int `json:"session_id"`
-		TermID    int `json:"term_id"`
+		ClassID   int  `json:"class_id"`
+		SessionID int  `json:"session_id"`
+		TermID    int  `json:"term_id"`
 		NotifySMS bool `json:"notify_sms"`
 	}
 
@@ -885,6 +891,51 @@ func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
 
 // GetStudentResults retrieves all published results for a student.
 // Enforces fee balance restriction: Students with outstanding fees are refused access.
+// feeRestrictionMessage is the sentence an indebted student (or their parent)
+// is shown instead of results. It is deliberately stable: the results page
+// recognises this refusal by the structured code below first, and by this
+// text only as a fallback for older cached pages.
+const feeRestrictionMessage = "You are unable to view your result. Contact the admin office for more details. Please contact the school admin to settle your outstanding school fees."
+
+// writeFeeRestriction answers a result request from a student who still owes
+// fees. NO result data is included -- not even redacted marks -- so there is
+// nothing for the browser to un-blur in devtools or the network tab. The
+// page renders a blurred placeholder sheet with this message over it; the
+// blur is presentation, this refusal is the enforcement. The outstanding
+// amount is the student's own balance (the same figure their payments page
+// shows), included so the message can state exactly what is owed.
+func writeFeeRestriction(w http.ResponseWriter, outstanding float64) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"error":       feeRestrictionMessage,
+		"code":        "fee_outstanding",
+		"outstanding": services.RoundToTwoDecimals(outstanding),
+	})
+}
+
+// feeClearanceForResult is the gate both result-reading handlers pass through
+// before any mark is fetched: the student must owe nothing on the school's
+// current fees -- every fee type billed to their class in the active
+// session/term, settled only by gateway-successful AND school-approved
+// payments (a payment still awaiting the office's approval does not clear
+// the balance). It FAILS CLOSED: if the balance cannot be computed, the
+// request is refused with a 500 rather than releasing results on the
+// assumption that the student has paid. No active session/term configured
+// is not a failure -- OutstandingForStudent reports UNKNOWN with a zero
+// balance there, and results flow as they did before fees were configured.
+func feeClearanceForResult(db *sql.DB, studentID int) (outstanding float64, blocked bool, failed bool) {
+	balance, err := services.OutstandingForStudent(db, studentID)
+	if err != nil {
+		log.Printf("result fee clearance check failed for student %d: %v", studentID, err)
+		return 0, false, true
+	}
+	if balance.Outstanding > 0 {
+		return balance.Outstanding, true, false
+	}
+	return 0, false, false
+}
+
 func (h *ResultHandler) GetStudentResults(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.UserIDFromContext(r)
 	if !ok || userID == "" {
@@ -899,10 +950,14 @@ func (h *ResultHandler) GetStudentResults(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Outstanding fee restriction: Indebted students must not receive result data
-	balance, err := services.OutstandingForStudent(h.DB, studentID)
-	if err == nil && balance.Outstanding > 0 {
-		writeJSONError(w, http.StatusForbidden, "You are unable to view your result. Contact the admin office for more details.")
+	// Outstanding fee restriction: indebted students must not receive result
+	// data. The fee gate runs BEFORE any mark is fetched (see
+	// feeClearanceForResult), and fails closed on a lookup error.
+	if outstanding, blocked, failed := feeClearanceForResult(h.DB, studentID); failed {
+		writeJSONError(w, http.StatusInternalServerError, "Your fee clearance could not be verified. Please try again.")
+		return
+	} else if blocked {
+		writeFeeRestriction(w, outstanding)
 		return
 	}
 
@@ -948,10 +1003,13 @@ func (h *ResultHandler) GetParentChildResults(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Outstanding fee restriction: Parent cannot bypass fee restrictions
-	balance, err := services.OutstandingForStudent(h.DB, childIDInt)
-	if err == nil && balance.Outstanding > 0 {
-		writeJSONError(w, http.StatusForbidden, "You are unable to view your result. Contact the admin office for more details.")
+	// Outstanding fee restriction: a parent cannot bypass it either. Same
+	// gate, same refusal, as the student's own endpoint.
+	if outstanding, blocked, failed := feeClearanceForResult(h.DB, childIDInt); failed {
+		writeJSONError(w, http.StatusInternalServerError, "Your fee clearance could not be verified. Please try again.")
+		return
+	} else if blocked {
+		writeFeeRestriction(w, outstanding)
 		return
 	}
 

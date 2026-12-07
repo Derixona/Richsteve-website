@@ -403,3 +403,86 @@ func containsAll(body string, needles ...string) bool {
 	}
 	return true
 }
+
+// ---- SaveClassAttendance membership -----------------------------------------
+//
+// The class-teacher check proves the teacher owns the class; these tests pin
+// the second half: every student named must be in that class, and a bad
+// submission writes nothing.
+
+func attendanceSaveCall(t *testing.T, body string) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/teacher/attendance/save", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return middleware.WithIdentity(req, "9", "teacher")
+}
+
+func expectAttendanceTeacherAndRoster(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("FROM teachers WHERE id").
+		WithArgs(9).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery("FROM class_teacher_assignments").
+		WithArgs(9, 3).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery("SELECT name FROM classes WHERE id").
+		WithArgs(3).
+		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("JSS 1A"))
+	mock.ExpectQuery("SELECT id FROM students WHERE class").
+		WithArgs("JSS 1A").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(101).AddRow(102))
+}
+
+func TestSaveClassAttendanceRejectsAStudentFromAnotherClass(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	handler := &StudentAttendanceHandler{DB: db}
+
+	expectAttendanceTeacherAndRoster(mock)
+	// No Begin is queued: a refused submission must never open the transaction.
+
+	rec := httptest.NewRecorder()
+	handler.SaveClassAttendance(rec, attendanceSaveCall(t,
+		`{"class_id":3,"date":"2026-10-05","period":"morning","records":[{"student_id":101,"status":"present"},{"student_id":999,"status":"present"}]}`))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for a student outside the class, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("a refused attendance save went further than the roster check: %v", err)
+	}
+}
+
+func TestSaveClassAttendanceSavesOwnClassStudents(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	handler := &StudentAttendanceHandler{DB: db}
+
+	expectAttendanceTeacherAndRoster(mock)
+	// No active session row: session/term are recorded as NULL.
+	mock.ExpectQuery("FROM academic_sessions WHERE status").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
+	mock.ExpectBegin()
+	stmt := mock.ExpectPrepare("INSERT INTO student_attendance")
+	stmt.ExpectExec().
+		WithArgs(101, 3, "2026-10-05", "morning", "present", nil, nil, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	stmt.ExpectExec().
+		WithArgs(102, 3, "2026-10-05", "morning", "absent", nil, nil, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	rec := httptest.NewRecorder()
+	handler.SaveClassAttendance(rec, attendanceSaveCall(t,
+		`{"class_id":3,"date":"2026-10-05","period":"morning","records":[{"student_id":101,"status":"present"},{"student_id":102,"status":"absent"}]}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("the database was not touched as expected: %v", err)
+	}
+}

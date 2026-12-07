@@ -39,12 +39,12 @@ func main() {
 	}
 
 	if *migrateStatus {
-		db, err := database.OpenMigrationDB()
+		db, err := database.OpenDB()
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer db.Close()
-		pending, err := database.PendingMigrationsReadOnly(context.Background(), db)
+		pending, err := database.PendingMigrations(db)
 		if err != nil {
 			log.Fatalf("Error checking pending migrations: %v", err)
 		}
@@ -60,15 +60,10 @@ func main() {
 	}
 
 	if *migrateOnly {
-		// APP_ENV alone is not proof that the migration target is local. A
-		// development-named environment pointed at a remote database still needs
-		// the explicit production-migration confirmation.
-		migrationTargetIsLocal := helpers.IsLocalEnvironment() &&
-			database.DSNIsLocal(os.Getenv(database.EnvMigrationDatabaseURL))
-		if err := migrationAuthorized(migrationTargetIsLocal, *confirmMigration); err != nil {
+		if err := migrationAuthorized(helpers.IsLocalEnvironment(), *confirmMigration); err != nil {
 			log.Fatal(err)
 		}
-		db, err := database.OpenMigrationDB()
+		db, err := database.OpenDB()
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -100,27 +95,12 @@ func main() {
 	}
 	defer db.Close()
 
-	// Verify the payment schema is compatible before any worker or route starts.
-	// These checks are read-only and fail closed: a missing migration or missing
-	// required object stops startup rather than silently downgrading payments.
-	if err := handlers.InitMigration038Check(db); err != nil {
-		log.Fatal(err)
-	}
-	if err := handlers.InitMigration039Check(db); err != nil {
-		log.Fatal(err)
-	}
-	// Verify migration 040 compatibility (read-only startup check; never runs migrations).
-	// This is fatal in every environment: an incomplete payment/refund schema must
-	// never be served, and a local warning must not be mistaken for compatibility.
-	if err := handlers.InitMigration040Check(db); err != nil {
-		log.Fatal(err)
-	}
-
 	// A non-zero exit fails the deploy, so the platform keeps the previous instance.
-	// The same fail-closed rule applies locally: a database with no applied
-	// migrations is rejected rather than having schema silently created at boot.
 	if err := database.VerifySchemaCurrent(db); err != nil {
-		log.Fatal(err)
+		if !helpers.IsLocalEnvironment() {
+			log.Fatal(err)
+		}
+		log.Printf("Warning: %v", err)
 	}
 
 	// The SMS outbox worker. Starting it here rather than inside a handler keeps
@@ -173,7 +153,7 @@ func migrationAuthorized(localEnvironment, confirmed bool) error {
 	if localEnvironment || confirmed {
 		return nil
 	}
-	return errors.New("refusing to migrate: the target is not an explicitly local database and -confirm-production-migration was not supplied. Complete a verified backup, obtain authorization, and re-run with -confirm-production-migration")
+	return errors.New("refusing to migrate: APP_ENV is not development or test. Take a Neon snapshot, get authorization, then re-run with -confirm-production-migration")
 }
 
 // newHTTPServer sets the limits on a connection (audit RSA-008). ReadTimeout covers
@@ -415,6 +395,17 @@ func newRouter(db *sql.DB) *mux.Router {
 	// Public content the school manages itself. On these portal pages rather than the
 	// homepage, because public pages never carry a signed-in role.
 	adminPage("/admin/royalty", pageHandler.AdminMediaPage("Royalty Showcase"))
+	adminPage("/admin/gallery", pageHandler.AdminMediaPage("School Gallery"))
+	// The admin-staff office account manages the same media pages under its own
+	// /admin-staff/ prefix. Ordinary staff accounts are refused by the guard.
+	adminStaffPage := func(path string, handler http.HandlerFunc) {
+		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireAdminStaff(handler))).Methods("GET", "HEAD")
+		if !strings.HasSuffix(path, "/") {
+			r.Handle(path+"/", middleware.AuthMiddleWare(db)(middleware.RequireAdminStaff(handler))).Methods("GET", "HEAD")
+		}
+	}
+	adminStaffPage("/admin-staff/royalty", pageHandler.AdminMediaPage("Royalty Showcase"))
+	adminStaffPage("/admin-staff/gallery", pageHandler.AdminMediaPage("School Gallery"))
 	adminPage("/admin/notification-queue", pageHandler.AdminMediaPage("Notification Queue"))
 	staffPage("/admin-staff/dashboard", pageHandler.AdminStaffDashboard)
 	// "/admin-staff/add-student" used to sit here, with a matching
@@ -507,16 +498,11 @@ func newRouter(db *sql.DB) *mux.Router {
 	// success clears the count.
 	r.Handle("/login", middleware.LoginRateLimit()(http.HandlerFunc(authHandler.Login))).Methods("POST")
 
-	// Liveness probe for the deployment platform (e.g. Render) and uptime
-	// monitors. Answers HTTP 200 immediately with {"status":"ok"} without
-	// querying PostgreSQL, so routine automated probes cannot wake a
-	// scale-to-zero database or keep one awake.
-	r.HandleFunc("/healthz", handlers.Healthz()).Methods("GET", "HEAD")
-
-	// /health is permanently database-free (identical to /healthz), ensuring that
-	// legacy automated uptime monitors or crawlers targeting /health cannot
-	// wake a suspended database or keep one awake under any circumstances.
-	r.HandleFunc("/health", handlers.Healthz()).Methods("GET", "HEAD")
+	// Liveness/readiness probe for the deployment platform. Public by
+	// construction -- a probe presenting no session cannot use a route that
+	// requires one -- so it returns a fixed status word and no detail; see
+	// handlers/health.go.
+	r.HandleFunc("/health", handlers.Health(db)).Methods("GET", "HEAD")
 
 	// Password recovery. Both are anonymous, so both are limited per address, and
 	// RequestReset answers identically whether or not the address has an account.
@@ -576,12 +562,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	// Protected API routes
 	protected := r.PathPrefix("/").Subrouter()
 	protected.Use(middleware.AuthMiddleWare(db))
-	protected.Handle("/api/royalty/publish", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.PublishRoyalty))).Methods("POST")
-	protected.Handle("/api/royalty/records", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.ListRoyaltyRecords))).Methods("GET")
-	protected.Handle("/api/royalty/records/{id}/unpublish", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.UnpublishRoyalty))).Methods("POST")
-	protected.Handle("/api/royalty/photo", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.UploadRoyaltyPhoto))).Methods("POST")
-	protected.Handle("/api/gallery", middleware.RequireRole("admin")(http.HandlerFunc(galleryHandler.CreateGalleryItem))).Methods("POST")
-	protected.Handle("/api/gallery/{id}", middleware.RequireRole("admin")(http.HandlerFunc(galleryHandler.DeleteGalleryItem))).Methods("DELETE")
+	protected.Handle("/api/royalty/publish", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.PublishRoyalty))).Methods("POST")
+	protected.Handle("/api/royalty/records", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.ListRoyaltyRecords))).Methods("GET")
+	protected.Handle("/api/royalty/records/{id}/unpublish", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.UnpublishRoyalty))).Methods("POST")
+	protected.Handle("/api/royalty/photo", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.UploadRoyaltyPhoto))).Methods("POST")
+	protected.Handle("/api/gallery", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(galleryHandler.CreateGalleryItem))).Methods("POST")
+	protected.Handle("/api/gallery/{id}", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(galleryHandler.DeleteGalleryItem))).Methods("DELETE")
 	protected.HandleFunc("/change-password", authHandler.ChangePassword).Methods("PUT")
 	protected.HandleFunc("/logout", authHandler.Logout).Methods("POST")
 	// Sending mail goes through the school's SMTP account, so it is limited to
@@ -783,10 +769,6 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/admin/avatar", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.UpdateAdminAvatar))).Methods("POST")
 	protected.Handle("/admin/password", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.ChangeAdminPassword))).Methods("PUT")
 	protected.Handle("/admin/profile", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(adminSettingsHandler.GetAdminProfile))).Methods("GET")
-	// Database-aware readiness and diagnostic endpoints for administrators only.
-	// No unauthenticated HTTP endpoint is permitted to trigger database pings.
-	protected.Handle("/readyz", middleware.RequireRole("admin")(http.HandlerFunc(handlers.Health(db)))).Methods("GET")
-	protected.Handle("/api/admin/health", middleware.RequireRole("admin")(http.HandlerFunc(handlers.AdminHealth(db)))).Methods("GET")
 
 	// Visitor feedback management. RequireRole("admin") and NOT
 	// RequireAnyRole("admin", "staff"), because admin staff must not reach
@@ -858,23 +840,9 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/payment/{id}/update", middleware.RequireAnyRole("admin")(http.HandlerFunc(paymentHandler.UpdatePaymentStatus))).Methods("PUT")
 	protected.Handle("/admin/payments/export", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.ExportApprovedPayments))).Methods("GET")
 
-	// Refund case management, verification, and audit history (Main Admin only)
-	protected.Handle("/admin/payments/refunds", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.ListRefundCases))).Methods("GET")
-	protected.Handle("/admin/payments/refunds", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.CreateRefundCase))).Methods("POST")
-	protected.Handle("/admin/payments/refunds/reconciliation", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.GetRefundReconciliationStatus))).Methods("GET")
-	protected.Handle("/admin/payments/refunds/audit", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.GetRefundAuditHistory))).Methods("GET")
-	protected.Handle("/admin/payments/refunds/{id:[0-9]+}", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.GetRefundCaseDetail))).Methods("GET")
-	protected.Handle("/admin/payments/refunds/{id:[0-9]+}/transition", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.TransitionRefundCase))).Methods("POST", "PUT")
-	protected.Handle("/admin/payments/refunds/{id:[0-9]+}/tranches", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.RecordRefundTranche))).Methods("POST")
-	protected.Handle("/admin/payments/refunds/{id:[0-9]+}/events", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.GetRefundCaseEvents))).Methods("GET")
-	protected.Handle("/admin/payments/refunds/{id:[0-9]+}/tranches", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.GetRefundCaseTranches))).Methods("GET")
-	protected.Handle("/admin/payments/refunds/{id:[0-9]+}/provider-verification", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.GetRefundProviderVerification))).Methods("GET")
-
 	// Fee structures (admin/staff define what is due; students only ever pay what exists here)
 	protected.Handle("/fees", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(feeStructureHandler.ListFeeStructures))).Methods("GET")
 	protected.Handle("/fees", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.CreateFeeStructure))).Methods("POST")
-	protected.Handle("/fees/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.UpdateFeeStructure))).Methods("PUT")
-	protected.Handle("/fees/{id}/archive", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.ArchiveFeeStructure))).Methods("POST", "PUT")
 	protected.Handle("/fees/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(feeStructureHandler.DeleteFeeStructure))).Methods("DELETE")
 
 	// log.Print("Server Running on http://localhost:9000")

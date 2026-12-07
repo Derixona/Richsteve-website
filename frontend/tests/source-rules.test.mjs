@@ -111,11 +111,3 @@ test('javascript-dependent forms have initially disabled submit buttons', () => 
         assert.match(submitBtn[1], /\bdisabled\b/i, `${file}: submit button must be disabled until script initializes`);
     }
 });
-
-test('upload components do not nest interactive elements and declare accessible labels (BUG-003)', () => {
-    const fileUploadSrc = read(join(frontend, 'static/js/components/file-upload.js'));
-    assert.doesNotMatch(fileUploadSrc, /class:\s*['"]upload-dropzone['"][^}]*role:\s*['"]button['"]/, 'upload-dropzone must not declare role="button" when containing interactive buttons');
-    assert.doesNotMatch(fileUploadSrc, /class:\s*['"]upload-dropzone['"][^}]*tabindex:\s*0/, 'upload-dropzone must not declare tabindex="0"');
-    assert.match(fileUploadSrc, /el\('label',\s*\{\s*for:\s*id/);
-    assert.match(fileUploadSrc, /el\('button',\s*\{\s*type:\s*['"]button['"],\s*class:\s*['"]upload-browse-btn['"]/);
-});

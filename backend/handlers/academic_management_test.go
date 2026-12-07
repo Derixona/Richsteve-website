@@ -3,8 +3,10 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,7 +204,7 @@ func TestPhase29_StudentResultFeeRestriction(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"sum"}).AddRow(50000.0))
 
 		// TotalPaid query
-		mock.ExpectQuery(`(?s)SELECT COALESCE\(SUM\(p\.amount_paid\), 0\).*FROM payments p.*WHERE p\.student_id = \$1`).
+		mock.ExpectQuery(`(?s)SELECT COALESCE\(SUM\(p\.fee_amount\), 0\).*FROM payments p.*WHERE p\.student_id = \$1`).
 			WithArgs(42, 1, 1, "JSS 1").
 			WillReturnRows(sqlmock.NewRows([]string{"sum"}).AddRow(20000.0)) // 30,000 outstanding!
 
@@ -218,11 +220,119 @@ func TestPhase29_StudentResultFeeRestriction(t *testing.T) {
 
 		var res map[string]interface{}
 		json.Unmarshal(rec.Body.Bytes(), &res)
-		expectedMsg := "You are unable to view your result. Contact the admin office for more details."
+		expectedMsg := "You are unable to view your result. Contact the admin office for more details. Please contact the school admin to settle your outstanding school fees."
 		if res["error"] != expectedMsg {
 			t.Errorf("expected error '%s', got '%v'", expectedMsg, res["error"])
 		}
+		// The structured refusal the results page keys its blurred,
+		// contact-the-admin screen on -- and no result data of any kind.
+		if res["code"] != "fee_outstanding" {
+			t.Errorf("expected code fee_outstanding, got '%v'", res["code"])
+		}
+		if res["outstanding"] != 30000.0 {
+			t.Errorf("expected outstanding 30000, got '%v'", res["outstanding"])
+		}
+		if strings.Contains(rec.Body.String(), "Mathematics") {
+			t.Errorf("an indebted student's refusal must carry no result data: %s", rec.Body.String())
+		}
 	})
+}
+
+// expectFeeClearanceQueued queues OutstandingForStudent's lookups for student
+// 42 in JSS 1, 2026/2027 First Term, with the given due/paid figures.
+func expectFeeClearanceQueued(mock sqlmock.Sqlmock, due, paid float64) {
+	mock.ExpectQuery(`SELECT COALESCE\(class, ''\) FROM students WHERE id = \$1`).
+		WithArgs(42).
+		WillReturnRows(sqlmock.NewRows([]string{"class"}).AddRow("JSS 1"))
+	mock.ExpectQuery(`SELECT id, name FROM academic_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(1, "2026/2027"))
+	mock.ExpectQuery(`SELECT id, name FROM terms WHERE session_id = \$1 AND status = 'active' ORDER BY id DESC LIMIT 1`).
+		WithArgs(1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(1, "First Term"))
+	mock.ExpectQuery(`(?s)SELECT SUM\(fs\.amount\).*FROM fee_structures fs.*JOIN classes c.*WHERE c\.name = \$1 AND fs\.session_id = \$2 AND fs\.term_id = \$3`).
+		WithArgs("JSS 1", 1, 1).
+		WillReturnRows(sqlmock.NewRows([]string{"sum"}).AddRow(due))
+	mock.ExpectQuery(`(?s)SELECT COALESCE\(SUM\(p\.fee_amount\), 0\).*FROM payments p.*WHERE p\.student_id = \$1`).
+		WithArgs(42, 1, 1, "JSS 1").
+		WillReturnRows(sqlmock.NewRows([]string{"sum"}).AddRow(paid))
+}
+
+// TestStudentWhoHasClearedFeesSeesTheirPublishedResult is the other half of
+// the gate: due == paid (approved), so the published marks are released.
+func TestStudentWhoHasClearedFeesSeesTheirPublishedResult(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+	resultHandler := NewResultHandler(db)
+
+	mock.ExpectQuery(`SELECT id FROM students WHERE id = \$1`).
+		WithArgs("42").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(42))
+	expectFeeClearanceQueued(mock, 50000, 50000)
+
+	mock.ExpectQuery(`FROM results r`).
+		WithArgs(42).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"subject", "ca_score", "exam_score", "total_score", "grade", "remark",
+			"term", "session", "class", "position", "published_at",
+		}).AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", "First Term", "2026/2027", "JSS 1", nil, nil))
+	// Remarks degrade gracefully; an error there must not lose the scores.
+	mock.ExpectQuery(`FROM result_remarks rr`).
+		WithArgs(42).
+		WillReturnError(errors.New("remarks unavailable"))
+
+	req := httptest.NewRequest(http.MethodGet, "/result/my-results", nil)
+	req = middleware.WithIdentity(req, "42", "student")
+	rec := httptest.NewRecorder()
+	resultHandler.GetStudentResults(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for a fee-cleared student, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "Mathematics") {
+		t.Errorf("fee-cleared student did not receive their result: %s", rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unfulfilled mock expectations: %v", err)
+	}
+}
+
+// TestResultGateFailsClosedWhenFeeClearanceCannotBeVerified: if the balance
+// lookup itself fails, no marks are released. Releasing them on an assumption
+// of payment would make the whole restriction optional whenever the database
+// hiccups.
+func TestResultGateFailsClosedWhenFeeClearanceCannotBeVerified(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to create sqlmock: %v", err)
+	}
+	defer db.Close()
+	resultHandler := NewResultHandler(db)
+
+	mock.ExpectQuery(`SELECT id FROM students WHERE id = \$1`).
+		WithArgs("42").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(42))
+	mock.ExpectQuery(`SELECT COALESCE\(class, ''\) FROM students WHERE id = \$1`).
+		WithArgs(42).
+		WillReturnError(errors.New("connection reset"))
+	// No results query queued: nothing may be fetched, let alone returned.
+
+	req := httptest.NewRequest(http.MethodGet, "/result/my-results", nil)
+	req = middleware.WithIdentity(req, "42", "student")
+	rec := httptest.NewRecorder()
+	resultHandler.GetStudentResults(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when fee clearance cannot be verified, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "Mathematics") {
+		t.Errorf("results were released without a verified fee clearance: %s", rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unfulfilled mock expectations: %v", err)
+	}
 }
 
 func TestPhase29_NoticeBoardSevenDayExpiration(t *testing.T) {
@@ -232,17 +342,15 @@ func TestPhase29_NoticeBoardSevenDayExpiration(t *testing.T) {
 	}
 	defer db.Close()
 
-	fixedNow := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	noticeHandler := &NoticeHandler{DB: db, Now: func() time.Time { return fixedNow }}
+	noticeHandler := NewNoticeHandler(db)
 
 	t.Run("Create notice sets 7-day expiration", func(t *testing.T) {
 		mock.ExpectQuery(`SELECT full_name, employee_role FROM teachers WHERE id = \$1`).
 			WithArgs(5).
 			WillReturnRows(sqlmock.NewRows([]string{"full_name", "employee_role"}).AddRow("Mr. David", "Teacher"))
 
-		expectedExpiry := fixedNow.Add(7 * 24 * time.Hour)
 		mock.ExpectQuery(`INSERT INTO notices.*RETURNING id`).
-			WithArgs("Inter-House Sports", "Registration open for relay race.", "Sports", "all", 5, "Mr. David", "Teacher", false, expectedExpiry).
+			WithArgs("Inter-House Sports", "Registration open for relay race.", "Sports", "all", 5, "Mr. David", "Teacher", false).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10))
 
 		body, _ := json.Marshal(map[string]interface{}{
@@ -263,14 +371,13 @@ func TestPhase29_NoticeBoardSevenDayExpiration(t *testing.T) {
 	})
 
 	t.Run("Get notices excludes expired notices", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM notices WHERE status = 'published' AND expires_at > \$1`).
-			WithArgs(fixedNow).
-			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-
-		mock.ExpectQuery(`SELECT id, subject, content, category, audience, status,.*FROM notices WHERE status = 'published' AND expires_at > \$1.*LIMIT \$2 OFFSET \$3`).
-			WithArgs(fixedNow, 10, 0).
+		mock.ExpectQuery(`SELECT id, subject, content, category, audience, status,.*FROM notices WHERE status = 'published' AND expires_at > NOW\(\).*LIMIT \$1 OFFSET \$2`).
+			WithArgs(10, 0).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "subject", "content", "category", "audience", "status", "author_id", "author_name", "author_role", "pinned", "expires_at", "created_at", "updated_at"}).
 				AddRow(1, "Active Notice", "Body text", "General", "all", "published", 1, "Admin", "Admin", false, time.Now().Add(24*time.Hour), time.Now(), time.Now()))
+
+		mock.ExpectQuery(`SELECT COUNT\(\*\) FROM notices WHERE status = 'published' AND expires_at > NOW\(\)`).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/notices", nil)
 		req = middleware.WithIdentity(req, "1", "admin")

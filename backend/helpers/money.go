@@ -3,49 +3,9 @@ package helpers
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 )
-
-// SafeAddInt64 adds two signed 64-bit integers and fails on overflow rather than wrapping.
-func SafeAddInt64(a, b int64) (int64, error) {
-	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
-		return 0, fmt.Errorf("int64 overflow adding %d and %d", a, b)
-	}
-	return a + b, nil
-}
-
-var feeTypeOptionARegex = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]| [A-Za-z0-9._-])*$`)
-
-// NormalizeFeeType validates and trims a fee_type label using the Option A
-// restricted-ASCII contract so Go normalization matches PostgreSQL LOWER(BTRIM(fee_type))
-// independent of database locale or collation.
-func NormalizeFeeType(raw string) (string, error) {
-	for i := 0; i < len(raw); i++ {
-		b := raw[i]
-		if b < 0x20 || b >= 0x7F {
-			return "", fmt.Errorf("fee_type must contain printable ASCII characters only")
-		}
-	}
-	trimmed := strings.Trim(raw, " ")
-	if trimmed == "" {
-		return "", fmt.Errorf("fee_type is required")
-	}
-	if len(trimmed) > 100 {
-		return "", fmt.Errorf("fee_type must be 100 characters or fewer")
-	}
-	if !feeTypeOptionARegex.MatchString(trimmed) {
-		return "", fmt.Errorf("fee_type may only contain ASCII letters, digits, single spaces, dots, underscores, or hyphens")
-	}
-	return trimmed, nil
-}
-
-// FeeTypeScopeKey returns the canonical lowercase comparison key for a fee_type,
-// matching PostgreSQL LOWER(BTRIM(fee_type)).
-func FeeTypeScopeKey(feeType string) string {
-	return strings.ToLower(strings.Trim(feeType, " "))
-}
 
 // NairaToKobo converts an amount in naira to the integer kobo that Paystack's
 // API deals in.

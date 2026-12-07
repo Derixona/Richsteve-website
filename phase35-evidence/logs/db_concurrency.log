@@ -1,4 +1,0 @@
-=== RUN   TestPaymentConcurrency_SimultaneousReconcileAndIdempotency
---- PASS: TestPaymentConcurrency_SimultaneousReconcileAndIdempotency (0.48s)
-PASS
-ok  	school-backend/handlers	0.533s

@@ -1,7 +1,10 @@
 package helpers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"sync"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -82,6 +85,47 @@ func CheckPasswordMatch(hash, password string) bool {
 	matched := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
 	return matched == nil
 
+}
+
+// BurnDummyPasswordCheck spends one bcrypt comparison against a throwaway
+// hash and discards the answer. Login calls it when an identifier matches NO
+// account, so a failed sign-in costs the same CPU whether the identifier
+// exists or not.
+//
+// WITHOUT IT the login form is an account-enumeration oracle: a wrong password
+// for a real account pays a full bcrypt comparison (~a second at cost 14),
+// while a made-up identifier sails through three empty lookups in
+// milliseconds. The response text is identical either way -- the timing was
+// the tell. The per-IP login throttle blunts bulk probing but cannot remove
+// the signal, and distributed probing walks straight past a per-IP limit.
+//
+// The dummy hash is generated once, lazily, at the same work factor real
+// passwords use, from a random throwaway password nobody knows. Generating it
+// lazily (rather than at startup) keeps boot instant, and generating it at
+// bcryptCost keeps the test suite's cheap hashing cheap. If generation ever
+// failed, CheckPasswordMatch against an unusable hash would return instantly
+// and quietly reopen the timing gap for that attempt only -- so generation
+// failure falls back to a well-formed cost-14 hash string, whose comparison
+// still costs full work even though it can never match.
+var (
+	dummyHashOnce sync.Once
+	dummyHash     string
+)
+
+const dummyHashFallback = "$2a$14$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
+
+func BurnDummyPasswordCheck(password string) {
+	dummyHashOnce.Do(func() {
+		raw := make([]byte, 32)
+		if _, err := rand.Read(raw); err == nil {
+			if hashed, err := bcrypt.GenerateFromPassword([]byte(hex.EncodeToString(raw)), bcryptCost); err == nil {
+				dummyHash = string(hashed)
+				return
+			}
+		}
+		dummyHash = dummyHashFallback
+	})
+	_ = CheckPasswordMatch(dummyHash, password)
 }
 
 // IsUsablePasswordHash reports whether a stored hash is one bcrypt can compare

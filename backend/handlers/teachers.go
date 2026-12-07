@@ -131,7 +131,13 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		return
 	}
 	callerID, _ := middleware.UserIDFromContext(r)
-	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleTeacher, strconv.Itoa(teacherID), teacher.FullName, teacher.Email, callerID); err != nil {
+	// The token's role stays "teacher" (that is the table Admin Staff employees
+	// live in), but the email should say what the account actually is.
+	accountLabel := "teacher"
+	if strings.EqualFold(teacher.EmployeeRole, "admin staff") {
+		accountLabel = "admin staff"
+	}
+	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleTeacher, accountLabel, strconv.Itoa(teacherID), teacher.FullName, teacher.Email, callerID); err != nil {
 		log.Printf("event=activation_email_failed role=teacher user=%d error=%q", teacherID, err)
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -140,11 +146,15 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		}{Message: "Account created but email could not be sent."})
 		return
 	}
+	successMessage := "Teacher registered. An activation link has been emailed to them."
+	if accountLabel == "admin staff" {
+		successMessage = "Admin staff registered. Their login details have been emailed to them."
+	}
 	w.Header().Set("Content-type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
-	}{Message: "Teacher registered. An activation link has been emailed to them."})
+	}{Message: successMessage})
 }
 
 // isEmployeeNumberConflict reports whether err is a UNIQUE violation on
@@ -171,7 +181,7 @@ func isEmployeeNumberConflict(err error) bool {
 }
 
 func (h *TeacherHandler) GetAllTeachers(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, is_present, role, created_at FROM teachers")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, is_first_login, is_present, role, created_at FROM teachers ORDER BY full_name")
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
@@ -180,7 +190,7 @@ func (h *TeacherHandler) GetAllTeachers(w http.ResponseWriter, r *http.Request) 
 	teachers := make([]models.Teacher, 0)
 	for rows.Next() {
 		var teacher models.Teacher
-		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.PasswordHashed, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt); err != nil {
+		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan Teachers")
 			return
 		}
@@ -210,7 +220,7 @@ func (h *TeacherHandler) GetTeacherByID(w http.ResponseWriter, r *http.Request) 
 	}
 	var teacher models.Teacher
 	var lastPresentAt sql.NullTime
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, is_present, last_present_at, avatar_path, role, created_at FROM teachers WHERE id = $1", teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.PasswordHashed, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt); err != nil {
+	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, is_first_login, is_present, last_present_at, avatar_path, role, created_at FROM teachers WHERE id = $1", teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
 	}

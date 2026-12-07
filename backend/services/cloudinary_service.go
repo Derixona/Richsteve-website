@@ -1,7 +1,9 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -404,4 +406,72 @@ func (s *CloudinaryService) Delete(ctx context.Context, publicID string) error {
 		return fmt.Errorf("cloudinary: delete %q: %w", publicID, err)
 	}
 	return nil
+}
+
+// CloudinaryHealthReport is what a HealthCheck proved, in plain facts. It
+// deliberately carries no URL and no credential: a signed delivery URL is a
+// bearer credential, and a diagnostic that prints one has leaked the very
+// thing it was checking.
+type CloudinaryHealthReport struct {
+	BytesFetched int
+	ContentType  string
+	Uploaded     bool
+	Fetched      bool
+	Deleted      bool
+}
+
+// healthCheckPNG is a valid 1x1 transparent PNG, used only as the throwaway
+// asset a health check uploads, fetches and deletes.
+const healthCheckPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+
+// HealthCheck proves the whole integration end to end against the real
+// account: an authenticated upload, a fetch of that asset through the
+// signed-URL proxy path (Open), a byte-for-byte sanity check on what came
+// back, and deletion of the throwaway asset.
+//
+// It lives HERE, inside the service, rather than in the diagnostic script
+// that calls it, for the same reason SignedURL never leaves this file: the
+// check needs the secret to sign and a signed URL to fetch, and both must
+// stay inside the one component allowed to hold them. The caller receives
+// only the report.
+//
+// The asset is created under diagnostics/ with a timestamped name and is
+// always deleted afterwards, including when the fetch fails.
+func (s *CloudinaryService) HealthCheck(ctx context.Context) (CloudinaryHealthReport, error) {
+	var report CloudinaryHealthReport
+	if s == nil || s.client == nil {
+		return report, fmt.Errorf("cloudinary: not configured")
+	}
+	png, err := base64.StdEncoding.DecodeString(healthCheckPNG)
+	if err != nil {
+		return report, fmt.Errorf("cloudinary health check: decode test image: %w", err)
+	}
+	publicID := fmt.Sprintf("diagnostics/healthcheck-%d", time.Now().Unix())
+	if err := s.Store(ctx, publicID, bytes.NewReader(png)); err != nil {
+		return report, fmt.Errorf("cloudinary health check: authenticated upload: %w", err)
+	}
+	report.Uploaded = true
+	// Whatever happens next, the throwaway asset is removed.
+	defer func() {
+		if derr := s.Delete(ctx, publicID); derr == nil {
+			report.Deleted = true
+		}
+	}()
+
+	body, contentType, err := s.Open(ctx, publicID)
+	if err != nil {
+		return report, fmt.Errorf("cloudinary health check: fetch through signed URL: %w", err)
+	}
+	fetched, err := io.ReadAll(body)
+	body.Close()
+	if err != nil {
+		return report, fmt.Errorf("cloudinary health check: read fetched asset: %w", err)
+	}
+	report.Fetched = true
+	report.BytesFetched = len(fetched)
+	report.ContentType = contentType
+	if len(fetched) < 8 || !bytes.Equal(fetched[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
+		return report, fmt.Errorf("cloudinary health check: fetched asset is not the uploaded PNG (content-type %q, %d bytes)", contentType, len(fetched))
+	}
+	return report, nil
 }

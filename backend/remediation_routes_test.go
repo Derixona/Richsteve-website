@@ -24,6 +24,9 @@ func TestAnonymousRequestsCannotReachProtectedNewRoutes(t *testing.T) {
 		{"POST", "/api/gallery"},
 		{"DELETE", "/api/gallery/3"},
 		{"GET", "/admin/royalty"},
+		{"GET", "/admin/gallery"},
+		{"GET", "/admin-staff/gallery"},
+		{"GET", "/admin-staff/royalty"},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
@@ -31,16 +34,6 @@ func TestAnonymousRequestsCannotReachProtectedNewRoutes(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s anonymously: got %d, want 401", c.method, c.path, rec.Code)
 		}
-	}
-}
-
-// Gallery management has been removed from administrator control; direct URLs return 404.
-func TestAdminGalleryIsRemovedAndInaccessible(t *testing.T) {
-	router := newRouter(nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest("GET", "/admin/gallery", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("GET /admin/gallery got %d, want 404 Not Found", rec.Code)
 	}
 }
 
@@ -90,7 +83,7 @@ func TestHeadIsAcceptedOnPublicPagesAndHealth(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	t.Chdir("..")
 	router := newRouter(db)
-	for _, path := range []string{"/health", "/healthz", "/about", "/forgot-password", "/reset-password", "/academics"} {
+	for _, path := range []string{"/health", "/about", "/forgot-password", "/reset-password", "/academics"} {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest("HEAD", path, nil))
 		if rec.Code == http.StatusMethodNotAllowed || rec.Code == http.StatusNotFound {

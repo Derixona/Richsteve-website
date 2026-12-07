@@ -38,10 +38,10 @@
                 </header>
                 <div class="registration-portal-wrap">
                     <div class="registration-portal-header">
-                        <h2 class="registration-portal-title">Apply to Richsteve Academy</h2>
+                        <h1 class="registration-portal-title">Apply to Richsteve Academy</h1>
                         <p class="registration-portal-subtitle">Begin your child's educational journey with Richsteve Academy.</p>
                         {{if .Page.RegistrationOpen}}<span class="badge success">✓ Registration open</span>{{else if .Page.RegistrationUnavailable}}<span class="badge">Registration unavailable</span>{{else}}<span class="badge">Registration closed</span>{{end}}
-                        {{if .Page.ActiveSession}}<p style="margin:8px 0 0;font-size:0.92rem;color:#64748b">Academic session: <strong>{{.Page.ActiveSession}}</strong></p>{{end}}
+                        {{if .Page.ActiveSession}}<p class="registration-session-line">Academic session: <strong>{{.Page.ActiveSession}}</strong></p>{{end}}
                     </div>
                     {{if .Page.RegistrationOpen}}
 <section class="registration-portal-card">
@@ -55,7 +55,7 @@
                             </div>
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
                                 <p class="progress-status-msg">Progress: 0%</p>
-                                <strong style="font-size:0.95rem;color:var(--navy)">0%</strong>
+                                <strong class="progress-percent-value">0%</strong>
                             </div>
                         </div>
                         <form method="post" action="/apply" enctype="multipart/form-data" aria-busy="false" id="registration-form">
@@ -89,8 +89,8 @@
                                     <small id="field-7-hint">Must be a date before today.</small>
                                     </label>
                                 </div>
-                                <fieldset class="passport-upload-section" style="border:1px solid #d2dced;border-radius:12px;padding:20px;margin:24px 0;background:#ffffff">
-                                    <legend style="font-weight:700;color:var(--navy);text-transform:uppercase;padding:0 8px">Student Passport Photograph *</legend>
+                                <fieldset class="passport-upload-section">
+                                    <legend class="apply-field-legend">Student Passport Photograph *</legend>
                                     <div class="passport-requirements-card">
                                         <h4>Passport Photograph Requirements</h4>
                                         <ul>
@@ -103,7 +103,7 @@
                                             <li><span class="check-icon">✓</span> No heavy filters or distracting accessories</li>
                                         </ul>
                                     </div>
-                                    <p style="font-size:0.86rem;color:#64748b;margin:0 0 14px">Upload a recent, clear passport photograph with a plain white background while wearing the official Richsteve Academy school uniform. (JPEG, PNG or GIF · maximum 5 MB)</p>
+                                    <p class="apply-field-hint">Upload a recent, clear passport photograph with a plain white background while wearing the official Richsteve Academy school uniform. (JPEG, PNG or GIF · maximum 5 MB)</p>
                                     <div data-upload="avatar"></div>
                                     <div class="passport-confirmation-section">
                                         <h4 class="passport-confirmation-title">PASSPORT PHOTOGRAPH CONFIRMATION *</h4>
@@ -119,9 +119,9 @@
                                     </div>
                                     <input type="hidden" name="passport_confirmed" value="false"><input type="hidden" name="uniform_exception" value="false">
                                 </fieldset>
-                                <fieldset class="result-upload-section" style="border:1px solid #d2dced;border-radius:12px;padding:20px;margin:24px 0;background:#ffffff">
-                                    <legend style="font-weight:700;color:var(--navy);text-transform:uppercase;padding:0 8px">PREVIOUS ACADEMIC RESULT *</legend>
-                                    <p data-result-rule style="font-size:0.86rem;color:#64748b;margin:0 0 14px">Most recent academic report card is compulsory for admission into this class. If unavailable, request an exception below.</p>
+                                <fieldset class="result-upload-section" >
+                                    <legend class="apply-field-legend">PREVIOUS ACADEMIC RESULT *</legend>
+                                    <p data-result-rule class="apply-field-hint">Most recent academic report card is compulsory for admission into this class. If unavailable, request an exception below.</p>
                                     <div data-upload="academic_result"></div>
                                     <div class="academic-exception-section">
                                         <label class="academic-exception-label"><input type="checkbox" name="academic_exception"><span>I cannot provide the required previous academic result and would like to request an exception.</span></label>

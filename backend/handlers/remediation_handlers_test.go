@@ -69,9 +69,15 @@ func publishAs(t *testing.T, h *RoyaltyHandler, role, body string) *httptest.Res
 
 func TestRoyaltyPublishPersistsEveryFieldAndRecordsWho(t *testing.T) {
 	db, mock := mockDB(t)
+	// Publishing withdraws the previous showcase first, in one transaction.
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+		WithArgs("admin").
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`INSERT INTO school_royalty`).
 		WithArgs("2026/2027", "Ada", "a.jpg", "Bola", "b.jpg", "/static/uploads/royalty/c.png", true, "2026-12-01", "d", "admin").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+	mock.ExpectCommit()
 	rec := publishAs(t, NewRoyaltyHandler(db), "admin", publishBody())
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
@@ -93,7 +99,12 @@ func TestRoyaltyPublishFailureIsNeverReportedAsSuccess(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, mock := mockDB(t)
+			mock.ExpectBegin()
+			mock.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+				WithArgs("admin").
+				WillReturnResult(sqlmock.NewResult(0, 0))
 			mock.ExpectQuery(`INSERT INTO school_royalty`).WillReturnError(c.err)
+			mock.ExpectRollback()
 			h := NewRoyaltyHandler(db)
 			rec := publishAs(t, h, "admin", publishBody())
 			if rec.Code != c.want {
@@ -114,29 +125,76 @@ func TestRoyaltyPublishFailureIsNeverReportedAsSuccess(t *testing.T) {
 	}
 }
 
-func TestRoyaltyRefusesAnythingButTheMainAdmin(t *testing.T) {
+func TestRoyaltyRefusesNonStaffRoles(t *testing.T) {
 	db, _ := mockDB(t)
 	h := NewRoyaltyHandler(db)
-	for _, role := range []string{"staff", "teacher", "student", "parent", ""} {
+	for _, role := range []string{"teacher", "student", "parent", ""} {
 		if rec := publishAs(t, h, role, publishBody()); rec.Code != http.StatusForbidden {
 			t.Errorf("role %q publishing got %d", role, rec.Code)
 		}
 	}
 }
 
+// Both kinds of admin-staff account may publish like the main admin: the env
+// office account (user ID "admin_staff") and an Admin Staff employee stored
+// in the teachers table (numeric user ID, role "staff"). A teacher may not.
+func TestRoyaltyAdminStaffMayPublishButTeacherMayNot(t *testing.T) {
+	db, mock := mockDB(t)
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+		WithArgs("admin_staff").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`INSERT INTO school_royalty`).
+		WithArgs("2026/2027", "Ada", "a.jpg", "Bola", "b.jpg", "/static/uploads/royalty/c.png", true, "2026-12-01", "d", "admin_staff").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(9))
+	mock.ExpectCommit()
+	req := httptest.NewRequest(http.MethodPost, "/api/royalty/publish", strings.NewReader(publishBody()))
+	rec := httptest.NewRecorder()
+	NewRoyaltyHandler(db).PublishRoyalty(rec, middleware.WithIdentity(req, "admin_staff", "staff"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("admin-staff publish: got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	db2, _ := mockDB(t)
+	req2 := httptest.NewRequest(http.MethodPost, "/api/royalty/publish", strings.NewReader(publishBody()))
+	rec2 := httptest.NewRecorder()
+	NewRoyaltyHandler(db2).PublishRoyalty(rec2, middleware.WithIdentity(req2, "7", "teacher"))
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("teacher publish: got %d, want 403", rec2.Code)
+	}
+
+	// An Admin Staff employee (teachers-table row: numeric ID, role "staff")
+	// publishes too, attributed to their own record ID.
+	db3, mock3 := mockDB(t)
+	mock3.ExpectBegin()
+	mock3.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+		WithArgs("42").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock3.ExpectQuery(`INSERT INTO school_royalty`).
+		WithArgs("2026/2027", "Ada", "a.jpg", "Bola", "b.jpg", "/static/uploads/royalty/c.png", true, "2026-12-01", "d", "42").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10))
+	mock3.ExpectCommit()
+	req3 := httptest.NewRequest(http.MethodPost, "/api/royalty/publish", strings.NewReader(publishBody()))
+	rec3 := httptest.NewRecorder()
+	NewRoyaltyHandler(db3).PublishRoyalty(rec3, middleware.WithIdentity(req3, "42", "staff"))
+	if rec3.Code != http.StatusCreated {
+		t.Fatalf("admin-staff employee publish: got %d: %s", rec3.Code, rec3.Body.String())
+	}
+}
+
 func TestRoyaltyValidation(t *testing.T) {
 	long := strings.Repeat("x", 151)
 	cases := map[string]string{
-		"bad session":        `{"academic_session":"2026"}`,
-		"non consecutive":    `{"academic_session":"2026/2029"}`,
-		"long name":          `{"academic_session":"2026/2027","mr_name":"` + long + `"}`,
-		"url as photo":       `{"academic_session":"2026/2027","mr_photo":"https://evil.example/x.jpg"}`,
-		"traversal photo":    `{"academic_session":"2026/2027","mr_photo":"../../secret.jpg"}`,
-		"bad date":           `{"academic_session":"2026/2027","coronation_date":"tomorrow"}`,
-		"published no names": `{"academic_session":"2026/2027","is_published":true,"mr_photo":"a.jpg","miss_photo":"b.jpg","joint_photo":"c.jpg"}`,
-		"published no photo": `{"academic_session":"2026/2027","is_published":true,"mr_name":"A","miss_name":"B","mr_photo":"a.jpg"}`,
+		"bad session":          `{"academic_session":"2026"}`,
+		"non consecutive":      `{"academic_session":"2026/2029"}`,
+		"long name":            `{"academic_session":"2026/2027","mr_name":"` + long + `"}`,
+		"url as photo":         `{"academic_session":"2026/2027","mr_photo":"https://evil.example/x.jpg"}`,
+		"traversal photo":      `{"academic_session":"2026/2027","mr_photo":"../../secret.jpg"}`,
+		"bad date":             `{"academic_session":"2026/2027","coronation_date":"tomorrow"}`,
+		"published no names":   `{"academic_session":"2026/2027","is_published":true,"mr_photo":"a.jpg","miss_photo":"b.jpg","joint_photo":"c.jpg"}`,
+		"published no photo":   `{"academic_session":"2026/2027","is_published":true,"mr_name":"A","miss_name":"B","mr_photo":"a.jpg"}`,
 		"published no consent": `{"academic_session":"2026/2027","is_published":true,"mr_name":"A","miss_name":"B","mr_photo":"a.jpg","miss_photo":"b.jpg","joint_photo":"c.jpg"}`,
-		"malformed":          `{`,
+		"malformed":            `{`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -962,7 +1020,7 @@ func TestPaystackCallbackIsBuiltFromTheCanonicalOriginOnly(t *testing.T) {
 	t.Setenv("APP_BASE_URL", "https://richsteveschool.com.ng/")
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, 25000)
+	expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 	req := payNowRequest(t, "11")
 	req.Host = "evil.example"
 	req.Header.Set("X-Forwarded-Host", "evil.example")
@@ -995,27 +1053,29 @@ func galleryUpload(t *testing.T, role, title string, photo []byte, name string) 
 func TestGalleryCreateStoresAndRecords(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
-	db, _ := mockDB(t)
+	db, mock := mockDB(t)
+	mock.ExpectQuery(`INSERT INTO gallery_items`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(3))
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).CreateGalleryItem(rec, galleryUpload(t, "admin", "Sports Day", testPNG, "p.png"))
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusCreated {
 		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "decommissioned") {
-		t.Errorf("expected decommissioned error message: %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "/api/gallery/photo/gallery_") {
+		t.Errorf("response has no public photo URL: %s", rec.Body.String())
 	}
-	if len(storedFiles(t, root)) != 0 {
-		t.Error("file was stored when it should be rejected")
+	if len(storedFiles(t, root)) != 1 {
+		t.Error("no file stored")
 	}
 }
 
 func TestGalleryFailuresLeaveNothingBehind(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
-	db, _ := mockDB(t)
+	db, mock := mockDB(t)
+	mock.ExpectQuery(`INSERT INTO gallery_items`).WillReturnError(missingTable)
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).CreateGalleryItem(rec, galleryUpload(t, "admin", "T", testPNG, "p.png"))
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("got %d", rec.Code)
 	}
 	if files := storedFiles(t, root); len(files) != 0 {
@@ -1023,12 +1083,12 @@ func TestGalleryFailuresLeaveNothingBehind(t *testing.T) {
 	}
 }
 
-func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
+func TestGalleryRefusesOthersAndNonImages(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
 	db, _ := mockDB(t)
 	h := NewGalleryHandler(db)
-	for _, role := range []string{"staff", "teacher", "student", "parent", "admin"} {
+	for _, role := range []string{"teacher", "student", "parent"} {
 		rec := httptest.NewRecorder()
 		h.CreateGalleryItem(rec, galleryUpload(t, role, "T", testPNG, "p.png"))
 		if rec.Code != http.StatusForbidden {
@@ -1037,42 +1097,76 @@ func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	h.CreateGalleryItem(rec, galleryUpload(t, "admin", "T", []byte("<svg onload=alert(1)>"), "p.png"))
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("expected 403 forbidden, got %d", rec.Code)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("a non-image got %d", rec.Code)
 	}
 	if files := storedFiles(t, root); len(files) != 0 {
 		t.Fatalf("stored: %v", files)
 	}
 }
 
+// Both kinds of admin-staff account may add gallery photographs (the env
+// office account and Admin Staff employees); a teacher may not.
+func TestGalleryAdminStaffMayAddButTeacherMayNot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("UPLOAD_ROOT", root)
+	db, mock := mockDB(t)
+	mock.ExpectQuery(`INSERT INTO gallery_items`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(4))
+	rec := httptest.NewRecorder()
+	req := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "admin_staff", "staff")
+	NewGalleryHandler(db).CreateGalleryItem(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("admin-staff gallery add: got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	db2, _ := mockDB(t)
+	rec2 := httptest.NewRecorder()
+	req2 := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "7", "teacher")
+	NewGalleryHandler(db2).CreateGalleryItem(rec2, req2)
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("teacher gallery add: got %d, want 403", rec2.Code)
+	}
+
+	db3, mock3 := mockDB(t)
+	mock3.ExpectQuery(`INSERT INTO gallery_items`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(5))
+	rec3 := httptest.NewRecorder()
+	req3 := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "42", "staff")
+	NewGalleryHandler(db3).CreateGalleryItem(rec3, req3)
+	if rec3.Code != http.StatusCreated {
+		t.Fatalf("admin-staff employee gallery add: got %d: %s", rec3.Code, rec3.Body.String())
+	}
+}
+
 func TestGalleryListIsEmptyNotAnErrorBeforeTheMigration(t *testing.T) {
-	db, _ := mockDB(t)
+	db, mock := mockDB(t)
+	mock.ExpectQuery(`FROM gallery_items`).WillReturnError(missingTable)
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).ListGallery(rec, httptest.NewRequest(http.MethodGet, "/api/gallery", nil))
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
-	}
-	var items []DeveloperGalleryItem
-	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if len(items) == 0 {
-		t.Fatalf("expected developer-configured items, got none")
 	}
 }
 
 func TestGalleryDeleteRemovesRowThenFile(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
-	db, _ := mockDB(t)
+	if err := os.MkdirAll(filepath.Join(root, "gallery"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "gallery", "g.png")
+	if err := os.WriteFile(file, testPNG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db, mock := mockDB(t)
+	mock.ExpectQuery(`DELETE FROM gallery_items`).WithArgs(3).WillReturnRows(sqlmock.NewRows([]string{"p"}).AddRow("/static/uploads/gallery/g.png"))
 	req := mux.SetURLVars(httptest.NewRequest(http.MethodDelete, "/api/gallery/3", nil), map[string]string{"id": "3"})
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).DeleteGalleryItem(rec, middleware.WithIdentity(req, "admin", "admin"))
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), "decommissioned") {
-		t.Errorf("expected decommissioned message, got %s", rec.Body.String())
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("file not removed")
 	}
 }
 
@@ -1242,7 +1336,7 @@ func TestGalleryRefusesAPhotographWithoutConsent(t *testing.T) {
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	rec := httptest.NewRecorder()
 	NewGalleryHandler(db).CreateGalleryItem(rec, middleware.WithIdentity(req, "admin", "admin"))
-	if rec.Code != http.StatusForbidden {
+	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("got %d", rec.Code)
 	}
 	if files := storedFiles(t, root); len(files) != 0 {

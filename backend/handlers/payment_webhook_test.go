@@ -73,12 +73,12 @@ type stubPaystack struct {
 	accessCode string
 
 	// Every reference this server has asked Paystack to initialize, in order.
+	//
+	// Recorded as a sequence rather than as "the last one" because the property
+	// that matters is about repetition: Paystack refuses a reference it has
+	// already been given, and whether that has happened is not visible in any
+	// single call. See TestEveryPayNowAttemptGetsItsOwnUniqueReference.
 	initReferences []string
-
-	lastSubaccount        string
-	lastTransactionCharge int64
-	lastBearer            string
-	splitCalls            int
 }
 
 func (s *stubPaystack) InitializeTransaction(email string, amountKobo int64, reference string, callbackURL string, metadata map[string]interface{}) (string, string, error) {
@@ -93,14 +93,6 @@ func (s *stubPaystack) InitializeTransaction(email string, amountKobo int64, ref
 		code = "test-access-code"
 	}
 	return s.authorizationURL, code, s.initErr
-}
-
-func (s *stubPaystack) InitializeSplitTransaction(email string, amountKobo int64, reference string, callbackURL string, subaccount string, transactionChargeKobo int64, bearer string, metadata map[string]interface{}) (string, string, error) {
-	s.splitCalls++
-	s.lastSubaccount = subaccount
-	s.lastTransactionCharge = transactionChargeKobo
-	s.lastBearer = bearer
-	return s.InitializeTransaction(email, amountKobo, reference, callbackURL, metadata)
 }
 
 func (s *stubPaystack) VerifyTransaction(reference string) (string, int64, string, string, error) {
@@ -197,13 +189,11 @@ func paymentRowColumns() *sqlmock.Rows {
 // not be prepared at all. See TestTheReconcileStatementTypesItsParameters for
 // the assertion on the cast itself.
 func expectReconcileUpdate(mock sqlmock.Sqlmock, status string, succeeded bool, raw string) {
-	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE payments\s+SET payment_status = \$1,.*`+
 		`approval_status = CASE\s+WHEN approval_status = 'approved' THEN 'approved'\s+`+
 		`WHEN \$1::varchar = 'success' THEN 'pending'`).
 		WithArgs(status, succeeded, raw, testPaymentID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
 }
 
 // expectNoReceipt guards the rule that moved the receipt to the approval step.
@@ -468,7 +458,6 @@ func TestPaystackWebhookSendsNoSecondReceiptWhenItLosesTheRace(t *testing.T) {
 	// matched with the same pattern expectReconcileUpdate uses, cast and all --
 	// this test writes its expectation inline only because of the 0-row result,
 	// and it must not be the one place where a broken statement can hide.
-	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE payments\s+SET payment_status = \$1,.*`+
 		`approval_status = CASE\s+WHEN approval_status = 'approved' THEN 'approved'\s+`+
 		`WHEN \$1::varchar = 'success' THEN 'pending'`).
@@ -477,7 +466,6 @@ func TestPaystackWebhookSendsNoSecondReceiptWhenItLosesTheRace(t *testing.T) {
 	mock.ExpectQuery(`SELECT payment_status FROM payments WHERE id = \$1`).
 		WithArgs(testPaymentID).
 		WillReturnRows(sqlmock.NewRows([]string{"payment_status"}).AddRow("success"))
-	mock.ExpectRollback()
 	// No student lookup, no notification: the winner already did that.
 
 	rec := httptest.NewRecorder()
