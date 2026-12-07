@@ -43,6 +43,10 @@ services:
         sync: false
       - key: ADMIN_PASSWORD_HASH_B64
         sync: false
+      - key: ADMIN_STAFF_ID
+        sync: false
+      - key: ADMIN_STAFF_PASSWORD_HASH_B64
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY
