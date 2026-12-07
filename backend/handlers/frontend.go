@@ -200,9 +200,10 @@ func portalPageFor(path, view, role string) (file, module string) {
 // buildPortalMenu resolves the sidebar links and which of them is current.
 func buildPortalMenu(role, prefix, path, view, userID string, badge interface{}) []portalMenuItem {
 	entries := portalMenus[role]
-	if role == "staff" && userID == "admin_staff" {
-		// The admin-staff office account also manages the public media pages;
-		// ordinary staff accounts neither see nor can reach them.
+	if role == "staff" {
+		// Admin-staff accounts also manage the public media pages. Both kinds
+		// (the env office account and Admin Staff employees) carry role
+		// "staff"; teachers never do, so the role alone decides.
 		entries = make([][2]string, 0, len(portalMenus[role])+2)
 		for _, entry := range portalMenus[role] {
 			if entry[1] == "noticeboard" {

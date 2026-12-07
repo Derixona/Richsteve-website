@@ -402,7 +402,7 @@ func TestRequireAdminOrAdminStaff(t *testing.T) {
 		{"main admin", "admin", "admin", http.StatusOK},
 		{"admin-staff office account", "admin_staff", "staff", http.StatusOK},
 		{"admin_staff role spelling", "admin_staff", "admin_staff", http.StatusOK},
-		{"ordinary staff account", "42", "staff", http.StatusForbidden},
+		{"admin-staff employee (teachers-table row)", "42", "staff", http.StatusOK},
 		{"teacher", "7", "teacher", http.StatusForbidden},
 		{"student", "9", "student", http.StatusForbidden},
 	}
@@ -437,7 +437,8 @@ func TestRequireAdminStaff(t *testing.T) {
 	}{
 		{"admin-staff office account", "admin_staff", "staff", http.StatusOK},
 		{"main admin uses the /admin pages", "admin", "admin", http.StatusForbidden},
-		{"ordinary staff account", "42", "staff", http.StatusForbidden},
+		{"admin-staff employee (teachers-table row)", "42", "staff", http.StatusOK},
+		{"teacher", "7", "teacher", http.StatusForbidden},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

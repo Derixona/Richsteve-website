@@ -267,7 +267,7 @@ func (h *ParentHandler) RegisterParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleParent, strconv.Itoa(parentID), parent.FullName, parent.Email, callerID); err != nil {
+	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleParent, "parent", strconv.Itoa(parentID), parent.FullName, parent.Email, callerID); err != nil {
 		log.Printf("event=activation_email_failed role=parent user=%d error=%q", parentID, err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)

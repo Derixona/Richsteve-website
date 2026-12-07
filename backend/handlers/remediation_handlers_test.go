@@ -125,19 +125,20 @@ func TestRoyaltyPublishFailureIsNeverReportedAsSuccess(t *testing.T) {
 	}
 }
 
-func TestRoyaltyRefusesAnythingButTheMainAdmin(t *testing.T) {
+func TestRoyaltyRefusesNonStaffRoles(t *testing.T) {
 	db, _ := mockDB(t)
 	h := NewRoyaltyHandler(db)
-	for _, role := range []string{"staff", "teacher", "student", "parent", ""} {
+	for _, role := range []string{"teacher", "student", "parent", ""} {
 		if rec := publishAs(t, h, role, publishBody()); rec.Code != http.StatusForbidden {
 			t.Errorf("role %q publishing got %d", role, rec.Code)
 		}
 	}
 }
 
-// The admin-staff office account (role "staff", user ID "admin_staff") may
-// publish like the main admin; an ordinary staff account may not.
-func TestRoyaltyAdminStaffMayPublishButOrdinaryStaffMayNot(t *testing.T) {
+// Both kinds of admin-staff account may publish like the main admin: the env
+// office account (user ID "admin_staff") and an Admin Staff employee stored
+// in the teachers table (numeric user ID, role "staff"). A teacher may not.
+func TestRoyaltyAdminStaffMayPublishButTeacherMayNot(t *testing.T) {
 	db, mock := mockDB(t)
 	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
@@ -157,9 +158,27 @@ func TestRoyaltyAdminStaffMayPublishButOrdinaryStaffMayNot(t *testing.T) {
 	db2, _ := mockDB(t)
 	req2 := httptest.NewRequest(http.MethodPost, "/api/royalty/publish", strings.NewReader(publishBody()))
 	rec2 := httptest.NewRecorder()
-	NewRoyaltyHandler(db2).PublishRoyalty(rec2, middleware.WithIdentity(req2, "42", "staff"))
+	NewRoyaltyHandler(db2).PublishRoyalty(rec2, middleware.WithIdentity(req2, "7", "teacher"))
 	if rec2.Code != http.StatusForbidden {
-		t.Fatalf("ordinary staff publish: got %d, want 403", rec2.Code)
+		t.Fatalf("teacher publish: got %d, want 403", rec2.Code)
+	}
+
+	// An Admin Staff employee (teachers-table row: numeric ID, role "staff")
+	// publishes too, attributed to their own record ID.
+	db3, mock3 := mockDB(t)
+	mock3.ExpectBegin()
+	mock3.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+		WithArgs("42").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock3.ExpectQuery(`INSERT INTO school_royalty`).
+		WithArgs("2026/2027", "Ada", "a.jpg", "Bola", "b.jpg", "/static/uploads/royalty/c.png", true, "2026-12-01", "d", "42").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10))
+	mock3.ExpectCommit()
+	req3 := httptest.NewRequest(http.MethodPost, "/api/royalty/publish", strings.NewReader(publishBody()))
+	rec3 := httptest.NewRecorder()
+	NewRoyaltyHandler(db3).PublishRoyalty(rec3, middleware.WithIdentity(req3, "42", "staff"))
+	if rec3.Code != http.StatusCreated {
+		t.Fatalf("admin-staff employee publish: got %d: %s", rec3.Code, rec3.Body.String())
 	}
 }
 
@@ -1064,12 +1083,12 @@ func TestGalleryFailuresLeaveNothingBehind(t *testing.T) {
 	}
 }
 
-func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
+func TestGalleryRefusesOthersAndNonImages(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
 	db, _ := mockDB(t)
 	h := NewGalleryHandler(db)
-	for _, role := range []string{"staff", "teacher", "student", "parent"} {
+	for _, role := range []string{"teacher", "student", "parent"} {
 		rec := httptest.NewRecorder()
 		h.CreateGalleryItem(rec, galleryUpload(t, role, "T", testPNG, "p.png"))
 		if rec.Code != http.StatusForbidden {
@@ -1086,9 +1105,9 @@ func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
 	}
 }
 
-// The admin-staff office account may add gallery photographs; an ordinary
-// staff account may not.
-func TestGalleryAdminStaffMayAddButOrdinaryStaffMayNot(t *testing.T) {
+// Both kinds of admin-staff account may add gallery photographs (the env
+// office account and Admin Staff employees); a teacher may not.
+func TestGalleryAdminStaffMayAddButTeacherMayNot(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
 	db, mock := mockDB(t)
@@ -1102,10 +1121,19 @@ func TestGalleryAdminStaffMayAddButOrdinaryStaffMayNot(t *testing.T) {
 
 	db2, _ := mockDB(t)
 	rec2 := httptest.NewRecorder()
-	req2 := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "42", "staff")
+	req2 := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "7", "teacher")
 	NewGalleryHandler(db2).CreateGalleryItem(rec2, req2)
 	if rec2.Code != http.StatusForbidden {
-		t.Fatalf("ordinary staff gallery add: got %d, want 403", rec2.Code)
+		t.Fatalf("teacher gallery add: got %d, want 403", rec2.Code)
+	}
+
+	db3, mock3 := mockDB(t)
+	mock3.ExpectQuery(`INSERT INTO gallery_items`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(5))
+	rec3 := httptest.NewRecorder()
+	req3 := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "42", "staff")
+	NewGalleryHandler(db3).CreateGalleryItem(rec3, req3)
+	if rec3.Code != http.StatusCreated {
+		t.Fatalf("admin-staff employee gallery add: got %d: %s", rec3.Code, rec3.Body.String())
 	}
 }
 

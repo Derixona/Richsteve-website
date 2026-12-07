@@ -205,26 +205,28 @@ func RequireAnyRole(allowed ...string) func(http.Handler) http.Handler {
 }
 
 // IsAdminOrAdminStaff reports whether the request identity is the main admin
-// account or the environment-configured admin-staff (office) account. Ordinary
-// staff accounts carry role "staff" with their own record ID, so they do not
-// qualify: only the literal "admin_staff" user ID does.
+// account or an admin-staff account. There are two kinds of admin-staff
+// account, and both carry role "staff": the environment-configured office
+// account (user ID "admin_staff") and employees stored in the teachers table
+// with employee_role "Admin Staff", whose user ID is their teacher record ID
+// (see handlers/auth.go matchTeacherAccount). Ordinary teachers carry role
+// "teacher", never "staff", so the staff role IS the admin-staff distinction:
+// there is no third, lesser kind of staff account to exclude.
 func IsAdminOrAdminStaff(r *http.Request) bool {
 	role, ok := RoleFromContext(r)
 	if !ok {
 		return false
 	}
 	switch normalizeRole(role) {
-	case helpers.RoleAdmin:
+	case helpers.RoleAdmin, helpers.RoleStaff:
 		return true
-	case helpers.RoleStaff:
-		userID, _ := UserIDFromContext(r)
-		return userID == "admin_staff"
 	}
 	return false
 }
 
-// RequireAdminOrAdminStaff permits the main admin and the admin-staff office
-// account only. Ordinary staff and all other roles are refused.
+// RequireAdminOrAdminStaff permits the main admin and admin-staff accounts
+// (both the env office account and Admin Staff employees -- see
+// IsAdminOrAdminStaff). All other roles are refused.
 func RequireAdminOrAdminStaff(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := RoleFromContext(r); !ok {
@@ -239,8 +241,9 @@ func RequireAdminOrAdminStaff(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAdminStaff permits only the admin-staff office account (role "staff"
-// with the "admin_staff" user ID), for office pages under /admin-staff/.
+// RequireAdminStaff permits only admin-staff accounts (role "staff": the env
+// office account and Admin Staff employees alike), for office pages under
+// /admin-staff/. The main admin is refused here and uses the /admin pages.
 func RequireAdminStaff(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := RoleFromContext(r); !ok {
@@ -248,8 +251,7 @@ func RequireAdminStaff(next http.Handler) http.Handler {
 			return
 		}
 		role, _ := RoleFromContext(r)
-		userID, _ := UserIDFromContext(r)
-		if normalizeRole(role) != helpers.RoleStaff || userID != "admin_staff" {
+		if normalizeRole(role) != helpers.RoleStaff {
 			writeAuthError(w, http.StatusForbidden, "Forbidden")
 			return
 		}

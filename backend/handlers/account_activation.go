@@ -73,7 +73,7 @@ func activationInstructions(link string) string {
 
 // sendStaffOrParentActivation emails a new teacher or parent their link. The token
 // commits only if the provider accepted the message.
-func sendStaffOrParentActivation(ctx context.Context, db *sql.DB, role, userID, fullName, address, requestedBy string) error {
+func sendStaffOrParentActivation(ctx context.Context, db *sql.DB, role, accountLabel, userID, fullName, address, requestedBy string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -83,8 +83,11 @@ func sendStaffOrParentActivation(ctx context.Context, db *sql.DB, role, userID, 
 	if err != nil {
 		return err
 	}
+	if strings.TrimSpace(accountLabel) == "" {
+		accountLabel = role
+	}
 	body := fmt.Sprintf("Dear %s,\n\nYour Richsteve Academy %s account has been created. Your username is this email address.\n\n%s\n\nRegards,\nRichsteve Academy",
-		fullName, role, activationInstructions(link))
+		fullName, accountLabel, activationInstructions(link))
 	if err := sendAccountEmail(strings.TrimSpace(address), "Activate your Richsteve Academy account", body); err != nil {
 		return err
 	}
@@ -232,7 +235,14 @@ func (h *AccountActivationHandler) ResendActivation(w http.ResponseWriter, r *ht
 		writeJSONError(w, http.StatusInternalServerError, "The link could not be sent")
 		return
 	}
-	if err := sendStaffOrParentActivation(r.Context(), h.DB, role, strconv.Itoa(id), fullName, address, callerID); err != nil {
+	accountLabel := role
+	if role == helpers.RoleTeacher {
+		var employeeRole string
+		if err := h.DB.QueryRowContext(r.Context(), "SELECT COALESCE(employee_role, '') FROM teachers WHERE id = $1", id).Scan(&employeeRole); err == nil && strings.EqualFold(strings.TrimSpace(employeeRole), "admin staff") {
+			accountLabel = "admin staff"
+		}
+	}
+	if err := sendStaffOrParentActivation(r.Context(), h.DB, role, accountLabel, strconv.Itoa(id), fullName, address, callerID); err != nil {
 		log.Printf("event=activation_email_failed role=%s user=%d error=%q", role, id, err)
 		writeJSONError(w, http.StatusBadGateway, "The email could not be sent. Please check the email settings and try again.")
 		return

@@ -131,7 +131,13 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		return
 	}
 	callerID, _ := middleware.UserIDFromContext(r)
-	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleTeacher, strconv.Itoa(teacherID), teacher.FullName, teacher.Email, callerID); err != nil {
+	// The token's role stays "teacher" (that is the table Admin Staff employees
+	// live in), but the email should say what the account actually is.
+	accountLabel := "teacher"
+	if strings.EqualFold(teacher.EmployeeRole, "admin staff") {
+		accountLabel = "admin staff"
+	}
+	if err := sendStaffOrParentActivation(r.Context(), h.DB, helpers.RoleTeacher, accountLabel, strconv.Itoa(teacherID), teacher.FullName, teacher.Email, callerID); err != nil {
 		log.Printf("event=activation_email_failed role=teacher user=%d error=%q", teacherID, err)
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -140,11 +146,15 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		}{Message: "Account created but email could not be sent."})
 		return
 	}
+	successMessage := "Teacher registered. An activation link has been emailed to them."
+	if accountLabel == "admin staff" {
+		successMessage = "Admin staff registered. Their login details have been emailed to them."
+	}
 	w.Header().Set("Content-type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
-	}{Message: "Teacher registered. An activation link has been emailed to them."})
+	}{Message: successMessage})
 }
 
 // isEmployeeNumberConflict reports whether err is a UNIQUE violation on
