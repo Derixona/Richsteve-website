@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"school-backend/config"
+	"school-backend/helpers"
 	"strings"
 	"time"
 )
@@ -23,14 +24,15 @@ type CalculatedChargeItem struct {
 
 // PaymentCalculationResult contains the full deterministic output of the charging engine.
 type PaymentCalculationResult struct {
-	ConfigVersion            string                 `json:"config_version"`
-	PrincipalKobo            int64                  `json:"principal_kobo"`
-	PrincipalNaira           float64                `json:"principal_naira"`
-	TotalChargesKobo         int64                  `json:"total_charges_kobo"`
-	TotalChargesNaira        float64                `json:"total_charges_naira"`
-	GrossPayableKobo         int64                  `json:"gross_payable_kobo"`
-	GrossPayableNaira        float64                `json:"gross_payable_naira"`
-	ChargesBreakdown         []CalculatedChargeItem `json:"charges_breakdown"`
+	ConfigVersion     string                 `json:"config_version"`
+	PrincipalKobo     int64                  `json:"principal_kobo"`
+	PrincipalNaira    float64                `json:"principal_naira"`
+	TotalChargesKobo  int64                  `json:"total_charges_kobo"`
+	TotalChargesNaira float64                `json:"total_charges_naira"`
+	GrossPayableKobo  int64                  `json:"gross_payable_kobo"`
+	GrossPayableNaira float64                `json:"gross_payable_naira"`
+	ChargesBreakdown  []CalculatedChargeItem `json:"charges_breakdown"`
+	// FeeBearer is empty when CanProceedOnline is false because no fee-routing applies to rejected checkout attempts.
 	FeeBearer                config.FeeBearerPolicy `json:"fee_bearer"`
 	EstimatedPaystackFeeKobo int64                  `json:"estimated_paystack_fee_kobo"`
 	SplitEnabled             bool                   `json:"split_enabled"`
@@ -147,7 +149,11 @@ func CalculatePaymentCharges(cfg config.PaymentConfiguration, feeType string, pr
 				return nil, err
 			}
 			if amt > 0 {
-				totalChargesKobo += amt
+				var sumErr error
+				totalChargesKobo, sumErr = helpers.SafeAddInt64(totalChargesKobo, amt)
+				if sumErr != nil {
+					return nil, sumErr
+				}
 				res.ChargesBreakdown = append(res.ChargesBreakdown, CalculatedChargeItem{
 					ID:          rule.ID,
 					Name:        rule.Name,
@@ -169,7 +175,11 @@ func CalculatePaymentCharges(cfg config.PaymentConfiguration, feeType string, pr
 				return nil, err
 			}
 			if amt > 0 {
-				totalChargesKobo += amt
+				var sumErr error
+				totalChargesKobo, sumErr = helpers.SafeAddInt64(totalChargesKobo, amt)
+				if sumErr != nil {
+					return nil, sumErr
+				}
 				res.ChargesBreakdown = append(res.ChargesBreakdown, CalculatedChargeItem{
 					ID:          rule.ID,
 					Name:        rule.Name,
@@ -184,61 +194,90 @@ func CalculatePaymentCharges(cfg config.PaymentConfiguration, feeType string, pr
 
 	res.TotalChargesKobo = totalChargesKobo
 	res.TotalChargesNaira = float64(totalChargesKobo) / 100.0
-	res.GrossPayableKobo = principalKobo + totalChargesKobo
+	grossPayableKobo, sumErr := helpers.SafeAddInt64(principalKobo, totalChargesKobo)
+	if sumErr != nil {
+		return nil, sumErr
+	}
+	res.GrossPayableKobo = grossPayableKobo
 	res.GrossPayableNaira = float64(res.GrossPayableKobo) / 100.0
 
 	// 2. Estimate Paystack Gateway Processing Fee
 	estFee := EstimatePaystackFee(res.GrossPayableKobo)
 	res.EstimatedPaystackFeeKobo = estFee
 
-	// 3. Evaluate Split Settlement & Subaccount Environment Configuration
+	// 3. Evaluate Split Settlement & Subaccount Environment Configuration (fail-closed)
+	rejectOnline := func(reason string) (*PaymentCalculationResult, error) {
+		res.SplitEnabled = false
+		res.ChargesSubaccount = ""
+		res.FeeBearer = ""
+		res.TransactionChargeKobo = principalKobo
+		res.CanProceedOnline = false
+		res.RejectionReason = reason
+		return res, nil
+	}
+
 	splitEnvEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("PAYMENT_SPLIT_ENABLED")), "true")
 	subaccountCode := strings.TrimSpace(os.Getenv("PAYSTACK_CHARGES_SUBACCOUNT"))
 
-	if splitEnvEnabled && subaccountCode != "" && totalChargesKobo > 0 {
-		res.SplitEnabled = true
-		res.ChargesSubaccount = subaccountCode
-		// Under Paystack single-subaccount split mechanics:
-		// transaction_charge dictates the allocation to the Main Merchant (School)
-		res.TransactionChargeKobo = principalKobo
-
-		// STAGE 1 & 4 Interlock: Ensure charges cover estimated gateway fee
-		if cfg.DefaultBearer == config.BearerChargesSubaccount && totalChargesKobo < estFee {
-			res.CanProceedOnline = false
-			res.RejectionReason = fmt.Sprintf(
-				"Insufficient charge coverage: additional charges (%d kobo) do not cover estimated gateway processing fee (%d kobo). Principal cannot be impaired.",
-				totalChargesKobo, estFee,
-			)
-			return res, nil
+	if splitEnvEnabled {
+		if !isValidPaystackSubaccount(subaccountCode) {
+			return rejectOnline("Split payment configuration error: PAYSTACK_CHARGES_SUBACCOUNT must be a valid Paystack subaccount code starting with ACCT_.")
 		}
-	} else {
-		// Zero additional charges or split disabled: Evaluate ZeroChargePolicy
-		res.SplitEnabled = false
-		res.TransactionChargeKobo = principalKobo
 
-		if totalChargesKobo == 0 {
-			switch cfg.ZeroChargePolicy {
-			case config.ZeroChargeRejectOnlinePayment:
-				// If the split feature is enabled or charging is globally enabled,
-				// strictly reject online payment to shield the school principal.
-				// Where the new split feature is disabled, preserve existing payment
-				// functionality (legacy non-split payments where school absorbs gateway fee).
-				if splitEnvEnabled || cfg.GlobalEnabled {
-					res.CanProceedOnline = false
-					res.RejectionReason = "Online payment policy requires additional charges to shield school tuition from gateway deductions. Contact the office for bank transfer instructions."
-				} else {
-					res.CanProceedOnline = true
-					res.FeeBearer = config.BearerSchoolAccount
-				}
-			case config.ZeroChargeSchoolBearsFee, config.ZeroChargeBypassSplit:
-				// Approved policy: School absorbs Paystack fee
-				res.CanProceedOnline = true
-				res.FeeBearer = config.BearerSchoolAccount
+		if totalChargesKobo > 0 {
+			res.SplitEnabled = true
+			res.ChargesSubaccount = subaccountCode
+			// Under Paystack single-subaccount split mechanics:
+			// transaction_charge dictates the allocation to the Main Merchant (School)
+			res.TransactionChargeKobo = principalKobo
+
+			// STAGE 1 & 4 Interlock: Ensure charges cover estimated gateway fee
+			if cfg.DefaultBearer == config.BearerChargesSubaccount && totalChargesKobo < estFee {
+				return rejectOnline(fmt.Sprintf(
+					"Insufficient charge coverage: additional charges (%d kobo) do not cover estimated gateway processing fee (%d kobo). Principal cannot be impaired.",
+					totalChargesKobo, estFee,
+				))
 			}
+			return res, nil
 		}
 	}
 
+	// Split settlement is either disabled or totalChargesKobo == 0.
+	res.SplitEnabled = false
+	res.TransactionChargeKobo = principalKobo
+
+	// Fail closed: never route additional charges through the school's main account
+	// when split settlement is disabled.
+	if totalChargesKobo > 0 {
+		return rejectOnline("Online payment rejected: additional payment charges require split settlement (PAYMENT_SPLIT_ENABLED=true) with a valid subaccount.")
+	}
+
+	// Zero additional charges: Evaluate ZeroChargePolicy
+	switch cfg.ZeroChargePolicy {
+	case config.ZeroChargeRejectOnlinePayment:
+		// If the split feature is enabled or charging is globally enabled,
+		// strictly reject online payment to shield the school principal.
+		// Where both split and global charging are disabled, preserve existing payment
+		// functionality (legacy non-split payments where school absorbs gateway fee).
+		if splitEnvEnabled || cfg.GlobalEnabled {
+			return rejectOnline("Online payment policy requires additional charges to shield school tuition from gateway deductions. Contact the office for bank transfer instructions.")
+		}
+		res.CanProceedOnline = true
+		res.FeeBearer = config.BearerSchoolAccount
+	case config.ZeroChargeSchoolBearsFee, config.ZeroChargeBypassSplit:
+		// Approved policy: School absorbs Paystack fee
+		res.CanProceedOnline = true
+		res.FeeBearer = config.BearerSchoolAccount
+	default:
+		// Fail closed on any unrecognized ZeroChargePolicy
+		return rejectOnline(fmt.Sprintf("Unsupported zero-charge payment policy %q. Online payment cannot proceed safely.", cfg.ZeroChargePolicy))
+	}
+
 	return res, nil
+}
+
+func isValidPaystackSubaccount(code string) bool {
+	return strings.HasPrefix(code, "ACCT_") && len(code) > len("ACCT_")
 }
 
 // MarshalSnapshot serializes calculation result into immutable JSONB string for database storage.

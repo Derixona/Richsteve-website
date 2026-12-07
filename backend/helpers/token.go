@@ -17,52 +17,9 @@ func SetSessionDB(db *sql.DB) {
 	sessionDB = db
 }
 
-// EnsureSessionTable creates the sessions table if it does not already
-// exist, and upgrades it in place if it was created by an older version of
-// this app. Sessions now store a signed JWT (see helpers/jwt.go) rather than
-// a bare random string, purely so that a logged-out/expired token can be
-// revoked server-side -- the JWT's signature and expiry are still verified
-// independently on every request in ValidateToken.
-func EnsureSessionTable() error {
-	if sessionDB == nil {
-		return fmt.Errorf("session database is not configured")
-	}
-
-	// Outside an explicitly local environment, schema changes come only from the
-	// explicit migration step, never from a server starting up.
-	if !RuntimeSchemaFallbackEnabled() {
-		return nil
-	}
-
-	_, err := sessionDB.Exec(`
-		CREATE TABLE IF NOT EXISTS sessions (
-			token TEXT PRIMARY KEY,
-			user_id VARCHAR(128) NOT NULL,
-			role VARCHAR(30) NOT NULL DEFAULT '',
-			expires_at TIMESTAMPTZ NOT NULL,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("create sessions table: %w", err)
-	}
-	// Defensive upgrades for databases created by earlier versions of this
-	// app, where "role" didn't exist yet and "token" was a short VARCHAR
-	// (too small to hold a JWT).
-	if _, err := sessionDB.Exec(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS role VARCHAR(30) NOT NULL DEFAULT ''`); err != nil {
-		return fmt.Errorf("add role column to sessions table: %w", err)
-	}
-	if _, err := sessionDB.Exec(`ALTER TABLE sessions ALTER COLUMN token TYPE TEXT`); err != nil {
-		return fmt.Errorf("widen sessions token column: %w", err)
-	}
-	if _, err := sessionDB.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id)`); err != nil {
-		return fmt.Errorf("create sessions index: %w", err)
-	}
-	if _, err := sessionDB.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at)`); err != nil {
-		return fmt.Errorf("create sessions expiry index: %w", err)
-	}
-	return nil
-}
+// Runtime schema creation was removed in Checkpoint 4 C1. The sessions table is
+// declared by migration 007_jwt_sessions.sql and changed only by the separately
+// authorized -migrate command; normal server startup performs no DDL here.
 
 // GenerateToken issues a signed JWT (see GenerateJWT) for the given user ID
 // and role, and records it in the sessions table so that logout can revoke

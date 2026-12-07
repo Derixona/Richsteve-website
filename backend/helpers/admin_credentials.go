@@ -6,32 +6,10 @@ import (
 	"strings"
 )
 
-// EnsureAdminCredentialsTable creates the admin_credentials table if it
-// doesn't already exist. It is applied defensively at startup (same pattern
-// as EnsureSessionTable) so a fresh database works immediately even before
-// migrations/011_admin_credential_overrides.sql has been run manually.
-func EnsureAdminCredentialsTable(db *sql.DB) error {
-	if db == nil {
-		return fmt.Errorf("database is not configured")
-	}
-
-	// Outside an explicitly local environment, schema changes come only from the
-	// explicit migration step, never from a server starting up.
-	if !RuntimeSchemaFallbackEnabled() {
-		return nil
-	}
-	_, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS admin_credentials (
-			account_id      VARCHAR(100) PRIMARY KEY,
-			password_hashed TEXT NOT NULL,
-			updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)
-	`)
-	if err != nil {
-		return fmt.Errorf("create admin_credentials table: %w", err)
-	}
-	return nil
-}
+// Runtime schema creation was removed in Checkpoint 4 C1. The
+// admin_credentials table is declared by migration
+// 011_admin_credential_overrides.sql and changed only by the separately
+// authorized -migrate command; normal server startup performs no DDL here.
 
 // EffectiveAdminPasswordHash returns the password hash that should actually
 // be checked for the given admin/admin-staff account ID: a runtime override

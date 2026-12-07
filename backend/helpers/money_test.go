@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -279,6 +280,69 @@ func TestFormatNairaNeverPrintsASingleDecimalDigit(t *testing.T) {
 		}
 		if decimals := len(got) - dot - 1; decimals != 2 {
 			t.Errorf("FormatNaira(%v) = %q, which has %d decimal places, want 2", amount, got, decimals)
+		}
+	}
+}
+
+func TestSafeAddInt64(t *testing.T) {
+	sum, err := SafeAddInt64(5000000, 200000)
+	if err != nil || sum != 5200000 {
+		t.Fatalf("SafeAddInt64(5000000, 200000) = (%d, %v), want (5200000, nil)", sum, err)
+	}
+	if _, err := SafeAddInt64(math.MaxInt64, 1); err == nil {
+		t.Fatal("expected overflow error for MaxInt64 + 1")
+	}
+	if _, err := SafeAddInt64(9000000000000000000, 5000000000000000000); err == nil {
+		t.Fatal("expected overflow error for 9e18 + 5e18")
+	}
+	if _, err := SafeAddInt64(math.MinInt64, -1); err == nil {
+		t.Fatal("expected underflow error for MinInt64 - 1")
+	}
+}
+
+func TestNormalizeFeeTypeAndScopeKey(t *testing.T) {
+	valid := []struct {
+		raw      string
+		wantNorm string
+		wantKey  string
+	}{
+		{"School Fees", "School Fees", "school fees"},
+		{"  School Fees  ", "School Fees", "school fees"},
+		{"PTA-Levy_2026.1", "PTA-Levy_2026.1", "pta-levy_2026.1"},
+		{"Tuition", "Tuition", "tuition"},
+	}
+	for _, tc := range valid {
+		norm, err := NormalizeFeeType(tc.raw)
+		if err != nil {
+			t.Fatalf("NormalizeFeeType(%q) unexpected error: %v", tc.raw, err)
+		}
+		if norm != tc.wantNorm {
+			t.Errorf("NormalizeFeeType(%q) = %q, want %q", tc.raw, norm, tc.wantNorm)
+		}
+		if key := FeeTypeScopeKey(norm); key != tc.wantKey {
+			t.Errorf("FeeTypeScopeKey(%q) = %q, want %q", norm, key, tc.wantKey)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		"School  Fees",
+		"School\tFees",
+		"School\nFees",
+		"School\u00a0Fees",
+		"Tüition",
+		"İnvoice",
+		"-Tuition",
+		"Tuition ",
+		"Fee@Term",
+		strings.Repeat("a", 101),
+	}
+	// Note: "Tuition " has trailing ASCII space which trims cleanly to "Tuition", so skip that in invalid and test "Fee/1" instead.
+	invalid[9] = "Fee/1"
+	for _, raw := range invalid {
+		if _, err := NormalizeFeeType(raw); err == nil {
+			t.Errorf("NormalizeFeeType(%q) succeeded, expected error", raw)
 		}
 	}
 }

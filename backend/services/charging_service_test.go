@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"school-backend/config"
+	"strings"
 	"testing"
 )
 
@@ -156,6 +157,7 @@ func TestCalculatePaymentCharges_ZeroChargePolicies(t *testing.T) {
 
 	t.Run("default policy REJECT_ONLINE_PAYMENT rejects 0 charges", func(t *testing.T) {
 		t.Setenv("PAYMENT_SPLIT_ENABLED", "true")
+		t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "ACCT_TEST_CHARGES")
 		cfg := config.ActivePaymentConfig
 		cfg.GlobalEnabled = false
 		cfg.ZeroChargePolicy = config.ZeroChargeRejectOnlinePayment
@@ -167,12 +169,17 @@ func TestCalculatePaymentCharges_ZeroChargePolicies(t *testing.T) {
 		if res.CanProceedOnline {
 			t.Errorf("expected CanProceedOnline to be false under ZeroChargeRejectOnlinePayment")
 		}
-		if res.RejectionReason == "" {
-			t.Errorf("expected rejection reason to be populated")
+		if res.FeeBearer != "" {
+			t.Errorf("FeeBearer = %q, want empty on rejected checkout", res.FeeBearer)
+		}
+		if !strings.Contains(res.RejectionReason, "requires additional charges") {
+			t.Errorf("RejectionReason = %q, expected ZeroChargeRejectOnlinePayment explanation (not subaccount guard)", res.RejectionReason)
 		}
 	})
 
 	t.Run("SCHOOL_BEARS_FEE permits payment with school bearer", func(t *testing.T) {
+		t.Setenv("PAYMENT_SPLIT_ENABLED", "false")
+		t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "")
 		cfg := config.ActivePaymentConfig
 		cfg.GlobalEnabled = false
 		cfg.ZeroChargePolicy = config.ZeroChargeSchoolBearsFee
@@ -225,6 +232,9 @@ func TestCalculatePaymentCharges_PreFlightFeeCoverageGuard(t *testing.T) {
 	}
 	if res.CanProceedOnline {
 		t.Errorf("expected Pre-flight Fee Coverage Guard to reject transaction when charges < estimated gateway fee")
+	}
+	if res.FeeBearer != "" {
+		t.Errorf("FeeBearer = %q, want empty on rejected coverage check", res.FeeBearer)
 	}
 	if res.RejectionReason == "" {
 		t.Errorf("expected rejection reason explaining insufficient charge coverage")
@@ -290,5 +300,192 @@ func TestCalculatePaymentCharges_PaystackSingleSubaccountSplitMath(t *testing.T)
 	}
 	if unmarshaled.PrincipalKobo != principalKobo || unmarshaled.GrossPayableKobo != res.GrossPayableKobo {
 		t.Errorf("Snapshot verification mismatch")
+	}
+}
+
+func TestCalculatePaymentCharges_FailClosedSplitMissingOrMalformedSubaccount(t *testing.T) {
+	cfg := config.PaymentConfiguration{
+		Version:          "test-split-guard",
+		GlobalEnabled:    true,
+		DefaultBearer:    config.BearerChargesSubaccount,
+		ZeroChargePolicy: config.ZeroChargeRejectOnlinePayment,
+		GlobalCharges: []config.AdditionalChargeRule{
+			{
+				ID:        "portal_charge",
+				Name:      "Portal Maintenance",
+				Enabled:   true,
+				Mode:      config.ChargeModeFixed,
+				FixedKobo: 200000,
+			},
+		},
+	}
+
+	cases := []struct {
+		name       string
+		subaccount string
+		feeType    string
+	}{
+		{name: "missing subaccount with charges", subaccount: "", feeType: "Tuition"},
+		{name: "malformed subaccount without prefix", subaccount: "SUB_12345", feeType: "Tuition"},
+		{name: "subaccount prefix only", subaccount: "ACCT_", feeType: "Tuition"},
+		{name: "missing subaccount even on exempt fee", subaccount: "", feeType: "Graduation Levy"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PAYMENT_SPLIT_ENABLED", "true")
+			t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", tc.subaccount)
+
+			res, err := CalculatePaymentCharges(cfg, tc.feeType, 5000000)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res.CanProceedOnline {
+				t.Fatalf("expected CanProceedOnline=false when split subaccount is invalid (%q)", tc.subaccount)
+			}
+			if res.SplitEnabled {
+				t.Errorf("expected SplitEnabled=false on invalid subaccount")
+			}
+			if res.FeeBearer != "" {
+				t.Errorf("FeeBearer = %q, want empty on rejected checkout", res.FeeBearer)
+			}
+			if res.RejectionReason == "" {
+				t.Errorf("expected non-empty RejectionReason")
+			}
+		})
+	}
+}
+
+func TestCalculatePaymentCharges_FailClosedChargesWithSplitDisabled(t *testing.T) {
+	cfg := config.PaymentConfiguration{
+		Version:          "test-split-disabled",
+		GlobalEnabled:    true,
+		DefaultBearer:    config.BearerChargesSubaccount,
+		ZeroChargePolicy: config.ZeroChargeRejectOnlinePayment,
+		GlobalCharges: []config.AdditionalChargeRule{
+			{
+				ID:        "portal_charge",
+				Name:      "Portal Maintenance",
+				Enabled:   true,
+				Mode:      config.ChargeModeFixed,
+				FixedKobo: 200000,
+			},
+		},
+	}
+
+	for _, splitEnv := range []string{"", "false"} {
+		t.Run("split="+splitEnv, func(t *testing.T) {
+			t.Setenv("PAYMENT_SPLIT_ENABLED", splitEnv)
+			t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "ACCT_TEST_CHARGES")
+
+			res, err := CalculatePaymentCharges(cfg, "Tuition", 5000000)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res.CanProceedOnline {
+				t.Fatalf("expected CanProceedOnline=false when totalChargesKobo > 0 and split is disabled")
+			}
+			if res.SplitEnabled {
+				t.Errorf("expected SplitEnabled=false")
+			}
+			if res.FeeBearer != "" {
+				t.Errorf("FeeBearer = %q, want empty on rejected checkout", res.FeeBearer)
+			}
+			if res.RejectionReason == "" {
+				t.Errorf("expected non-empty RejectionReason")
+			}
+		})
+	}
+}
+
+func TestCalculatePaymentCharges_ZeroChargePreservedWhenSplitAndGlobalDisabled(t *testing.T) {
+	t.Setenv("PAYMENT_SPLIT_ENABLED", "false")
+	t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "")
+
+	res, err := CalculatePaymentCharges(config.GetPaymentConfig(), "Tuition", 5000000)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.CanProceedOnline {
+		t.Fatalf("expected CanProceedOnline=true for non-split legacy configuration, got false (%s)", res.RejectionReason)
+	}
+	if res.SplitEnabled {
+		t.Errorf("expected SplitEnabled=false")
+	}
+	if res.FeeBearer != config.BearerSchoolAccount {
+		t.Errorf("FeeBearer = %q, want %q", res.FeeBearer, config.BearerSchoolAccount)
+	}
+	if res.GrossPayableKobo != 5000000 || res.TotalChargesKobo != 0 {
+		t.Errorf("unexpected amounts: gross=%d charges=%d", res.GrossPayableKobo, res.TotalChargesKobo)
+	}
+}
+
+func TestCalculatePaymentCharges_GraduationLevyExemptionEdgeCase(t *testing.T) {
+	t.Setenv("PAYMENT_SPLIT_ENABLED", "true")
+	t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "ACCT_TEST_CHARGES")
+
+	base := config.GetPaymentConfig()
+	base.GlobalEnabled = true
+	base.GlobalCharges = []config.AdditionalChargeRule{
+		{
+			ID:        "tech_portal_fee",
+			Name:      "Tech & Portal Maintenance",
+			Enabled:   true,
+			Mode:      config.ChargeModeFixed,
+			FixedKobo: 200000,
+		},
+	}
+
+	t.Run("rejects online under ZeroChargeRejectOnlinePayment", func(t *testing.T) {
+		cfg := base
+		cfg.ZeroChargePolicy = config.ZeroChargeRejectOnlinePayment
+		res, err := CalculatePaymentCharges(cfg, "Graduation Levy", 5000000)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.TotalChargesKobo != 0 {
+			t.Fatalf("TotalChargesKobo = %d, want 0 due to Graduation Levy exemption", res.TotalChargesKobo)
+		}
+		if res.CanProceedOnline || res.SplitEnabled || res.FeeBearer != "" {
+			t.Errorf("expected CanProceedOnline=false, SplitEnabled=false, FeeBearer=\"\"; got proceed=%v split=%v bearer=%q", res.CanProceedOnline, res.SplitEnabled, res.FeeBearer)
+		}
+	})
+
+	t.Run("school bears fee under ZeroChargeSchoolBearsFee", func(t *testing.T) {
+		cfg := base
+		cfg.ZeroChargePolicy = config.ZeroChargeSchoolBearsFee
+		res, err := CalculatePaymentCharges(cfg, "Graduation Levy", 5000000)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !res.CanProceedOnline || res.SplitEnabled || res.FeeBearer != config.BearerSchoolAccount {
+			t.Errorf("unexpected result for approved exempt fee: proceed=%v split=%v bearer=%q", res.CanProceedOnline, res.SplitEnabled, res.FeeBearer)
+		}
+	})
+}
+
+func TestCalculatePaymentCharges_UnknownZeroChargePolicyFailsClosed(t *testing.T) {
+	t.Setenv("PAYMENT_SPLIT_ENABLED", "false")
+	t.Setenv("PAYSTACK_CHARGES_SUBACCOUNT", "")
+
+	cfg := config.ActivePaymentConfig
+	cfg.GlobalEnabled = false
+	cfg.ZeroChargePolicy = config.ZeroChargePolicy("UNKNOWN_POLICY")
+
+	res, err := CalculatePaymentCharges(cfg, "Tuition", 5000000)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.CanProceedOnline {
+		t.Fatalf("expected unknown ZeroChargePolicy to fail closed (CanProceedOnline=false)")
+	}
+	if res.SplitEnabled {
+		t.Errorf("expected SplitEnabled=false")
+	}
+	if res.FeeBearer != "" {
+		t.Errorf("FeeBearer = %q, want empty on unknown policy rejection", res.FeeBearer)
+	}
+	if !strings.Contains(res.RejectionReason, "Unsupported zero-charge payment policy") {
+		t.Errorf("unexpected RejectionReason: %q", res.RejectionReason)
 	}
 }

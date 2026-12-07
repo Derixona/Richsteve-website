@@ -6,7 +6,9 @@
 #
 # The server refuses to start if a required value is missing or unsafe, or if a
 # database migration has not been applied. Render then keeps the previous instance
-# serving. Migrations are never run by this file: they are a separate, authorized step.
+# serving. Migrations are never run by this file: they are a separate, authorized
+# step that uses MIGRATION_DATABASE_URL. That variable is intentionally NOT listed
+# here: the web service must not receive migration credentials.
 #
 # plan: free sleeps when idle and loses its disk on every restart. All uploads go to
 # Cloudinary, so nothing is lost, but cold starts delay the first request and a

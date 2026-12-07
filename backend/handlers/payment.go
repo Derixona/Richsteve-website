@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"school-backend/services"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,6 +43,17 @@ type PaymentHandler struct {
 	// which case those endpoints fail cleanly with a clear "not configured"
 	// error instead of panicking.
 	PaystackService paystackClient
+	// Optional per-handler lock set (falls back to package-level paymentInitLocks
+	// when nil). Distinct handlers with isolated scopeLockSets allow tests to
+	// simulate independent backend instances sharing one PostgreSQL database.
+	initLocks *scopeLockSet
+}
+
+func (h *PaymentHandler) lockSet() *scopeLockSet {
+	if h.initLocks != nil {
+		return h.initLocks
+	}
+	return paymentInitLocks
 }
 
 // paymentRefSeq distinguishes two payment references minted in the same clock
@@ -53,6 +67,47 @@ type PaymentHandler struct {
 // reference; a webhook decides ownership by looking the string up in the
 // payments table (see payment_webhook.go), so the shape is free to carry it.
 var paymentRefSeq atomic.Uint64
+
+func newPaymentReference(studentDBID int) string {
+	return fmt.Sprintf("RCCU-%d-%d-%d", studentDBID, time.Now().UnixNano(), paymentRefSeq.Add(1))
+}
+
+// marshalPaymentSnapshot is the serialization seam for payment calculation snapshots.
+var marshalPaymentSnapshot = func(r *services.PaymentCalculationResult) (string, error) {
+	return r.MarshalSnapshot()
+}
+
+type scopeLockSet struct {
+	mu     sync.Mutex
+	active map[string]struct{}
+}
+
+func newScopeLockSet() *scopeLockSet {
+	return &scopeLockSet{active: make(map[string]struct{})}
+}
+
+// tryAcquire takes an exclusive in-flight guard for a single (student, session, term, fee_type)
+// initialization scope without blocking unrelated students or fee types.
+func (s *scopeLockSet) tryAcquire(key string) (release func(), ok bool) {
+	s.mu.Lock()
+	if _, exists := s.active[key]; exists {
+		s.mu.Unlock()
+		return nil, false
+	}
+	s.active[key] = struct{}{}
+	s.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			delete(s.active, key)
+			s.mu.Unlock()
+		})
+	}, true
+}
+
+var paymentInitLocks = newScopeLockSet()
 
 // ---------------------------------------------------------------------------
 // SCHOOL PAYMENT CHARGE
@@ -197,17 +252,19 @@ func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 
 var migration038Active atomic.Bool
 
-// InitMigration038Check queries the database once on startup to determine
-// whether migration 038 (payment charging engine) has been applied.
-func InitMigration038Check(db *sql.DB) {
+// InitMigration038Check verifies on startup that Migration 038 is recorded in
+// the exact ledger version and that every schema object this release depends on
+// is present. It is read-only and never runs migrations or DDL.
+func InitMigration038Check(db *sql.DB) error {
+	SetMigration038Active(false)
 	if db == nil {
-		return
+		return errors.New("migration 038 compatibility check failed: database handle is nil")
 	}
-	var applied bool
-	err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version LIKE '038%')").Scan(&applied)
-	if err == nil && applied {
-		migration038Active.Store(true)
+	if err := verifyMigration038Schema(db); err != nil {
+		return fmt.Errorf("migration 038 compatibility check failed: %w", err)
 	}
+	SetMigration038Active(true)
+	return nil
 }
 
 // SetMigration038Active allows tests to explicitly enable or disable migration 038 behavior.
@@ -218,6 +275,38 @@ func SetMigration038Active(active bool) {
 func isMigration038Applied(db *sql.DB) bool {
 	return migration038Active.Load()
 }
+
+var migration039Active atomic.Bool
+
+// InitMigration039Check verifies on startup that Migration 039 is recorded in
+// the exact ledger version and that every schema object this release depends on
+// is present. It is read-only and never runs migrations or DDL.
+func InitMigration039Check(db *sql.DB) error {
+	SetMigration039Active(false)
+	if db == nil {
+		return errors.New("migration 039 compatibility check failed: database handle is nil")
+	}
+	if err := verifyMigration039Schema(db); err != nil {
+		return fmt.Errorf("migration 039 compatibility check failed: %w", err)
+	}
+	SetMigration039Active(true)
+	return nil
+}
+
+// SetMigration039Active allows tests to explicitly enable or disable migration 039 behavior.
+func SetMigration039Active(active bool) {
+	migration039Active.Store(active)
+}
+
+func isMigration039Applied(db *sql.DB) bool {
+	return migration039Active.Load()
+}
+
+const (
+	paymentInitLeaseDuration       = 45 * time.Second
+	paymentVerifyClaimDuration     = 35 * time.Second
+	maxPaymentIdempotencyKeyLength = 128
+)
 
 // outstandingFee describes one fee the student may need to pay -- what is
 // due, what has already been paid successfully, and what remains.
@@ -266,13 +355,19 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	rows, err := h.DB.Query(`
+	migration040Active := isMigration040Applied(h.DB)
+	fsQuery := `
 		SELECT fs.fee_type, fs.amount
 		FROM fee_structures fs
 		JOIN classes c ON c.id = fs.class_id
-		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3
+		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3`
+	if migration040Active {
+		fsQuery += ` AND fs.is_active = TRUE`
+	}
+	fsQuery += `
 		ORDER BY fs.fee_type
-	`, studentClass, sessionID, termID)
+	`
+	rows, err := h.DB.Query(fsQuery, studentClass, sessionID, termID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to fetch fee structure")
 		return
@@ -290,55 +385,84 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		fee.TermID = termID
 
 		var paid float64
-		// BOTH conditions, and the second one is the whole point of
-		// approval_status. payment_status = 'success' means Paystack confirmed
-		// the money moved; approval_status = 'approved' means the school
-		// accepted the payment. A transaction that Paystack verified and no one
-		// at the school has reviewed yet is 'success' + 'pending', and it must
-		// NOT reduce what this student owes -- otherwise the balance moves on
-		// the gateway's word alone, which is exactly the bug this fixes. A
-		// rejected payment is 'success' + 'rejected' and likewise does not
-		// count, so the fee stays payable.
-		if err := h.DB.QueryRow(
-			"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
-			studentDBID, sessionID, termID, fee.FeeType,
-		).Scan(&paid); err != nil {
-			log.Printf("Error summing payments for fee %q: %v", fee.FeeType, err)
-			writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
-			return
+		if migration040Active {
+			if err := h.DB.QueryRow(
+				"SELECT COALESCE(SUM(allocated_principal_kobo), 0)::NUMERIC / 100.0 FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND LOWER(BTRIM(fee_type)) = LOWER(BTRIM($4)) AND payment_status = 'success' AND approval_status = 'approved'",
+				studentDBID, sessionID, termID, fee.FeeType,
+			).Scan(&paid); err != nil {
+				log.Printf("Error summing allocated principal for fee %q: %v", fee.FeeType, err)
+				writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
+				return
+			}
+		} else {
+			// BOTH conditions, and the second one is the whole point of
+			// approval_status. payment_status = 'success' means Paystack confirmed
+			// the money moved; approval_status = 'approved' means the school
+			// accepted the payment. A transaction that Paystack verified and no one
+			// at the school has reviewed yet is 'success' + 'pending', and it must
+			// NOT reduce what this student owes -- otherwise the balance moves on
+			// the gateway's word alone, which is exactly the bug this fixes. A
+			// rejected payment is 'success' + 'rejected' and likewise does not
+			// count, so the fee stays payable.
+			if err := h.DB.QueryRow(
+				"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
+				studentDBID, sessionID, termID, fee.FeeType,
+			).Scan(&paid); err != nil {
+				log.Printf("Error summing payments for fee %q: %v", fee.FeeType, err)
+				writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
+				return
+			}
 		}
 		fee.AmountPaid = paid
-		fee.Outstanding = fee.AmountDue - paid
+		fee.Outstanding = services.RoundToTwoDecimals(fee.AmountDue - paid)
 		if fee.Outstanding < 0 {
 			fee.Outstanding = 0
 		}
 
 		// What is sitting with the office. Reported separately, never added to
-		// AmountPaid -- see the field's own note. A failure here is logged and
-		// swallowed: this figure drives a line of explanatory text on the
-		// payment page, and losing it must not cost the student the fee table
-		// they came for.
+		// AmountPaid -- see the field's own note.
 		var pending float64
-		if err := h.DB.QueryRow(
-			"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
-			studentDBID, sessionID, termID, fee.FeeType,
-		).Scan(&pending); err != nil {
-			log.Printf("Error summing payments awaiting approval for fee %q: %v", fee.FeeType, err)
-			writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
-			return
+		if migration040Active {
+			if err := h.DB.QueryRow(
+				"SELECT COALESCE(SUM(principal_kobo), 0)::NUMERIC / 100.0 FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND LOWER(BTRIM(fee_type)) = LOWER(BTRIM($4)) AND payment_status = 'success' AND approval_status = 'pending'",
+				studentDBID, sessionID, termID, fee.FeeType,
+			).Scan(&pending); err != nil {
+				log.Printf("Error summing payments awaiting approval for fee %q: %v", fee.FeeType, err)
+				writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
+				return
+			}
+		} else {
+			if err := h.DB.QueryRow(
+				"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
+				studentDBID, sessionID, termID, fee.FeeType,
+			).Scan(&pending); err != nil {
+				log.Printf("Error summing payments awaiting approval for fee %q: %v", fee.FeeType, err)
+				writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
+				return
+			}
 		}
 		fee.PendingApproval = services.RoundToTwoDecimals(pending)
 
-		fee.CanProceedOnline = true
+		fee.CanProceedOnline = false
 		fee.GrossPayable = fee.Outstanding
-		if fee.Outstanding > 0 {
-			calcRes, err := services.CalculatePaymentCharges(config.ActivePaymentConfig, fee.FeeType, helpers.NairaToKobo(fee.Outstanding))
-			if err == nil && calcRes != nil {
-				fee.TotalCharges = calcRes.TotalChargesNaira
-				fee.GrossPayable = calcRes.GrossPayableNaira
-				fee.ChargesBreakdown = calcRes.ChargesBreakdown
-				fee.CanProceedOnline = calcRes.CanProceedOnline
-				fee.RejectionReason = calcRes.RejectionReason
+		if fee.Outstanding <= 0 {
+			fee.CanProceedOnline = true
+		} else {
+			principalKobo := helpers.NairaToKobo(fee.Outstanding)
+			if principalKobo <= 0 {
+				fee.RejectionReason = "There is nothing outstanding for this fee."
+			} else {
+				calcRes, err := services.CalculatePaymentCharges(config.ActivePaymentConfig, fee.FeeType, principalKobo)
+				if err != nil || calcRes == nil {
+					log.Printf("failed to calculate payment charges for student %d fee %q: %v", studentDBID, fee.FeeType, err)
+					fee.RejectionReason = "Online payment is temporarily unavailable for this fee. Please contact the school office."
+				} else {
+					fee.TotalCharges = calcRes.TotalChargesNaira
+					fee.GrossPayable = calcRes.GrossPayableNaira
+					fee.ChargesBreakdown = calcRes.ChargesBreakdown
+					fee.CanProceedOnline = calcRes.CanProceedOnline
+					fee.RejectionReason = calcRes.RejectionReason
+				}
 			}
 		}
 
@@ -420,15 +544,35 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	}
 
 	var req struct {
-		FeeType string `json:"fee_type"`
+		FeeType        string `json:"fee_type"`
+		IdempotencyKey string `json:"idempotency_key"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	req.FeeType = strings.TrimSpace(req.FeeType)
-	if req.FeeType == "" {
+	if strings.TrimSpace(req.FeeType) == "" {
 		writeJSONError(w, http.StatusBadRequest, "Fee type is required")
+		return
+	}
+	normalizedFeeType, err := helpers.NormalizeFeeType(req.FeeType)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.FeeType = normalizedFeeType
+	headerIdem := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	bodyIdem := strings.TrimSpace(req.IdempotencyKey)
+	if headerIdem != "" && bodyIdem != "" && headerIdem != bodyIdem {
+		writeJSONError(w, http.StatusBadRequest, "Conflicting Idempotency-Key values")
+		return
+	}
+	idempotencyKey := headerIdem
+	if idempotencyKey == "" {
+		idempotencyKey = bodyIdem
+	}
+	if len(idempotencyKey) > maxPaymentIdempotencyKeyLength {
+		writeJSONError(w, http.StatusBadRequest, "Idempotency-Key must be 128 characters or fewer")
 		return
 	}
 
@@ -455,11 +599,45 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// Serialize concurrent payment initializations only for this exact
+	// (student, session, term, fee_type) scope so simultaneous double-clicks
+	// cannot create duplicate Paystack checkout sessions while unrelated
+	// students and fee types remain completely unblocked.
+	scopeKey := fmt.Sprintf("pay_init:%d:%d:%d:%s", studentDBID, sessionID, termID, helpers.FeeTypeScopeKey(req.FeeType))
+	releaseScopeLock, acquired := h.lockSet().tryAcquire(scopeKey)
+	if !acquired {
+		writeJSONError(w, http.StatusConflict, "A payment initialization for this fee is already in progress. Please wait a moment and try again.")
+		return
+	}
+	defer releaseScopeLock()
+
+	migration040Active := isMigration040Applied(h.DB)
+	migration039Active := isMigration039Applied(h.DB) || migration040Active
+	migration038Active := isMigration038Applied(h.DB) || migration039Active
+	if migration040Active {
+		h.initializePaymentWithLifecycle(w, r, paymentInitParams{
+			studentDBID:        studentDBID,
+			studentName:        studentName,
+			studentEmail:       studentEmail,
+			studentClass:       studentClass,
+			studentRegNumber:   studentRegNumber,
+			sessionID:          sessionID,
+			termID:             termID,
+			feeType:            req.FeeType,
+			scopeKey:           scopeKey,
+			callbackURL:        callbackURL,
+			idempotencyKey:     idempotencyKey,
+			migration038Active: migration038Active,
+			migration040Active: true,
+		})
+		return
+	}
+
 	var amountDue float64
 	if err := h.DB.QueryRow(`
 		SELECT fs.amount FROM fee_structures fs
 		JOIN classes c ON c.id = fs.class_id
-		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3 AND fs.fee_type = $4
+		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3 AND LOWER(fs.fee_type) = LOWER($4)
 	`, studentClass, sessionID, termID, req.FeeType).Scan(&amountDue); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "No fee has been configured for your class this term")
 		return
@@ -561,7 +739,66 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// move the row to 'success' if Paystack later confirms the money moved (see
 	// the note there). Retiring a row therefore cannot lose a payment a student
 	// actually made. It only stops that row counting as the live attempt.
-	if _, err := h.DB.Exec(
+	// Round rather than truncate when converting to kobo, and use the shared
+	// conversion so this amount and the one VerifyPayment checks against are
+	// computed identically. Ensure the amount is positive before starting any
+	// database transaction.
+	amountKobo := calcRes.GrossPayableKobo
+	if amountKobo <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "There is nothing outstanding for this fee")
+		return
+	}
+
+	var snapshotJSON string
+	if migration038Active {
+		var err error
+		snapshotJSON, err = marshalPaymentSnapshot(calcRes)
+		if err != nil {
+			log.Printf("failed to marshal payment calculation snapshot for student %d: %v", studentDBID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
+		}
+	}
+
+	if migration039Active {
+		h.initializePaymentWithLifecycle(w, r, paymentInitParams{
+			studentDBID:        studentDBID,
+			studentName:        studentName,
+			studentEmail:       studentEmail,
+			studentClass:       studentClass,
+			studentRegNumber:   studentRegNumber,
+			sessionID:          sessionID,
+			termID:             termID,
+			feeType:            req.FeeType,
+			amountDue:          amountDue,
+			scopeKey:           scopeKey,
+			callbackURL:        callbackURL,
+			idempotencyKey:     idempotencyKey,
+			total:              total,
+			amountKobo:         amountKobo,
+			calcRes:            calcRes,
+			migration038Active: migration038Active,
+			snapshotJSON:       snapshotJSON,
+		})
+		return
+	}
+
+	tx, err := h.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		log.Printf("failed to begin payment transaction for student %d: %v", studentDBID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+		return
+	}
+	defer tx.Rollback()
+
+	// Database-level per-scope serialization across processes without locking unrelated students/fees.
+	if _, err := tx.ExecContext(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", scopeKey); err != nil {
+		log.Printf("failed to acquire payment transaction lock for student %d: %v", studentDBID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+		return
+	}
+
+	if _, err := tx.Exec(
 		"UPDATE payments SET payment_status = 'abandoned' WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'pending'",
 		studentDBID, sessionID, termID, req.FeeType,
 	); err != nil {
@@ -570,7 +807,29 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	reference := fmt.Sprintf("RCCU-%d-%d-%d", studentDBID, time.Now().UnixNano(), paymentRefSeq.Add(1))
+	if migration038Active {
+		// Keep historical settlement rows intact while ensuring abandoned attempts
+		// are no longer represented as active ('pending') settlements.
+		if _, err := tx.Exec(`
+			UPDATE payment_settlements ps
+			SET settlement_status = 'failed',
+			    updated_at = NOW()
+			FROM payments p
+			WHERE ps.payment_id = p.id
+			  AND p.student_id = $1
+			  AND p.academic_session_id = $2
+			  AND p.term_id = $3
+			  AND p.fee_type = $4
+			  AND p.payment_status = 'abandoned'
+			  AND ps.settlement_status = 'pending'
+		`, studentDBID, sessionID, termID, req.FeeType); err != nil {
+			log.Printf("failed to retire superseded pending payment settlements for student %d: %v", studentDBID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
+		}
+	}
+
+	reference := newPaymentReference(studentDBID)
 	// amount_paid is written here as the amount this attempt is FOR -- the
 	// outstanding fee plus the school's charge -- and it is the figure
 	// reconcilePayment later compares Paystack's answer against. Storing the
@@ -584,57 +843,50 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// Starting it at 'pending' means the only way a row can ever become
 	// 'approved' is the Main Admin putting it there.
 
-	if _, err := h.DB.Exec(
-		"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack')",
-		studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID,
-	); err != nil {
-		log.Printf("failed to create pending payment for student %d: %v", studentDBID, err)
-		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
-		return
-	}
-
-	if isMigration038Applied(h.DB) {
-		snapshotJSON, _ := calcRes.MarshalSnapshot()
+	if migration038Active {
 		settlementMode := "standard"
 		if calcRes.SplitEnabled {
 			settlementMode = "split"
 		}
 		var paymentID int64
-		_ = h.DB.QueryRow(`
-			UPDATE payments 
-			SET principal_kobo = $1,
-			    total_charges_kobo = $2,
-			    gross_amount_kobo = $3,
-			    currency = 'NGN',
-			    config_version = $4,
-			    calculation_snapshot = $5::jsonb,
-			    settlement_mode = $6
-			WHERE payment_reference = $7
-			RETURNING id
-		`, calcRes.PrincipalKobo, calcRes.TotalChargesKobo, calcRes.GrossPayableKobo,
-			calcRes.ConfigVersion, snapshotJSON, settlementMode, reference,
-		).Scan(&paymentID)
+		if err := tx.QueryRow(
+			"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway, principal_kobo, total_charges_kobo, gross_amount_kobo, currency, config_version, calculation_snapshot, settlement_mode) VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack', $11, $12, $13, 'NGN', $14, $15::jsonb, $16) RETURNING id",
+			studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID,
+			calcRes.PrincipalKobo, calcRes.TotalChargesKobo, calcRes.GrossPayableKobo, calcRes.ConfigVersion, snapshotJSON, settlementMode,
+		).Scan(&paymentID); err != nil {
+			log.Printf("failed to create pending payment with settlement metadata for student %d: %v", studentDBID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
+		}
 
-		if paymentID > 0 {
-			_, _ = h.DB.Exec(`
-				INSERT INTO payment_settlements (
-					payment_id, payment_reference, provider, split_enabled,
-					main_account_share_kobo, subaccount_share_kobo, subaccount_code, fee_bearer,
-					estimated_gateway_fee_kobo, settlement_status
-				) VALUES ($1, $2, 'paystack', $3, $4, $5, $6, $7, $8, 'pending')
-			`, paymentID, reference, calcRes.SplitEnabled,
-				calcRes.TransactionChargeKobo, calcRes.TotalChargesKobo, calcRes.ChargesSubaccount,
-				string(calcRes.FeeBearer), calcRes.EstimatedPaystackFeeKobo,
-			)
+		if _, err := tx.Exec(`
+			INSERT INTO payment_settlements (
+				payment_id, payment_reference, provider, split_enabled,
+				main_account_share_kobo, subaccount_share_kobo, subaccount_code, fee_bearer,
+				estimated_gateway_fee_kobo, settlement_status
+			) VALUES ($1, $2, 'paystack', $3, $4, $5, $6, $7, $8, 'pending')
+		`, paymentID, reference, calcRes.SplitEnabled,
+			calcRes.TransactionChargeKobo, calcRes.TotalChargesKobo, calcRes.ChargesSubaccount,
+			string(calcRes.FeeBearer), calcRes.EstimatedPaystackFeeKobo,
+		); err != nil {
+			log.Printf("failed to create payment settlement record for student %d (%s): %v", studentDBID, reference, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
+		}
+	} else {
+		if _, err := tx.Exec(
+			"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack')",
+			studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID,
+		); err != nil {
+			log.Printf("failed to create pending payment for student %d: %v", studentDBID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
 		}
 	}
 
-	// Round rather than truncate when converting to kobo, and use the shared
-	// conversion so this amount and the one VerifyPayment checks against are
-	// computed identically.
-	amountKobo := calcRes.GrossPayableKobo
-	if amountKobo <= 0 {
-		writeJSONError(w, http.StatusBadRequest, "There is nothing outstanding for this fee")
+	if err := tx.Commit(); err != nil {
+		log.Printf("failed to commit payment initialization transaction for student %d (%s): %v", studentDBID, reference, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
 		return
 	}
 
@@ -661,6 +913,29 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	}
 	if err != nil {
 		log.Printf("Paystack initialize failed for reference %s: %v", reference, err)
+		if migration038Active {
+			cleanupRes, cleanupErr := h.DB.Exec(`
+				WITH retired AS (
+					UPDATE payments
+					SET payment_status = 'abandoned'
+					WHERE payment_reference = $1 AND payment_status = 'pending'
+					RETURNING id
+				)
+				UPDATE payment_settlements ps
+				SET settlement_status = 'failed',
+				    updated_at = NOW()
+				FROM retired r
+				WHERE ps.payment_id = r.id
+				  AND ps.settlement_status = 'pending'
+			`, reference)
+			if cleanupErr != nil {
+				log.Printf("failed to retire orphaned settlement record for failed Paystack initialization %s: %v", reference, cleanupErr)
+			} else if rows, rowsErr := cleanupRes.RowsAffected(); rowsErr != nil {
+				log.Printf("failed to verify cleanup row count for failed Paystack initialization %s: %v", reference, rowsErr)
+			} else if rows == 0 {
+				log.Printf("unexpected zero affected settlement rows when retiring failed Paystack initialization %s", reference)
+			}
+		}
 		writeJSONError(w, http.StatusBadGateway,
 			"Could not start the payment with Paystack. Please try again in a moment.")
 		return
@@ -669,19 +944,19 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"authorization_url":    authorizationURL,
-		"access_code":          accessCode,
-		"reference":            reference,
-		"amount":               total,
-		"amount_kobo":          amountKobo,
-		"principal_amount":     calcRes.PrincipalNaira,
-		"principal_kobo":       calcRes.PrincipalKobo,
-		"total_charges":        calcRes.TotalChargesNaira,
-		"total_charges_kobo":   calcRes.TotalChargesKobo,
-		"charges_breakdown":    calcRes.ChargesBreakdown,
-		"split_enabled":        calcRes.SplitEnabled,
-		"email":                studentEmail,
-		"public_key":           strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
+		"authorization_url":  authorizationURL,
+		"access_code":        accessCode,
+		"reference":          reference,
+		"amount":             total,
+		"amount_kobo":        amountKobo,
+		"principal_amount":   calcRes.PrincipalNaira,
+		"principal_kobo":     calcRes.PrincipalKobo,
+		"total_charges":      calcRes.TotalChargesNaira,
+		"total_charges_kobo": calcRes.TotalChargesKobo,
+		"charges_breakdown":  calcRes.ChargesBreakdown,
+		"split_enabled":      calcRes.SplitEnabled,
+		"email":              studentEmail,
+		"public_key":         strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
 	})
 }
 
@@ -726,7 +1001,7 @@ func (h *PaymentHandler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newStatus, err := h.reconcilePayment(payment)
+	newStatus, err := h.reconcilePayment(r.Context(), payment)
 	if err != nil {
 		// The detail is logged, never returned. Paystack's error text can quote
 		// the request it rejected -- the reference, the customer's email, the
@@ -763,6 +1038,29 @@ func (h *PaymentHandler) paymentByReference(reference string) (models.Payment, e
 	return payment, nil
 }
 
+type paystackVerifyResult struct {
+	status      string
+	amountKobo  int64
+	currency    string
+	rawResponse string
+}
+
+func (h *PaymentHandler) reconcilePaymentWithVerificationResult(
+	ctx context.Context,
+	payment models.Payment,
+	status string,
+	amountKobo int64,
+	currency string,
+	rawResponse string,
+) (string, error) {
+	return h.reconcilePayment(ctx, payment, &paystackVerifyResult{
+		status:      status,
+		amountKobo:  amountKobo,
+		currency:    currency,
+		rawResponse: rawResponse,
+	})
+}
+
 // reconcilePayment asks Paystack what actually happened to one payment and
 // records the answer. It is the single implementation of that decision, shared
 // by the browser callback (VerifyPayment) and the server-to-server webhook
@@ -773,7 +1071,10 @@ func (h *PaymentHandler) paymentByReference(reference string) (models.Payment, e
 // already reached a terminal state is a no-op that returns the stored status:
 // no second call to Paystack, no second UPDATE, and -- the reason this matters
 // -- no second receipt email to the student and their parent.
-func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error) {
+func (h *PaymentHandler) reconcilePayment(ctx context.Context, payment models.Payment, prefetched ...*paystackVerifyResult) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	// Already resolved. This is the first half of idempotency: a duplicate
 	// webhook, a webhook arriving after the student's browser already verified,
 	// and a student reloading the callback page all stop here.
@@ -785,9 +1086,21 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 	// expected to charge is the one stored at initialize time
 	// (payment.AmountPaid, computed server-side from fee_structures) -- never
 	// anything the browser or a webhook payload claims.
-	status, amountKobo, currency, rawResponse, err := h.PaystackService.VerifyTransaction(payment.PaymentReference)
-	if err != nil {
-		return "", err
+	var (
+		status, currency, rawResponse string
+		amountKobo                    int64
+		err                           error
+	)
+	if len(prefetched) > 0 && prefetched[0] != nil {
+		status = prefetched[0].status
+		amountKobo = prefetched[0].amountKobo
+		currency = prefetched[0].currency
+		rawResponse = prefetched[0].rawResponse
+	} else {
+		status, amountKobo, currency, rawResponse, err = h.PaystackService.VerifyTransaction(payment.PaymentReference)
+		if err != nil {
+			return "", err
+		}
 	}
 
 	// Compare in integer kobo, not as floats.
@@ -896,7 +1209,16 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 	// payment_succeed, $3 is TEXT from gateway_response and $4 is INTEGER from
 	// id, and each of those appears exactly once, so each has a single
 	// deduction and nothing to disagree with.
-	res, err := h.DB.Exec(
+	migration038Active := isMigration038Applied(h.DB)
+	migration039Active := isMigration039Applied(h.DB)
+
+	tx, err := h.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin payment reconciliation transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx,
 		`UPDATE payments
 		    SET payment_status = $1,
 		        payment_succeed = $2,
@@ -922,49 +1244,117 @@ func (h *PaymentHandler) reconcilePayment(payment models.Payment) (string, error
 		// Their result is the one that was recorded, so this call must not
 		// notify anyone -- it reports the status that actually won.
 		var settled string
-		if err := h.DB.QueryRow("SELECT payment_status FROM payments WHERE id = $1", payment.ID).Scan(&settled); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT payment_status FROM payments WHERE id = $1", payment.ID).Scan(&settled); err != nil {
 			return "", fmt.Errorf("re-read settled payment: %w", err)
 		}
 		return settled, nil
 	}
 
-	if succeeded && isMigration038Applied(h.DB) {
-		actualFee, _ := services.ParseVerifyFees(rawResponse)
+	if migration038Active {
+		var actualFee int64
+		if succeeded {
+			actualFee, err = services.ParseVerifyFees(rawResponse)
+			if err != nil {
+				return "", fmt.Errorf("parse gateway verification fees for %s: %w", payment.PaymentReference, err)
+			}
+		}
+
 		var mainShare, subShare int64
 		var feeBearer string
 		var splitEnabled bool
-		err := h.DB.QueryRow(`
-			SELECT split_enabled, main_account_share_kobo, subaccount_share_kobo, fee_bearer 
-			FROM payment_settlements WHERE payment_reference = $1
-		`, payment.PaymentReference).Scan(&splitEnabled, &mainShare, &subShare, &feeBearer)
-		if err == nil {
+		err := tx.QueryRowContext(ctx, `
+			SELECT split_enabled, main_account_share_kobo, subaccount_share_kobo, fee_bearer
+			FROM payment_settlements WHERE payment_id = $1
+		`, payment.ID).Scan(&splitEnabled, &mainShare, &subShare, &feeBearer)
+		if errors.Is(err, sql.ErrNoRows) {
+			var configVersion sql.NullString
+			if cfgErr := tx.QueryRowContext(ctx, `SELECT config_version FROM payments WHERE id = $1`, payment.ID).Scan(&configVersion); cfgErr != nil {
+				return "", fmt.Errorf("load payment config_version for %s: %w", payment.PaymentReference, cfgErr)
+			}
+			if !configVersion.Valid || configVersion.String != "legacy" {
+				return "", fmt.Errorf("load payment settlement for %s: %w", payment.PaymentReference, err)
+			}
+		} else if err != nil {
+			return "", fmt.Errorf("load payment settlement for %s: %w", payment.PaymentReference, err)
+		} else if succeeded {
 			var actualMainSettled, actualSubSettled int64
 			if splitEnabled {
-				// Invariant 3: Main account (school) receives 100% of principal
-				actualMainSettled = mainShare
-				actualSubSettled = subShare - actualFee
-				if actualSubSettled < 0 {
-					actualSubSettled = 0
+				if feeBearer == string(config.BearerSchoolAccount) {
+					// Under Paystack split settlement with bearer="account", Paystack
+					// deducts the gateway fee from the main account and settles subShare cleanly.
+					actualMainSettled = mainShare - actualFee
+					actualSubSettled = subShare
+				} else {
+					// Default single-subaccount split with bearer="subaccount": Paystack deducts
+					// the processing fee from the subaccount share, protecting mainShare.
+					actualMainSettled = mainShare
+					actualSubSettled = subShare - actualFee
+					if actualSubSettled < 0 {
+						// Paystack docs require subaccount share > fee and do not document a separate
+						// post-checkout overflow formula; preserve clamping and warn rather than guessing.
+						log.Printf("warning: gateway fee (%d kobo) exceeded subaccount share (%d kobo) for payment %s; clamping actual_sub_settled_kobo to 0", actualFee, subShare, payment.PaymentReference)
+						actualSubSettled = 0
+					}
 				}
 			} else {
-				if feeBearer == "account" {
+				if feeBearer == string(config.BearerSchoolAccount) {
 					actualMainSettled = mainShare - actualFee
 				} else {
 					actualMainSettled = mainShare
 				}
 				actualSubSettled = 0
 			}
-			_, _ = h.DB.Exec(`
-				UPDATE payment_settlements 
+
+			settlementRes, err := tx.ExecContext(ctx, `
+				UPDATE payment_settlements
 				SET actual_gateway_fee_kobo = $1,
 				    actual_main_settled_kobo = $2,
 				    actual_sub_settled_kobo = $3,
 				    settlement_status = 'settled',
 				    settled_at = NOW(),
 				    updated_at = NOW()
-				WHERE payment_reference = $4
-			`, actualFee, actualMainSettled, actualSubSettled, payment.PaymentReference)
+				WHERE payment_id = $4
+			`, actualFee, actualMainSettled, actualSubSettled, payment.ID)
+			if err != nil {
+				return "", fmt.Errorf("update payment settlement for %s: %w", payment.PaymentReference, err)
+			}
+			settlementRows, err := settlementRes.RowsAffected()
+			if err != nil {
+				return "", fmt.Errorf("check payment settlement update for %s: %w", payment.PaymentReference, err)
+			}
+			if settlementRows == 0 {
+				return "", fmt.Errorf("no payment settlement row updated for %s", payment.PaymentReference)
+			}
+		} else if newStatus == models.PaymentStatusFailed || newStatus == models.PaymentStatusAbandoned {
+			settlementRes, err := tx.ExecContext(ctx, `
+				UPDATE payment_settlements
+				SET settlement_status = 'failed',
+				    updated_at = NOW()
+				WHERE payment_id = $1
+				  AND settlement_status = 'pending'
+			`, payment.ID)
+			if err != nil {
+				return "", fmt.Errorf("retire payment settlement for %s: %w", payment.PaymentReference, err)
+			}
+			if _, err := settlementRes.RowsAffected(); err != nil {
+				return "", fmt.Errorf("check retired payment settlement for %s: %w", payment.PaymentReference, err)
+			}
 		}
+	}
+
+	if migration039Active || isMigration040Applied(h.DB) {
+		if err := h.finalizeReconciledInitLifecycle(ctx, tx, payment.ID, newStatus); err != nil {
+			return "", fmt.Errorf("finalize reconciled initialization state for %s: %w", payment.PaymentReference, err)
+		}
+	}
+	if isMigration040Applied(h.DB) && newStatus == models.PaymentStatusSuccess {
+		if err := h.finalizeReconciledAllocation040(ctx, tx, payment.ID); err != nil {
+			return "", fmt.Errorf("finalize reconciled allocation status for %s: %w", payment.PaymentReference, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit payment verification: %w", err)
 	}
 
 	// NO RECEIPT IS SENT HERE, and its absence is the point of this whole change.
@@ -1144,6 +1534,10 @@ func (h *PaymentHandler) UpdatePaymentStatus(w http.ResponseWriter, r *http.Requ
 	reason := strings.TrimSpace(req.Reason)
 	if len(reason) > 500 {
 		writeJSONError(w, http.StatusBadRequest, "The reason must be 500 characters or fewer.")
+		return
+	}
+	if isMigration040Applied(h.DB) {
+		h.updatePaymentStatus040(w, r, paymentID, userID, decision, reason)
 		return
 	}
 	result, err := h.DB.Exec(`

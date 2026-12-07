@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -113,6 +114,10 @@ func expectInitializeLookupsWithPending(mock sqlmock.Sqlmock, studentID string, 
 // what it does. Every attempt retires whatever came before it and then mints a
 // reference of its own.
 func expectPendingAttemptRetired(mock sqlmock.Sqlmock, studentID int) {
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)`).
+		WithArgs(fmt.Sprintf("pay_init:%d:1:2:tuition", studentID)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE payments SET payment_status = 'abandoned'`).
 		WithArgs(studentID, 1, 2, "tuition").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -131,6 +136,7 @@ func expectPendingAttemptInserted(mock sqlmock.Sqlmock, studentID int, amount fl
 		WithArgs(studentID, "RC-011", "JSS 1", "Ada Okoro", "Ada Okoro", amount,
 			captureString{into: captured}, "tuition", 1, 2).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 	return captured
 }
 
@@ -415,6 +421,10 @@ func TestASecondPayNowRetiresTheAttemptItSupersedes(t *testing.T) {
 	handler, mock := newInitializePaymentHandler(t, paystack)
 
 	expectInitializeLookups(mock, "11", 25000, 0)
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)`).
+		WithArgs("pay_init:11:1:2:tuition").
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE payments SET payment_status = 'abandoned'`).
 		WithArgs(11, 1, 2, "tuition").
 		WillReturnResult(sqlmock.NewResult(0, 1))

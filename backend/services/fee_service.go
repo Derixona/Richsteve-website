@@ -4,9 +4,23 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"school-backend/helpers"
 )
+
+var migration040Active atomic.Bool
+
+// SetMigration040Active sets whether Migration 040 semantics (normalized fee_type
+// matching, is_active filtering, and allocated_principal_kobo accounting) are active.
+func SetMigration040Active(active bool) {
+	migration040Active.Store(active)
+}
+
+// IsMigration040Active reports whether Migration 040 semantics are active.
+func IsMigration040Active() bool {
+	return migration040Active.Load()
+}
 
 // FeeService answers the one question a payment status is made of:
 // WHAT DOES THIS STUDENT STILL OWE?
@@ -148,12 +162,16 @@ func OutstandingForStudent(db *sql.DB, studentID int) (FeeBalance, error) {
 	// What is owed. fee_structures is keyed by class NAME through the classes
 	// table, matching how every other fee query in this codebase resolves it.
 	var due sql.NullFloat64
-	if err := db.QueryRow(`
+	dueQuery := `
 		SELECT SUM(fs.amount)
 		FROM fee_structures fs
 		JOIN classes c ON c.id = fs.class_id
 		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3
-	`, balance.ClassName, sessionID, termID).Scan(&due); err != nil {
+	`
+	if IsMigration040Active() {
+		dueQuery += ` AND fs.is_active = TRUE`
+	}
+	if err := db.QueryRow(dueQuery, balance.ClassName, sessionID, termID).Scan(&due); err != nil {
 		return balance, fmt.Errorf("sum fee structures: %w", err)
 	}
 	if due.Valid {
@@ -185,36 +203,45 @@ func OutstandingForStudent(db *sql.DB, studentID int) (FeeBalance, error) {
 	// payments that were made against a fee this student is actually being billed
 	// for", which is the only set TotalDue can be compared against -- see the file
 	// header for the defect that made this necessary.
-	//
-	// It cannot inflate the sum: fee_structures is UNIQUE on (class_id,
-	// session_id, term_id, fee_type) and classes.name is UNIQUE, so a payment row
-	// matches at most one fee structure and is counted at most once. That matters
-	// here in a way it would not in a display query -- a join that fanned out
-	// would multiply a family's payments by the number of fees their class is
-	// billed for and report them as having paid several times over.
-	//
-	// The fee type is matched as the case-sensitive string it is stored as, which
-	// is exactly how GetOutstandingFees and InitializePayment match it. A payment
-	// whose fee_type differs from a structure's by case or spacing is money
-	// recorded against a fee the student was never billed -- it shows in their
-	// history, and it does not settle the structure it resembles.
-	if err := db.QueryRow(`
-		SELECT COALESCE(SUM(p.amount_paid), 0)
-		FROM payments p
-		JOIN fee_structures fs
-		  ON fs.fee_type = p.fee_type
-		 AND fs.session_id = $2
-		 AND fs.term_id = $3
-		JOIN classes c
-		  ON c.id = fs.class_id
-		 AND c.name = $4
-		WHERE p.student_id = $1
-		  AND p.academic_session_id = $2
-		  AND p.term_id = $3
-		  AND p.payment_status = 'success'
-		  AND p.approval_status = 'approved'
-	`, studentID, sessionID, termID, balance.ClassName).Scan(&balance.TotalPaid); err != nil {
-		return balance, fmt.Errorf("sum payments: %w", err)
+	if IsMigration040Active() {
+		if err := db.QueryRow(`
+			SELECT COALESCE(SUM(p.allocated_principal_kobo), 0)::NUMERIC / 100.0
+			FROM payments p
+			JOIN fee_structures fs
+			  ON LOWER(BTRIM(fs.fee_type)) = LOWER(BTRIM(p.fee_type))
+			 AND fs.session_id = $2
+			 AND fs.term_id = $3
+			 AND fs.is_active = TRUE
+			JOIN classes c
+			  ON c.id = fs.class_id
+			 AND c.name = $4
+			WHERE p.student_id = $1
+			  AND p.academic_session_id = $2
+			  AND p.term_id = $3
+			  AND p.payment_status = 'success'
+			  AND p.approval_status = 'approved'
+		`, studentID, sessionID, termID, balance.ClassName).Scan(&balance.TotalPaid); err != nil {
+			return balance, fmt.Errorf("sum payments: %w", err)
+		}
+	} else {
+		if err := db.QueryRow(`
+			SELECT COALESCE(SUM(p.amount_paid), 0)
+			FROM payments p
+			JOIN fee_structures fs
+			  ON fs.fee_type = p.fee_type
+			 AND fs.session_id = $2
+			 AND fs.term_id = $3
+			JOIN classes c
+			  ON c.id = fs.class_id
+			 AND c.name = $4
+			WHERE p.student_id = $1
+			  AND p.academic_session_id = $2
+			  AND p.term_id = $3
+			  AND p.payment_status = 'success'
+			  AND p.approval_status = 'approved'
+		`, studentID, sessionID, termID, balance.ClassName).Scan(&balance.TotalPaid); err != nil {
+			return balance, fmt.Errorf("sum payments: %w", err)
+		}
 	}
 	balance.TotalPaid = RoundToTwoDecimals(balance.TotalPaid)
 

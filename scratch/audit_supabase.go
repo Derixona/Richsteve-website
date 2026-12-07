@@ -87,9 +87,9 @@ type AdminAccountSummary struct {
 }
 
 func main() {
-	db, err := database.OpenDB()
+	db, err := database.OpenRuntimeDB()
 	if err != nil {
-		log.Fatalf("OpenDB failed: %v", err)
+		log.Fatalf("OpenRuntimeDB failed: %v", err)
 	}
 	defer db.Close()
 

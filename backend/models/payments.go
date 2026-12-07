@@ -16,6 +16,29 @@ const (
 	PaymentStatusAbandoned = "abandoned"
 )
 
+// Payment initialization lifecycle states (Migration 039). Independent from
+// payment_status (gateway payment outcome) and approval_status (school review),
+// tracking the cross-instance initialization/lease/checkout-persistence phase.
+const (
+	PaymentInitInitializing = "initializing"
+	PaymentInitReady        = "ready"
+	PaymentInitFailed       = "init_failed"
+	PaymentInitUncertain    = "init_uncertain"
+	PaymentInitSuperseded   = "superseded"
+	PaymentInitManualReview = "manual_review_required"
+)
+
+// Principal allocation statuses (Migration 040).
+const (
+	PrincipalAllocUnallocated                 = "unallocated"
+	PrincipalAllocVerifiedAwaitingApproval    = "verified_awaiting_approval"
+	PrincipalAllocReconstructedAwaitingApp    = "reconstructed_awaiting_approval"
+	PrincipalAllocAllocatedVerified           = "allocated_verified"
+	PrincipalAllocReconstructedVerified       = "reconstructed_verified"
+	PrincipalAllocManualReconciliationReq     = "manual_reconciliation_required"
+	PrincipalAllocRejectedNoAllocation        = "rejected_no_allocation"
+)
+
 // Approval status values. approval_status is the school's own decision about a
 // verified payment, and it is deliberately a SEPARATE column from
 // payment_status rather than more values folded into it.
