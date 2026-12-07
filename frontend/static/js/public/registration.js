@@ -142,7 +142,7 @@ export function init() {
         progressFill.classList.toggle('complete', complete);
         show(progressMessage, complete ? el('span', { class: 'badge success' }, '✓ All required information has been completed.') : `Progress: ${percent}%`);
         progressNumber.textContent = `${percent}%`;
-        progressNumber.style.color = complete ? '#166534' : 'var(--navy)';
+        progressNumber.classList.toggle('is-complete', complete);
     }
     form.addEventListener('input', update);
     form.addEventListener('change', event => {

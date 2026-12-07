@@ -962,7 +962,7 @@ func TestPaystackCallbackIsBuiltFromTheCanonicalOriginOnly(t *testing.T) {
 	t.Setenv("APP_BASE_URL", "https://richsteveschool.com.ng/")
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, 25000)
+	expectPendingAttemptInserted(mock, 11, 25000, 25000, 0)
 	req := payNowRequest(t, "11")
 	req.Host = "evil.example"
 	req.Header.Set("X-Forwarded-Host", "evil.example")

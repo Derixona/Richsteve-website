@@ -54,13 +54,19 @@ const (
 )
 
 type Payment struct {
-	ID                int        `json:"id" db:"id"`
-	StudentID         int        `json:"student_id" db:"student_id"`
-	StudentRegNumber  string     `json:"student_reg_number" db:"student_reg_number"`
-	StudentClass      string     `json:"student_class" db:"student_class"`
-	StudentName       string     `json:"student_name" db:"student_name"`
-	PaidBy            string     `json:"paid_by" db:"paid_by"`
-	AmountPaid        float64    `json:"amount_paid" db:"amount_paid"`
+	ID               int     `json:"id" db:"id"`
+	StudentID        int     `json:"student_id" db:"student_id"`
+	StudentRegNumber string  `json:"student_reg_number" db:"student_reg_number"`
+	StudentClass     string  `json:"student_class" db:"student_class"`
+	StudentName      string  `json:"student_name" db:"student_name"`
+	PaidBy           string  `json:"paid_by" db:"paid_by"`
+	AmountPaid       float64 `json:"amount_paid" db:"amount_paid"`
+	// FeeAmount is the outstanding-fee portion of AmountPaid and ChargeAmount
+	// is the school payment charge portion (migration 038):
+	// AmountPaid = FeeAmount + ChargeAmount. Fee balances sum FeeAmount;
+	// Paystack reconciliation and money-received totals use AmountPaid.
+	FeeAmount         float64    `json:"fee_amount" db:"fee_amount"`
+	ChargeAmount      float64    `json:"charge_amount" db:"charge_amount"`
 	DatePaid          time.Time  `json:"date_paid" db:"date_paid"`
 	PaymentSucceed    bool       `json:"payment_succeed" db:"payment_succeed"`
 	PaymentMethod     string     `json:"payment_method" db:"payment_method"`

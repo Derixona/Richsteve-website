@@ -1,8 +1,8 @@
 # Render Deployment Configuration for Richsteve Academy (RCCU)
 #
 # Secrets are NOT declared with values here: sync: false makes Render ask for each
-# one in the dashboard and never overwrite it. See .env.production.example and
-# docs/production-remediation/14_RENDER_CONFIGURATION_REPORT.md.
+# one in the dashboard and never overwrite it. See backend/.env.production.example
+# and docs/DEPLOYMENT.md.
 #
 # The server refuses to start if a required value is missing or unsafe, or if a
 # database migration has not been applied. Render then keeps the previous instance
@@ -56,4 +56,8 @@ services:
       - key: PAYSTACK_SECRET_KEY
         sync: false
       - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      # School payment charge percentage (0 = no charge). Set in the Render
+      # dashboard; shown to families at checkout as its own line.
+      - key: PAYMENT_CHARGE_PERCENT
         sync: false

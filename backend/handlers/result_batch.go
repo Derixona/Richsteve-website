@@ -141,6 +141,10 @@ func (h *ResultHandler) SaveResultsBatch(w http.ResponseWriter, r *http.Request)
 			continue
 		}
 		seenSubjects[entry.SubjectID] = true
+		// Every subject in the batch must be one this teacher is assigned to
+		// teach in this class -- CA and exam alike. A teacher may hold several
+		// assignments; each distinct subject is checked, and class-teacher
+		// status does not substitute for an assignment.
 		if !h.requireAssignedSubject(w, r, teacherID, req.ClassID, entry.SubjectID) {
 			return
 		}

@@ -34,7 +34,7 @@
                 <li><strong>Previous Academic Record:</strong> Copy of the student’s most recent term report or transcript (PDF/JPEG/PNG).</li>
             </ul>
             <div class="notice" style="margin-top:24px">
-                <strong>Active Academic Session:</strong> {{if .Page.ActiveSession}}{{.Page.ActiveSession}}{{else}}Current Academic Session{{end}} · {{if .Page.RegistrationOpen}}<span style="color:#166534;font-weight:600">Online Applications are Currently OPEN</span>{{else}}<span style="color:#8e1717;font-weight:600">Applications are Temporarily Closed</span>{{end}}
+                <strong>Active Academic Session:</strong> {{if .Page.ActiveSession}}{{.Page.ActiveSession}}{{else}}Current Academic Session{{end}} · {{if .Page.RegistrationOpen}}<span class="admission-status-open">Online Applications are Currently OPEN</span>{{else}}<span class="admission-status-closed">Applications are Temporarily Closed</span>{{end}}
             </div>
             <div class="actions" style="margin-top:32px">
                 <a class="button" href="/apply">→ Apply Now Online</a><a class="button secondary" href="/contact">Inquire With Admissions Office</a>

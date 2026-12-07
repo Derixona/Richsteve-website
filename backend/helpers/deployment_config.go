@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -62,7 +63,46 @@ func RuntimeSchemaFallbackEnabled() bool {
 // previous instance serving -- which is the safe outcome for every problem here.
 // cloudinaryMissing comes from the services package, the one component allowed to
 // name the Cloudinary secret.
+// PaymentChargePercentValue reads the school's payment charge percentage from
+// PAYMENT_CHARGE_PERCENT. It is the one place that value is parsed, so the
+// payment handler (which applies it) and this validator (which refuses an
+// unsafe value at startup) cannot disagree about what was configured.
+//
+// Unset or empty means 0 (no charge) — the behaviour the school had before the
+// charge existed. An invalid value also reads as 0 here; in a deployed
+// environment ValidateDeploymentConfiguration refuses to start on one, so the
+// fallback is only ever reached in local development, where a typo should not
+// silently charge families a wrong amount.
+func PaymentChargePercentValue() float64 {
+	raw := strings.TrimSpace(os.Getenv("PAYMENT_CHARGE_PERCENT"))
+	if raw == "" {
+		return 0
+	}
+	pct, err := strconv.ParseFloat(raw, 64)
+	if err != nil || pct < 0 || pct > 100 {
+		return 0
+	}
+	return pct
+}
+
+// validatePaymentChargePercent reports a PAYMENT_CHARGE_PERCENT that is set
+// but is not a number between 0 and 100. An unset value is fine (no charge).
+func validatePaymentChargePercent() error {
+	raw := strings.TrimSpace(os.Getenv("PAYMENT_CHARGE_PERCENT"))
+	if raw == "" {
+		return nil
+	}
+	pct, err := strconv.ParseFloat(raw, 64)
+	if err != nil || pct < 0 || pct > 100 {
+		return errors.New("PAYMENT_CHARGE_PERCENT must be a number between 0 and 100 (for example 0 for no charge, or 2.5 for a 2.5% school payment charge)")
+	}
+	return nil
+}
+
 func ValidateDeploymentConfiguration(cloudinaryMissing []string) error {
+	if err := validatePaymentChargePercent(); err != nil {
+		return fmt.Errorf("refusing to start: %v", err)
+	}
 	env := AppEnv()
 	switch env {
 	case EnvDevelopment, EnvTest:

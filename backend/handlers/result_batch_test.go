@@ -155,7 +155,8 @@ func expectActiveSession(mock sqlmock.Sqlmock) {
 // expectTeacherAuthorized queues the two lookups authorizeScoreWrite makes for
 // each distinct subject in the batch: the caller must resolve to a real teachers
 // row with role = 'teacher', and must hold an assignment for that exact
-// (class, subject) pair.
+// (class, subject) pair. A teacher may be assigned several subjects; pass each
+// of the batch's subject IDs and each is queued here.
 //
 // Both are EXISTS queries against the same tables the handler reads, so these
 // expectations are also the record of what the authorization rule actually

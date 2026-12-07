@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"school-backend/helpers"
 	"school-backend/middleware"
-	"school-backend/models"
 	"strings"
 	"time"
 )
@@ -435,89 +434,7 @@ func sanitizeFilename(filename string) string {
 	return replacer.Replace(filename)
 }
 
-// GetTeacherProfile returns the teacher's profile information
-func (h *AdminSettingsHandler) GetTeacherProfile(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID == "" {
-		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
-		return
-	}
-
-	var teacher models.Teacher
-	if err := h.DB.QueryRow(
-		"SELECT id, full_name, email, phone_number, subject, employee_role, avatar_path FROM teachers WHERE id = $1",
-		userID,
-	).Scan(&teacher.ID, &teacher.FullName, &teacher.Email, &teacher.PhoneNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.AvatarPath); err != nil {
-		writeJSONError(w, http.StatusNotFound, "Teacher not found")
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(teacher)
-}
-
-// UpdateTeacherAvatar handles avatar upload for teachers
-func (h *AdminSettingsHandler) UpdateTeacherAvatar(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID == "" {
-		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
-		return
-	}
-
-	// Verify the user is a teacher
-	var teacherID int
-	if err := h.DB.QueryRow("SELECT id FROM teachers WHERE id = $1", userID).Scan(&teacherID); err != nil {
-		writeJSONError(w, http.StatusNotFound, "Teacher not found")
-		return
-	}
-
-	// Parse form
-	capAvatarUploadBody(w, r)
-	if err := r.ParseMultipartForm(maxAvatarUploadBytes); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "File too large or invalid form")
-		return
-	}
-
-	file, handler, err := r.FormFile("avatar")
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "No file provided")
-		return
-	}
-	defer file.Close()
-
-	// Validate file
-	if err := validateAvatarFile(file, handler.Filename); err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	// Generate safe filename
-	filename := fmt.Sprintf("teacher_%d_%d_%s", teacherID, time.Now().Unix(), sanitizeFilename(handler.Filename))
-
-	// StoreUpload decides the backing store; see upload_storage.go.
-	avatarPath, err := StoreUpload(r.Context(), "avatars", filename, file)
-	if err != nil {
-		log.Printf("teacher avatar upload failed for %d: %v", teacherID, err)
-		writeJSONError(w, http.StatusInternalServerError, "Failed to save file")
-		return
-	}
-
-	previousAvatar := currentAvatarPath(h.DB, "SELECT COALESCE(avatar_path, '') FROM teachers WHERE id = $1", teacherID)
-
-	// Update database with avatar path
-	if _, err := h.DB.Exec("UPDATE teachers SET avatar_path = $1 WHERE id = $2", avatarPath, teacherID); err != nil {
-		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
-		deleteUploadQuietly(r.Context(), avatarPath)
-		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
-		return
-	}
-	deleteUploadQuietly(r.Context(), previousAvatar)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message":     "Avatar updated successfully",
-		"avatar_path": avatarPath,
-	})
-}
+// NOTE (audit 2026-12-07): GetTeacherProfile and UpdateTeacherAvatar used to live here.
+// Neither was routed: teacher avatars go through TeacherHandler.UpdateAvatar
+// (/teacher/avatar, teachers.go), and teacher profiles are served by the teacher
+// list/detail endpoints. Removed as dead duplicate code.

@@ -338,8 +338,8 @@ func insertPayment(t *testing.T, db *sql.DB, studentID int, reference string) in
 	t.Helper()
 	var id int
 	err := db.QueryRow(`
-		INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, payment_status, payment_reference, approval_status)
-		VALUES ($1, 'R', 'Primary 1', 'Ada', 'Ada', 100, 'success', $2, 'pending') RETURNING id`, studentID, reference).Scan(&id)
+		INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, payment_status, payment_reference, approval_status)
+		VALUES ($1, 'R', 'Primary 1', 'Ada', 'Ada', 100, 100, 'success', $2, 'pending') RETURNING id`, studentID, reference).Scan(&id)
 	if err != nil {
 		t.Fatalf("seed payment: %v", err)
 	}

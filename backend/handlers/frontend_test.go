@@ -222,8 +222,12 @@ func TestSidebarMatchesTheRoleAndMarksTheCurrentPage(t *testing.T) {
 	if !strings.Contains(staff, `<a href="/admin-staff/dashboard" aria-current="page">Dashboard`) {
 		t.Error("current page is not marked")
 	}
-	teacher := render("/teacher/dashboard?view=ca", "teacher")
-	if !strings.Contains(teacher, `aria-current="page">Continuous Assessment`) {
+	// (The CA and Result Preparation sidebar entries were removed when those
+	// flows were consolidated into Score Entry; ?view=ca still resolves for
+	// old links -- see TestPortalViewsChooseTheirModules -- it is just no
+	// longer offered in the menu.)
+	teacher := render("/teacher/dashboard?view=attendance", "teacher")
+	if !strings.Contains(teacher, `aria-current="page">Attendance`) {
 		t.Error("?view= must mark its sidebar entry")
 	}
 }

@@ -25,3 +25,15 @@ frontend/static/uploads/
 !.env.example
 !.env.production.example
 !backend/.env.production.example
+
+# ---------------------------------------------------------------------------
+# Local tooling artifacts — never source (added 2026-12-07 with the history
+# purge; these paths previously entered history and had to be rewritten out)
+# ---------------------------------------------------------------------------
+/pgtest2/
+phase*-evidence/
+phase*-reports/
+Figma/
+*.deb
+.vscode/
+scratch/

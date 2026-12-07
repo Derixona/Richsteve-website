@@ -34,7 +34,7 @@ export function mountTeacherMyClass(container) {
                 el('td', null, s.class),
                 el('td', null, s.gender || '—'),
                 el('td', null, el('span', { class: `status-badge status-${s.status}` }, s.status)),
-                el('td', null, el('a', { href: `/teacher/ca?student_id=${s.id}`, class: 'table-action-link' }, 'Enter CA Score')))));
+                el('td', null, el('a', { href: '/teacher/score-entry', class: 'table-action-link' }, 'Enter Scores')))));
     }
     show(container, el('p', { role: 'status' }, 'Loading your assigned class roster…'));
     request('/teacher/my-class').then(result => {
@@ -122,92 +122,17 @@ export function mountTeacherAttendance(container) {
     load();
 }
 
-function openCAEntry(student, selectedClass) {
-    let subjects = [];
-    const scores = {};
-    const notices = contents(), body = contents();
-    const setNotice = (message, error) => show(notices, error ? ErrorNotice(error) : null, message ? Notice(message) : null);
-    async function saveScore(subject, input, button) {
-        setNotice();
-        input.disabled = button.disabled = true;
-        button.textContent = 'Saving…';
-        const score = scores[subject.subject_id] ?? 0;
-        try {
-            await request('/teacher/ca/save', 'POST', { student_id: student.id, class_id: selectedClass.id, subject_id: subject.subject_id, ca_score: score });
-            subject.ca_score = score;
-            subject.has_score = true;
-            setNotice(`CA score for ${subject.subject_name} saved successfully.`);
-        } catch (error) {
-            setNotice('', error.message || 'Failed to save CA score');
-        }
-        input.disabled = button.disabled = false;
-        button.textContent = 'Save';
-    }
-    function subjectCard(sub) {
-        const input = el('input', { id: `ca-score-${sub.subject_id}`, type: 'number', min: 0, max: 30, step: 0.5, disabled: !sub.is_editable, value: scores[sub.subject_id] ?? '', onInput: e => { scores[sub.subject_id] = parseFloat(e.target.value) || 0; } });
-        const button = sub.is_editable ? el('button', { type: 'button', class: 'save-ca-score-btn', onClick: () => saveScore(sub, input, button) }, 'Save') : null;
-        return el('div', { class: `subject-ca-card ${sub.is_editable ? 'editable' : 'readonly'}` },
-            el('div', { class: 'subject-info' }, el('strong', null, sub.subject_name), el('span', { class: 'permission-tag' }, sub.is_editable ? 'Editable' : 'Read Only')),
-            el('div', { class: 'subject-score-input-group' }, el('label', { for: `ca-score-${sub.subject_id}` }, 'CA Score (Max 30):'), input, button),
-            sub.entered_by ? el('small', { class: 'entered-by-text' }, `Recorded by: ${sub.entered_by}`) : null);
-    }
-    overlay('ca-entry-modal', 'ca-modal-title', (box, close) => {
-        box.append(
-            el('div', { class: 'day-modal-header' },
-                el('div', null, el('h4', { id: 'ca-modal-title' }, 'Student CA Score Entry'), el('p', { class: 'ca-student-sub' }, `${student.full_name} · `, el('code', null, student.reg_number), ` · ${selectedClass.name}`)),
-                el('button', { type: 'button', class: 'day-modal-close', 'aria-label': 'Close', onClick: close }, '✕')),
-            el('div', { class: 'ca-modal-body' }, notices, body));
-    });
-    show(body, el('p', { role: 'status' }, 'Loading subject continuous assessment entries…'));
-    request(`/teacher/ca/student-entry?student_id=${student.id}&class_id=${selectedClass.id}`).then(result => {
-        subjects = result.subjects || [];
-        for (const s of subjects) scores[s.subject_id] = s.ca_score;
-        show(body, el('div', { class: 'subjects-ca-list' }, subjects.map(subjectCard)));
-    }).catch(error => { show(body); setNotice('', error.message || 'Failed to load student subjects'); });
-}
-
+// CA entry lives on the Score Entry page now -- one place to enter marks,
+// with the class/subject pickers scoped to the teacher's assignments. This
+// mount stays only so old links/bookmarks to the CA page land somewhere
+// useful instead of a dead end. (The former per-student CA modal duplicated
+// the score sheet and let teachers file marks outside the batch save path.)
 export function mountTeacherCA(container) {
-    let classes = [], selected = null, students = [], loadingClasses = true, loadingStudents = false;
-    const errorHost = contents(), tilesHost = contents(), studentsHost = contents();
-    function paintTiles() {
-        show(tilesHost, loadingClasses ? el('p', { role: 'status' }, 'Loading configured classes…') : el('div', { class: 'class-cards-grid' }, classes.map(c =>
-            el('button', { type: 'button', class: `ca-class-tile ${selected?.id === c.id ? 'active' : ''}`, onClick: () => selectClass(c) },
-                el('span', { class: 'tile-title' }, c.name),
-                el('span', { class: 'tile-badge' }, `${c.student_count} Students`),
-                c.is_my_class ? el('span', { class: 'my-class-pill' }, 'My Class') : null,
-                c.has_subject_assignment ? el('span', { class: 'assigned-pill' }, 'Assigned Subject') : null))));
-    }
-    function paintStudents() {
-        if (!selected) { show(studentsHost); return; }
-        show(studentsHost, el('section', { class: 'card' },
-            el('div', { class: 'section-header-row' }, el('h3', null, `CONTINUOUS ASSESSMENT — Selected Class: ${selected.name}`), el('span', { class: 'badge' }, `${students.length} Students`)),
-            loadingStudents ? el('p', { role: 'status' }, 'Loading student list…') : students.length === 0 ? el('p', null, `No registered students found in ${selected.name}.`)
-                : el('div', { class: 'table-scroll' }, el('table', { class: 'ca-students-table', 'aria-label': `Students in ${selected.name}` },
-                    el('thead', null, el('tr', null, ['Student Name', 'Reg Number', 'Action'].map(h => el('th', null, h)))),
-                    el('tbody', null, students.map(s => el('tr', null, el('td', null, el('strong', null, s.full_name)), el('td', null, el('code', null, s.reg_number)),
-                        el('td', null, el('button', { type: 'button', class: 'enter-ca-btn secondary', onClick: () => openCAEntry(s, selected) }, 'Enter CA Score')))))))));
-    }
-    async function selectClass(c) {
-        selected = c;
-        loadingStudents = true;
-        show(errorHost);
-        paintTiles();
-        paintStudents();
-        try {
-            students = (await request(`/teacher/ca/students?class_id=${c.id}`)).students || [];
-        } catch (error) {
-            show(errorHost, ErrorNotice(error.message || 'Failed to load class students'));
-        }
-        loadingStudents = false;
-        paintStudents();
-    }
     show(container, el('div', { class: 'stack' },
-        banner('CONTINUOUS ASSESSMENT (CA) MANAGEMENT', 'Select a class to record or review continuous assessment scores.'),
-        errorHost,
-        el('section', { class: 'card' }, el('h3', null, 'Select Class'), tilesHost),
-        studentsHost));
-    paintTiles();
-    request('/teacher/ca/classes').then(result => { classes = result || []; }).catch(error => show(errorHost, ErrorNotice(error.message || 'Failed to load classes'))).finally(() => { loadingClasses = false; paintTiles(); });
+        banner('CONTINUOUS ASSESSMENT (CA)', 'CA marks are entered on the Score Entry page, for your assigned class and subject only.'),
+        el('section', { class: 'card' },
+            el('p', null, 'Open Score Entry, choose your assigned class and subject, and enter the CA marks. Saves are confirmed by the school server before they count.'),
+            el('div', { class: 'form-submit-row', style: { marginTop: '20px' } }, el('a', { href: '/teacher/score-entry', class: 'primary-gold-btn' }, 'Go to Score Entry →')))));
 }
 
 export function mountTeacherCAReview(container) {
@@ -225,7 +150,7 @@ export function mountTeacherCAReview(container) {
                     el('tbody', null, active.records.map(rec => el('tr', null,
                         el('td', null, el('strong', null, rec.full_name)), el('td', null, el('code', null, rec.reg_number)), el('td', null, el('strong', null, rec.ca_score)),
                         el('td', null, rec.exam_score || '—'), el('td', null, rec.total_score || '—'), el('td', null, el('span', { class: 'grade-badge' }, rec.grade || '—')), el('td', null, rec.entered_by),
-                        el('td', null, el('a', { href: `/teacher/result-prep?student_id=${rec.student_id}&subject=${encodeURIComponent(selected)}`, class: 'send-to-result-link' }, 'Send to Result Sheet →'))))))));
+                        el('td', null, el('a', { href: '/teacher/score-entry', class: 'send-to-result-link' }, 'Open Score Entry →'))))))));
     }
     show(container, el('div', { class: 'stack' },
         el('div', { class: 'section-header-banner' }, el('div', null, headline, el('p', null, 'Review continuous assessment marks submitted by subject teachers, categorized by subject.'))),
@@ -238,13 +163,22 @@ export function mountTeacherCAReview(container) {
     }).catch(error => show(errorHost, ErrorNotice(error.message || 'Failed to load class CA review'))).finally(() => { loading = false; paint(); });
 }
 
+// Result preparation is score entry plus publication, both on their own pages:
+// assigned subject teachers enter CA and exam marks on Score Entry (a class
+// teacher assigned a subject enters that subject's marks there too), the
+// class teacher reviews the CA sheet under Class CA Review, then publishes.
+// This mount replaces a former stub that fetched nothing and only linked
+// onward; it now says so plainly and links to the real steps.
 export function mountTeacherResultPrep(container) {
     show(container, el('div', { class: 'stack' },
-        banner('RESULT SHEET PREPARATION', 'Review imported CA components, examination scores, and calculated term totals.'),
+        banner('RESULT PREPARATION', 'Marks are entered by assigned subject teachers on Score Entry; check the CA sheet, then publish.'),
         el('section', { class: 'card' },
-            el('h3', null, 'Prepared Class Results (Drafts)'),
-            el('p', null, 'Saving prepared result sheets creates drafts for administrative verification and ranking. Results are not visible to students or parents until explicitly released via ', el('strong', null, 'Publish Results'), '.'),
-            el('div', { class: 'form-submit-row', style: { marginTop: '20px' } }, el('a', { href: '/teacher/publish-results', class: 'primary-gold-btn' }, 'Go to Publish Results →')))));
+            el('h3', null, 'Prepare your class results'),
+            el('p', null, 'Each subject\'s assigned teacher enters its CA and exam marks on Score Entry — including you, for any subject you are assigned to teach. As class teacher, review all marks under Class CA Review and publish when the sheet is complete. Nothing is visible to students or parents until you publish.'),
+            el('div', { class: 'form-submit-row', style: { marginTop: '20px' } },
+                el('a', { href: '/teacher/score-entry', class: 'primary-gold-btn' }, 'Open Score Entry →'),
+                el('a', { href: '/teacher/ca-review', class: 'secondary-action-btn' }, 'Review Class CA →'),
+                el('a', { href: '/teacher/publish-results', class: 'secondary-action-btn' }, 'Publish Results →')))));
 }
 
 export function mountTeacherPublishResults(container) {
@@ -252,14 +186,14 @@ export function mountTeacherPublishResults(container) {
     const noticeHost = contents(), checklist = el('ul', { class: 'requirements-checklist', style: { margin: '16px 0' } }), subtitle = el('p'), publishHost = el('div', { class: 'form-submit-row' });
     const setNotice = (message, error) => show(noticeHost, error ? ErrorNotice(error) : null, message ? Notice(message) : null);
     const item = (...children) => el('li', null, el('span', { class: 'check-icon', 'aria-hidden': 'true' }, '✓'), ' ', ...children);
+    const plainItem = (...children) => el('li', null, ...children);
     function paint() {
         subtitle.textContent = `Authorize and release official term results for ${className || 'your assigned class'}.`;
         show(checklist,
             item('Assigned Class: ', el('strong', null, className || 'Loading…')),
             item('Academic Session: ', el('strong', null, sessionName || 'Loading…')),
             item('Academic Term: ', el('strong', null, termName || 'Loading…')),
-            item('All Continuous Assessment components imported'),
-            item('Student score calculations finalized'));
+            plainItem('Before publishing, check Class CA Review for your class and confirm every subject\'s CA and exam marks are entered on Score Entry by its assigned teacher. Publishing cannot be undone from here.'));
         show(publishHost, createActionButton({ type: 'button', className: 'primary-gold-btn', text: `Publish Results for ${className}`, disabled: publishing || !classID || !sessionID || !termID, onClick: askToPublish }));
     }
     function askToPublish() {

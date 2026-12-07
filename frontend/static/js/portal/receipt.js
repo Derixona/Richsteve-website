@@ -31,6 +31,9 @@ const metaRow = (label, value, valueNode = 'span', valueClass = 'meta-val') => e
 export function OfficialPaymentReceipt({ payment, onClose, showActions = true }) {
     const p = payment;
     const feeType = p.fee_type || 'School Fees';
+    const chargeAmount = Number(p.charge_amount || 0);
+    const hasCharge = chargeAmount > 0 && Number(p.fee_amount || 0) > 0;
+    const feeAmount = hasCharge ? Number(p.fee_amount) : Number(p.amount_paid);
     const reference = p.payment_reference || '';
     const approved = p.payment_status === 'success' && p.approval_status === 'approved';
     const paidOn = new Date(p.date_paid).toLocaleString('en-NG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
@@ -77,7 +80,13 @@ export function OfficialPaymentReceipt({ payment, onClose, showActions = true })
                         el('td', null, el('strong', null, feeType), el('br'), el('small', { style: { color: '#64748b' } }, 'Authorized payment credited to student balance')),
                         el('td', { style: { textAlign: 'center' } }, p.payment_method || 'Online'),
                         el('td', { style: { textAlign: 'center' } }, el('span', { class: 'badge-approved-tag' }, 'APPROVED')),
-                        el('td', { style: { textAlign: 'right', fontWeight: 'bold' } }, naira(p.amount_paid)))))),
+                        el('td', { style: { textAlign: 'right', fontWeight: 'bold' } }, naira(feeAmount))),
+                    hasCharge ? el('tr', null,
+                        el('td', { style: { textAlign: 'center' } }, '2'),
+                        el('td', null, el('strong', null, 'School payment charge'), el('br'), el('small', { style: { color: '#64748b' } }, 'The school\'s own charge for paying online — separate from Paystack\'s processing fee')),
+                        el('td', { style: { textAlign: 'center' } }, p.payment_method || 'Online'),
+                        el('td', { style: { textAlign: 'center' } }, el('span', { class: 'badge-approved-tag' }, 'APPROVED')),
+                        el('td', { style: { textAlign: 'right', fontWeight: 'bold' } }, naira(chargeAmount))) : null))),
                 el('section', { class: 'receipt-amount-highlight-card' },
                     el('div', { class: 'amount-figures-wrap' }, el('span', { class: 'amount-lbl' }, 'TOTAL AMOUNT PAID:'), el('span', { class: 'amount-large' }, naira(p.amount_paid))),
                     el('div', { class: 'amount-words-wrap' }, el('span', { class: 'amount-words-lbl' }, 'Amount in Words:'), el('strong', { class: 'amount-words-text' }, nairaInWords(p.amount_paid)))),

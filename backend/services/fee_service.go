@@ -193,13 +193,20 @@ func OutstandingForStudent(db *sql.DB, studentID int) (FeeBalance, error) {
 	// would multiply a family's payments by the number of fees their class is
 	// billed for and report them as having paid several times over.
 	//
+	// fee_amount, NOT amount_paid, is summed (migration 038): amount_paid is
+	// the total the family paid on Paystack including the school's payment
+	// charge, and counting the charge towards the fee would let a charge
+	// settle a fee it was never part of. Rows written before migration 038
+	// were backfilled with fee_amount = amount_paid and charge 0, which was
+	// true at the time because no charge existed then.
+	//
 	// The fee type is matched as the case-sensitive string it is stored as, which
 	// is exactly how GetOutstandingFees and InitializePayment match it. A payment
 	// whose fee_type differs from a structure's by case or spacing is money
 	// recorded against a fee the student was never billed -- it shows in their
 	// history, and it does not settle the structure it resembles.
 	if err := db.QueryRow(`
-		SELECT COALESCE(SUM(p.amount_paid), 0)
+		SELECT COALESCE(SUM(p.fee_amount), 0)
 		FROM payments p
 		JOIN fee_structures fs
 		  ON fs.fee_type = p.fee_type

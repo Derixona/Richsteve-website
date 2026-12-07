@@ -67,11 +67,9 @@ var paymentRefSeq atomic.Uint64
 // from what it settles to the school under the school's agreement with
 // Paystack, and nothing in this file models, adds or predicts that.
 //
-// CURRENT VALUE: 0 -- the school does not charge one today. Zero is therefore
-// the behaviour this application already had before this constant existed: a
-// family is asked for exactly the outstanding fee. It is written as a named,
-// documented constant rather than left implicit so that introducing a charge,
-// or changing one, is an edit to this one line and nothing else.
+// CURRENT VALUE: PAYMENT_CHARGE_PERCENT, defaulting to 0 -- no charge --
+// which is the behaviour this application had before the charge existed: a
+// family is asked for exactly the outstanding fee.
 //
 // HOW IT IS APPLIED. Once this is non-zero the charge is computed on the
 // SERVER, added exactly once, stored on the payment row as the amount the
@@ -82,7 +80,12 @@ var paymentRefSeq atomic.Uint64
 // RAISING IT. Set it to the percentage the school wants, e.g. 2.5 for two and
 // a half percent. It applies to payments initialized after the change; rows
 // already written keep the amount they were created with.
-const PaymentChargePercent = 0.0
+// The percentage itself is configured by PAYMENT_CHARGE_PERCENT (see
+// helpers.PaymentChargePercentValue, the one parser) so the school can change
+// it by configuration instead of a rebuild. Unset means 0: no charge.
+func paymentChargePercent() float64 {
+	return helpers.PaymentChargePercentValue()
+}
 
 // chargeOn returns the school's charge on a base amount, for a given percentage.
 //
@@ -121,7 +124,7 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 	//
 	// See migration 022: payment_status is the gateway's answer, approval_status
 	// is the school's, and only success + approved is money received.
-	query := "SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_status, approval_status, approved_by, approved_at FROM payments"
+	query := "SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_status, approval_status, approved_by, approved_at FROM payments"
 	var args []interface{}
 	switch role {
 	case "admin", "staff":
@@ -143,7 +146,7 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 	payments := make([]models.Payment, 0)
 	for rows.Next() {
 		var payment models.Payment
-		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
+		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.FeeAmount, &payment.ChargeAmount, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan payment")
 			return
 		}
@@ -178,7 +181,7 @@ func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 	// which reads as "this payment has no state" rather than "this endpoint did
 	// not fetch it".
 	var payment models.Payment
-	if err := h.DB.QueryRow("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_status, approval_status, COALESCE(approved_by, ''), approved_at FROM payments WHERE id = $1", studentID).Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
+	if err := h.DB.QueryRow("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_status, approval_status, COALESCE(approved_by, ''), approved_at FROM payments WHERE id = $1", studentID).Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.FeeAmount, &payment.ChargeAmount, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
 		http.Error(w, "Payment details not found", http.StatusNotFound)
 		return
 	}
@@ -202,6 +205,14 @@ type outstandingFee struct {
 	Outstanding float64 `json:"outstanding"`
 	SessionID   int     `json:"academic_session_id"`
 	TermID      int     `json:"term_id"`
+	// ChargeAmount is the school payment charge on this fee's outstanding
+	// balance at the configured percentage, and PayableTotal is
+	// Outstanding + ChargeAmount: what "Pay Now" will actually ask for. They
+	// are computed here, server-side, so the page can show the family the
+	// breakdown BEFORE checkout instead of surprising them with it on
+	// Paystack's page. The browser never computes them.
+	ChargeAmount float64 `json:"charge_amount"`
+	PayableTotal float64 `json:"payable_total"`
 	// PendingApproval is how much of this fee is covered by payments Paystack
 	// has confirmed but the school has not yet approved. It is reported so the
 	// page can say so, and it is deliberately NOT added to AmountPaid: money
@@ -274,18 +285,24 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		// rejected payment is 'success' + 'rejected' and likewise does not
 		// count, so the fee stays payable.
 		if err := h.DB.QueryRow(
-			"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
+			"SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
 			studentDBID, sessionID, termID, fee.FeeType,
 		).Scan(&paid); err != nil {
 			log.Printf("Error summing payments for fee %q: %v", fee.FeeType, err)
 			writeJSONError(w, http.StatusInternalServerError, "Unable to calculate your fee balance. Please try again.")
 			return
 		}
-		fee.AmountPaid = paid
-		fee.Outstanding = fee.AmountDue - paid
+		fee.AmountPaid = services.RoundToTwoDecimals(paid)
+		fee.Outstanding = services.RoundToTwoDecimals(fee.AmountDue - paid)
 		if fee.Outstanding < 0 {
 			fee.Outstanding = 0
 		}
+		// What Pay Now will ask for on this fee: the outstanding balance plus
+		// the school's charge on it. Computed with the same helpers
+		// InitializePayment uses, so the figure shown before checkout and the
+		// figure sent to Paystack cannot disagree.
+		fee.ChargeAmount = chargeOn(fee.Outstanding, paymentChargePercent())
+		fee.PayableTotal = payableTotal(fee.Outstanding, paymentChargePercent())
 
 		// What is sitting with the office. Reported separately, never added to
 		// AmountPaid -- see the field's own note. A failure here is logged and
@@ -294,7 +311,7 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		// they came for.
 		var pending float64
 		if err := h.DB.QueryRow(
-			"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
+			"SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
 			studentDBID, sessionID, termID, fee.FeeType,
 		).Scan(&pending); err != nil {
 			log.Printf("Error summing payments awaiting approval for fee %q: %v", fee.FeeType, err)
@@ -318,12 +335,14 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 	// decided "Paid" from the mere absence of a pending payment -- so a student
 	// who had paid nothing at all showed as Paid. The rule now lives in one
 	// place and this endpoint and the dashboard both read it.
-	totalDue, totalPaid, totalPending := 0.0, 0.0, 0.0
+	totalDue, totalPaid, totalPending, totalCharge := 0.0, 0.0, 0.0, 0.0
 	for _, fee := range fees {
 		totalDue += fee.AmountDue
 		totalPaid += fee.AmountPaid
 		totalPending += fee.PendingApproval
+		totalCharge += fee.ChargeAmount
 	}
+	totalCharge = services.RoundToTwoDecimals(totalCharge)
 	feeStatus, outstanding := services.StatusForTotals(totalDue, totalPaid)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -348,6 +367,14 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 		"total_paid":             services.RoundToTwoDecimals(totalPaid),
 		"total_pending_approval": services.RoundToTwoDecimals(totalPending),
 		"outstanding":            outstanding,
+		// The school payment charge breakdown, so the page can show the family
+		// exactly what Pay Now adds and why, before checkout. total_payable is
+		// outstanding + total_charge; per-fee charge_amount/payable_total in
+		// the fees list above are the same figures per fee, and the total is
+		// their sum, so the breakdown always adds up on screen.
+		"payment_charge_percent": paymentChargePercent(),
+		"total_charge":           totalCharge,
+		"total_payable":          services.RoundToTwoDecimals(outstanding + totalCharge),
 	})
 }
 
@@ -428,14 +455,14 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 
 	var alreadyPaid float64
 	if err := h.DB.QueryRow(
-		"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
+		"SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
 		studentDBID, sessionID, termID, req.FeeType,
 	).Scan(&alreadyPaid); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check existing payments")
 		return
 	}
 
-	outstanding := amountDue - alreadyPaid
+	outstanding := services.RoundToTwoDecimals(amountDue - alreadyPaid)
 	if outstanding <= 0 {
 		writeJSONError(w, http.StatusBadRequest, "There is nothing outstanding for this fee")
 		return
@@ -460,7 +487,7 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// being special-cased.
 	var awaitingApproval float64
 	if err := h.DB.QueryRow(
-		"SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
+		"SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
 		studentDBID, sessionID, termID, req.FeeType,
 	).Scan(&awaitingApproval); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to check existing payments")
@@ -474,10 +501,15 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	}
 
 	// What the family is actually asked to pay: the outstanding fee plus the
-	// school's own charge (see PaymentChargePercent). Computed once, here, from
+	// school's own charge (see paymentChargePercent). Computed once, here, from
 	// the fee structure in the database -- the request body carries only a fee
-	// type, and there is no amount in it to trust or to ignore.
-	total := payableTotal(outstanding, PaymentChargePercent)
+	// type, and there is no amount in it to trust or to ignore. The two parts
+	// are kept separate as well as summed: feeAmount settles the fee and
+	// chargeAmount is the school's charge, so a later balance sum over
+	// fee_amount can never count the charge as fee money (migration 038).
+	percent := paymentChargePercent()
+	chargeAmount := chargeOn(outstanding, percent)
+	total := payableTotal(outstanding, percent)
 
 	// EVERY ATTEMPT GETS A REFERENCE OF ITS OWN.
 	//
@@ -506,10 +538,14 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// move the row to 'success' if Paystack later confirms the money moved (see
 	// the note there). Retiring a row therefore cannot lose a payment a student
 	// actually made. It only stops that row counting as the live attempt.
-	if _, err := h.DB.Exec(
-		"UPDATE payments SET payment_status = 'abandoned' WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'pending'",
-		studentDBID, sessionID, termID, req.FeeType,
-	); err != nil {
+	retirePendingAttempts := func() error {
+		_, err := h.DB.Exec(
+			"UPDATE payments SET payment_status = 'abandoned' WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'pending'",
+			studentDBID, sessionID, termID, req.FeeType,
+		)
+		return err
+	}
+	if err := retirePendingAttempts(); err != nil {
 		log.Printf("failed to retire the superseded pending payments for student %d: %v", studentDBID, err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
 		return
@@ -529,15 +565,39 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	// Starting it at 'pending' means the only way a row can ever become
 	// 'approved' is the Main Admin putting it there.
 
-	if _, err := h.DB.Exec(
-		"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack')",
-		studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID,
-	); err != nil {
-		log.Printf("failed to create pending payment for student %d: %v", studentDBID, err)
-		writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
-		return
+	insertPendingAttempt := func() error {
+		_, err := h.DB.Exec(
+			"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, $11, $12, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack')",
+			studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID, outstanding, chargeAmount,
+		)
+		return err
 	}
-
+	if err := insertPendingAttempt(); err != nil {
+		// SQLSTATE 23505 here is the one-pending-attempt index (migration
+		// 039) refusing a SECOND live attempt for this fee: a double click or
+		// a second tab won the race between the retire above and this
+		// insert. Retire the winner and retry once -- reconcilePayment can
+		// still revive an abandoned row if Paystack confirms that money
+		// moved, so retiring it cannot lose a payment, it only hands the
+		// single live-attempt slot to this request. Any other error, or a
+		// second failure, is a plain 500 as before.
+		if !strings.Contains(err.Error(), "23505") {
+			log.Printf("failed to create pending payment for student %d: %v", studentDBID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
+		}
+		log.Printf("pending attempt race for student %d fee %q: retiring the competing attempt and retrying once", studentDBID, req.FeeType)
+		if rerr := retirePendingAttempts(); rerr != nil {
+			log.Printf("failed to retire the competing pending payment for student %d: %v", studentDBID, rerr)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
+		}
+		if err := insertPendingAttempt(); err != nil {
+			log.Printf("failed to create pending payment for student %d after race retry: %v", studentDBID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start payment")
+			return
+		}
+	}
 
 	// Round rather than truncate when converting to kobo, and use the shared
 	// conversion so this amount and the one VerifyPayment checks against are
@@ -593,8 +653,14 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		// amount back.
 		"amount":      total,
 		"amount_kobo": amountKobo,
-		"email":       studentEmail,
-		"public_key":  strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
+		// The breakdown behind "amount", so the page can show the family --
+		// and the school's records can state -- what was fee and what was the
+		// school's charge. amount is outstanding + payment_charge, always.
+		"outstanding":            outstanding,
+		"payment_charge_percent": percent,
+		"payment_charge":         chargeAmount,
+		"email":                  studentEmail,
+		"public_key":             strings.TrimSpace(os.Getenv("PAYSTACK_PUBLIC_KEY")),
 	})
 }
 

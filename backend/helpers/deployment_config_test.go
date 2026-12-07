@@ -158,3 +158,49 @@ func TestPublicBaseURL(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// TestPaymentChargePercentValidation pins the configuration contract for the
+// school payment charge: unset/empty is fine (no charge), a number in
+// [0, 100] is fine, and anything else -- a typo like "2,5", a negative value,
+// or a percentage over 100 -- refuses startup in a deployed environment
+// rather than silently charging families a wrong amount.
+func TestPaymentChargePercentValidation(t *testing.T) {
+	cases := []struct {
+		value string
+		valid bool
+	}{
+		{"", true},
+		{"0", true},
+		{"2.5", true},
+		{"100", true},
+		{"2,5", false},
+		{"-1", false},
+		{"101", false},
+		{"abc", false},
+	}
+	for _, tc := range cases {
+		t.Run("PAYMENT_CHARGE_PERCENT="+tc.value, func(t *testing.T) {
+			t.Setenv("PAYMENT_CHARGE_PERCENT", tc.value)
+			err := validatePaymentChargePercent()
+			if tc.valid && err != nil {
+				t.Errorf("value %q rejected: %v", tc.value, err)
+			}
+			if !tc.valid && err == nil {
+				t.Errorf("value %q accepted, want refusal", tc.value)
+			}
+			if tc.valid && tc.value != "" {
+				// The parser the payment handler uses must agree.
+				want := 0.0
+				switch tc.value {
+				case "2.5":
+					want = 2.5
+				case "100":
+					want = 100
+				}
+				if got := PaymentChargePercentValue(); got != want {
+					t.Errorf("PaymentChargePercentValue() = %v, want %v", got, want)
+				}
+			}
+		})
+	}
+}

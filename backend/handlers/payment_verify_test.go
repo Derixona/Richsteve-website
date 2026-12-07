@@ -452,7 +452,7 @@ func TestThePopupIsOpenedWithTheServersAccessCodeAndAmount(t *testing.T) {
 
 	expectInitializeLookups(mock, "11", 25000, 0)
 	expectPendingAttemptRetired(mock, 11)
-	expectPendingAttemptInserted(mock, 11, payableTotal(25000, PaymentChargePercent))
+	expectPendingAttemptInserted(mock, 11, payableTotal(25000, paymentChargePercent()), 25000, chargeOn(25000, paymentChargePercent()))
 
 	rec := httptest.NewRecorder()
 	handler.InitializePayment(rec, payNowRequest(t, "11"))

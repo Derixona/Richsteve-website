@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,6 +27,12 @@ type paymentExportRecord struct {
 	StudentName      string
 	PaidBy           string
 	AmountPaid       float64
+	// FeeAmount and ChargeAmount split AmountPaid (migration 038): the fee
+	// portion that settles the student's fee, and the school payment charge
+	// portion. Both are exported so the bursar's sheet reconciles by parts,
+	// not just by total.
+	FeeAmount        float64
+	ChargeAmount     float64
 	DatePaid         time.Time
 	PaymentMethod    string
 	ApprovedBy       string
@@ -91,6 +98,8 @@ func (h *PaymentHandler) ExportApprovedPayments(w http.ResponseWriter, r *http.R
 			COALESCE(p.student_name, ''),
 			COALESCE(p.paid_by, ''),
 			p.amount_paid,
+			p.fee_amount,
+			p.charge_amount,
 			p.date_paid,
 			COALESCE(p.payment_method, ''),
 			COALESCE(p.approved_by, ''),
@@ -173,7 +182,10 @@ func (h *PaymentHandler) ExportApprovedPayments(w http.ResponseWriter, r *http.R
 	// 4. Query Database
 	rows, err := h.DB.Query(query, args...)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Database query error: %v", err))
+		// Logged, not returned: a driver error can name tables, columns and
+		// values, and an export response body is not the place for the schema.
+		log.Printf("payment export query failed: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "The payment export could not be prepared. Please try again.")
 		return
 	}
 	defer rows.Close()
@@ -190,6 +202,8 @@ func (h *PaymentHandler) ExportApprovedPayments(w http.ResponseWriter, r *http.R
 			&rec.StudentName,
 			&rec.PaidBy,
 			&rec.AmountPaid,
+			&rec.FeeAmount,
+			&rec.ChargeAmount,
 			&rec.DatePaid,
 			&rec.PaymentMethod,
 			&rec.ApprovedBy,
@@ -202,7 +216,8 @@ func (h *PaymentHandler) ExportApprovedPayments(w http.ResponseWriter, r *http.R
 			&rec.AcademicSession,
 			&rec.AcademicTerm,
 		); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Error scanning payment record: %v", err))
+			log.Printf("payment export scan failed: %v", err)
+			writeJSONError(w, http.StatusInternalServerError, "The payment export could not be prepared. Please try again.")
 			return
 		}
 		if approvedAt.Valid {
@@ -212,7 +227,8 @@ func (h *PaymentHandler) ExportApprovedPayments(w http.ResponseWriter, r *http.R
 	}
 
 	if err := rows.Err(); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Error reading payment records: %v", err))
+		log.Printf("payment export read failed: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "The payment export could not be prepared. Please try again.")
 		return
 	}
 
@@ -229,6 +245,8 @@ func (h *PaymentHandler) ExportApprovedPayments(w http.ResponseWriter, r *http.R
 		"Payment Date",
 		"Payment Time",
 		"Payment Method",
+		"Fee Amount",
+		"School Payment Charge",
 		"Amount Paid",
 		"Payment Status",
 		"Payment Reference",
@@ -362,6 +380,8 @@ func formatExportCSVRow(rec paymentExportRecord, loc *time.Location, photoRef st
 	}
 
 	amountStr := fmt.Sprintf("%.2f", rec.AmountPaid)
+	feeAmountStr := fmt.Sprintf("%.2f", rec.FeeAmount)
+	chargeAmountStr := fmt.Sprintf("%.2f", rec.ChargeAmount)
 
 	statusStr := "Approved"
 	if rec.ApprovalStatus == "approved" {
@@ -378,6 +398,8 @@ func formatExportCSVRow(rec paymentExportRecord, loc *time.Location, photoRef st
 		sanitizeCSVCell(paymentDate),
 		sanitizeCSVCell(paymentClock),
 		sanitizeCSVCell(method),
+		sanitizeCSVCell(feeAmountStr),
+		sanitizeCSVCell(chargeAmountStr),
 		sanitizeCSVCell(amountStr),
 		sanitizeCSVCell(statusStr),
 		sanitizeCSVCell(rec.PaymentReference),

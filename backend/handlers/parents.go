@@ -22,146 +22,10 @@ type ParentHandler struct {
 	DB *sql.DB
 }
 
-// GetParentDashboard loads the logged-in parent's dashboard data and the matching child's records.
-// It receives the authenticated user ID from the request context and returns the parent, child,
-// recent results, and payment history in one response.
-//
-// NOT ROUTED. Nothing serves this handler, and it has been verified rather than
-// assumed: it is registered on no route in main.go (the /parent/* registrations
-// there are register, all, avatar, {id} for GET and DELETE, {id}/children,
-// link-child and unlink-child), it is called by no other code anywhere in the
-// repository, and there is no dynamic dispatch that could reach it -- one router
-// is built, and no handler is held in a map, a slice or a reflect.Value.
-// /parent/dashboard is a PAGE route, served by PageHandler.ParentDashboard,
-// which renders frontend/templates/parent/dashboard.html from
-// parentDashboardView; no parent template makes an API call at all.
-//
-// The parent's own money figures do not come from here either. They come from
-// services.OutstandingForStudent, which sums payments WHERE
-// payment_status = 'success' AND approval_status = 'approved' -- the same rule
-// every balance in the application uses.
-//
-// BEFORE THIS IS EVER WIRED UP, its payments query below needs the same fix
-// PaymentHandler.GetAllPayment needed: it selects payment_succeed and does not
-// select payment_status or approval_status, so its rows carry the gateway's
-// answer and no way to tell a payment the school has accepted from one still
-// waiting on the office, or one it refused. A client reading that list can only
-// fall back to payment_succeed, which is how a settled-but-unapproved payment
-// came to be displayed as paid in the first place.
-//
-// It is left as it is rather than fixed because it is unreachable: changing the
-// query would alter no behaviour today, and an edit to a handler nothing calls
-// is not a fix -- it is a second place for the rule to go stale. Wiring it up is
-// the change that makes it live, and that change has to bring the two columns
-// with it.
-func (h *ParentHandler) GetParentDashboard(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID == "" {
-		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
-		return
-	}
-
-	var parent models.Parent
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at FROM parents WHERE id = $1", userID).Scan(
-		&parent.ID,
-		&parent.FullName,
-		&parent.PhoneNumber,
-		&parent.Email,
-		&parent.UserName,
-		&parent.PasswordHashed,
-		&parent.IsFirstLogin,
-		&parent.Role,
-		&parent.ChildRegNumber,
-		&parent.CreatedAt,
-	); err != nil {
-		writeJSONError(w, http.StatusNotFound, "Parent not found")
-		return
-	}
-
-	var child models.Student
-	if parent.ChildRegNumber != "" {
-		if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, class, session, payment, reg_number, user_name, password_hashed, is_first_login, role, created_at FROM students WHERE reg_number = $1", parent.ChildRegNumber).Scan(
-			&child.ID,
-			&child.FullName,
-			&child.PhoneNumber,
-			&child.Email,
-			&child.Class,
-			&child.Session,
-			&child.Payment,
-			&child.RegNumber,
-			&child.UserName,
-			&child.PasswordHashed,
-			&child.IsFirstLogin,
-			&child.Role,
-			&child.CreatedAt,
-		); err != nil {
-			// The child's records are left empty rather than failing the whole
-			// dashboard, but the reason is logged: an empty child here is
-			// otherwise indistinguishable from a parent who really has none.
-			log.Printf("parent dashboard: could not load child %q: %v", parent.ChildRegNumber, err)
-			child = models.Student{}
-		}
-	}
-
-	// Both lists below must FAIL the request rather than come back short. A
-	// scan error or a read that dies part way through used to `continue` (or be
-	// discarded outright), so the parent was handed a truncated list with no
-	// way to tell it apart from the whole of their record.
-	results := make([]map[string]interface{}, 0)
-	if parent.ChildRegNumber != "" {
-		resultRows, err := h.DB.Query("SELECT subject, total_score, grade FROM results WHERE student_reg_number = $1 ORDER BY id DESC LIMIT 5", parent.ChildRegNumber)
-		if err != nil {
-			writeRowsError(w, "child's results", err)
-			return
-		}
-		defer resultRows.Close()
-		for resultRows.Next() {
-			var subject, grade string
-			var score float64
-			if err := resultRows.Scan(&subject, &score, &grade); err != nil {
-				writeRowsError(w, "child's results", err)
-				return
-			}
-			results = append(results, map[string]interface{}{"subject": subject, "score": score, "grade": grade})
-		}
-		if err := resultRows.Err(); err != nil {
-			writeRowsError(w, "child's results", err)
-			return
-		}
-	}
-
-	payments := make([]models.Payment, 0)
-	if child.ID != 0 {
-		paymentRows, err := h.DB.Query("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, date_paid, payment_succeed, payment_method, COALESCE(approved_by, ''), approved_at FROM payments WHERE student_id = $1 ORDER BY id DESC LIMIT 10", child.ID)
-		if err != nil {
-			writeRowsError(w, "child's payments", err)
-			return
-		}
-		defer paymentRows.Close()
-		for paymentRows.Next() {
-			var payment models.Payment
-			if err := paymentRows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
-				writeRowsError(w, "child's payments", err)
-				return
-			}
-			payments = append(payments, payment)
-		}
-		if err := paymentRows.Err(); err != nil {
-			writeRowsError(w, "child's payments", err)
-			return
-		}
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"parent":   parent,
-		"child":    child,
-		"results":  results,
-		"payments": payments,
-	})
-}
-
+// NOTE (audit 2026-12-07): an unrouted GetParentDashboard handler used to live here.
+// It was never registered in main.go and duplicated PageHandler.ParentDashboard /
+// parentDashboardView, with a payments query missing payment_status/approval_status.
+// Removed as dead code; parent pages render server-side via pages.go.
 func (h *ParentHandler) GetParentByID(w http.ResponseWriter, r *http.Request) {
 	parentID := mux.Vars(r)["id"]
 	if parentID == "" {
@@ -177,13 +41,12 @@ func (h *ParentHandler) GetParentByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var parent models.Parent
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at FROM parents WHERE id = $1", parentID).Scan(
+	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, user_name, is_first_login, role, child_reg_number, created_at FROM parents WHERE id = $1", parentID).Scan(
 		&parent.ID,
 		&parent.FullName,
 		&parent.PhoneNumber,
 		&parent.Email,
 		&parent.UserName,
-		&parent.PasswordHashed,
 		&parent.IsFirstLogin,
 		&parent.Role,
 		&parent.ChildRegNumber,
@@ -199,7 +62,7 @@ func (h *ParentHandler) GetParentByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ParentHandler) GetAllParents(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, user_name, password_hashed, is_first_login, role, child_reg_number, created_at FROM parents")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, user_name, is_first_login, role, child_reg_number, created_at FROM parents ORDER BY full_name")
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Parents not found")
 		return
@@ -215,7 +78,6 @@ func (h *ParentHandler) GetAllParents(w http.ResponseWriter, r *http.Request) {
 			&parent.PhoneNumber,
 			&parent.Email,
 			&parent.UserName,
-			&parent.PasswordHashed,
 			&parent.IsFirstLogin,
 			&parent.Role,
 			&parent.ChildRegNumber,

@@ -31,12 +31,18 @@ func (h *ContinuousAssessmentHandler) GetCAClasses(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Only classes this teacher actually works in are listed: their own
+	// class as class teacher, or a class they hold a subject assignment in.
+	// Listing every class (with student counts) to any signed-in teacher
+	// disclosed the school's structure to teachers with no assignment there.
 	rows, err := h.DB.Query(`
 		SELECT c.id, c.name, COUNT(s.id) FILTER (WHERE s.status = 'active') AS student_count,
 		       EXISTS(SELECT 1 FROM class_teacher_assignments cta WHERE cta.class_id = c.id AND cta.teacher_id = $1) AS is_my_class,
 		       EXISTS(SELECT 1 FROM teacher_assignments ta WHERE ta.class_id = c.id AND ta.teacher_id = $1) AS has_subject_assignment
 		FROM classes c
 		LEFT JOIN students s ON s.class = c.name
+		WHERE EXISTS(SELECT 1 FROM class_teacher_assignments cta WHERE cta.class_id = c.id AND cta.teacher_id = $1)
+		   OR EXISTS(SELECT 1 FROM teacher_assignments ta WHERE ta.class_id = c.id AND ta.teacher_id = $1)
 		GROUP BY c.id, c.name
 		ORDER BY c.id
 	`, teacherID)
@@ -73,7 +79,7 @@ func (h *ContinuousAssessmentHandler) GetCAClasses(w http.ResponseWriter, r *htt
 
 // GetCAClassStudents returns all active students in the selected class for CA entry.
 func (h *ContinuousAssessmentHandler) GetCAClassStudents(w http.ResponseWriter, r *http.Request) {
-	_, ok := teacherIDFromRequest(h.DB, r)
+	teacherID, ok := teacherIDFromRequest(h.DB, r)
 	if !ok {
 		writeJSONError(w, http.StatusForbidden, "Only an authenticated teacher can view CA class students")
 		return
@@ -89,6 +95,20 @@ func (h *ContinuousAssessmentHandler) GetCAClassStudents(w http.ResponseWriter, 
 	var className string
 	if err := h.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&className); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Class not found")
+		return
+	}
+
+	// A teacher may only list students of a class they work in (class teacher
+	// of it, or a subject assignment in it). Without this check any teacher
+	// could enumerate any class's roster by changing class_id (IDOR).
+	mayAccess, err := teacherMayAccessClass(h.DB, teacherID, classID)
+	if err != nil {
+		log.Printf("failed to check class access for teacher %d class %d: %v", teacherID, classID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify your class assignment")
+		return
+	}
+	if !mayAccess {
+		writeJSONError(w, http.StatusForbidden, "You are not assigned to this class")
 		return
 	}
 
@@ -167,6 +187,31 @@ func (h *ContinuousAssessmentHandler) GetStudentCAEntry(w http.ResponseWriter, r
 	var studentName, regNumber, studentClass string
 	if err := h.DB.QueryRow("SELECT full_name, reg_number, class FROM students WHERE id = $1 AND status = 'active'", studentID).Scan(&studentName, &regNumber, &studentClass); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
+		return
+	}
+
+	// The teacher must work in this class (class teacher, or a subject
+	// assignment in it), and the student must actually be in this class.
+	// Without both, any teacher could open any student's CA form in any
+	// class by changing the IDs -- the editable flags only hid the save
+	// buttons, they did not stop the scores being read.
+	var requestedClassName string
+	if err := h.DB.QueryRow("SELECT name FROM classes WHERE id = $1", classID).Scan(&requestedClassName); err != nil {
+		writeJSONError(w, http.StatusNotFound, "Class not found")
+		return
+	}
+	mayAccess, err := teacherMayAccessClass(h.DB, teacherID, classID)
+	if err != nil {
+		log.Printf("failed to check class access for teacher %d class %d: %v", teacherID, classID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify your class assignment")
+		return
+	}
+	if !mayAccess {
+		writeJSONError(w, http.StatusForbidden, "You are not assigned to this class")
+		return
+	}
+	if studentClass != requestedClassName {
+		writeJSONError(w, http.StatusBadRequest, "This student is not in the selected class")
 		return
 	}
 
@@ -307,6 +352,21 @@ func (h *ContinuousAssessmentHandler) SaveStudentCAScore(w http.ResponseWriter, 
 	var studentName, regNumber, className string
 	if err := h.DB.QueryRow("SELECT full_name, reg_number, class FROM students WHERE id = $1", req.StudentID).Scan(&studentName, &regNumber, &className); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Student not found")
+		return
+	}
+
+	// The student must be in the class the teacher is assigned to. The
+	// assignment check above runs against req.ClassID, while the result row
+	// is written under the student's own class -- without this match a
+	// subject teacher assigned in one class could file CA scores for a
+	// student in a completely different class.
+	var assignedClassName string
+	if err := h.DB.QueryRow("SELECT name FROM classes WHERE id = $1", req.ClassID).Scan(&assignedClassName); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Class not found")
+		return
+	}
+	if className != assignedClassName {
+		writeJSONError(w, http.StatusBadRequest, "This student is not in the selected class")
 		return
 	}
 

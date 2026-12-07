@@ -5081,7 +5081,7 @@ form details {
   --dashboard-topbar-bg: #ffffff;
   --dashboard-text-primary: #002045;
   --dashboard-text-secondary: #475569;
-  --dashboard-text-muted: #64748b;
+  --dashboard-text-muted: #4f6378; /* contrast pass 2026-12-07: was #64748b (4.55:1 on --dashboard-bg) */
   --dashboard-border: #e2e8f0;
   --dashboard-accent: #fed65b;
   --dashboard-table-header-bg: #f1f4fa;
@@ -7463,7 +7463,7 @@ form details {
   .portal
   button:not(.secondary):not(.drawer-close):not(.portal-menu):not(
     .auth-toggle-btn
-  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn),
+  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn):not(.logout):not(.btn-export-csv),
 [data-theme="dark"] .portal .button:not(.secondary),
 [data-theme="dark"] .portal .primary-gold-btn,
 [data-theme="dark"] .portal .liquid-gold-btn,
@@ -7487,7 +7487,7 @@ form details {
   .portal
   button:not(.secondary):not(.drawer-close):not(.portal-menu):not(
     .auth-toggle-btn
-  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn)
+  ):not(.cal-nav-btn):not(.day-modal-close):not(.enter-ca-btn):not(.logout):not(.btn-export-csv)
   *,
 [data-theme="dark"] .portal .button:not(.secondary) *,
 [data-theme="dark"] .portal .primary-gold-btn *,
@@ -8872,4 +8872,327 @@ dialog .print-result {
   body:has(dialog[open] .official-result-sheet) .result-sheet-screen-toolbar {
     display: none !important;
   }
+}
+
+/* ====================================================================
+   CONTRAST PASS (2026-12-07) — text must be readable in BOTH themes.
+   Measured with WCAG 2.x relative-luminance ratios:
+   - Gold accent TEXT (#fed65b) on light surfaces was 1.3-1.4:1 — invisible.
+     Light surfaces now use dark gold #7a5600 (6.0-6.6:1 on white/cream).
+   - Dark portal generic text (p/li/small/labels/links) fell back to the
+     light-theme colours --muted #43474e (1.7:1) and --navy #002045 (1.0:1)
+     on dark cards. It now uses the dashboard text tokens.
+   - Public pages had no dark rules at all (cream/white in dark mode).
+     They now get a scoped dark scheme; the navy footer and the white
+     official result sheet / payment receipt are deliberately untouched.
+   ==================================================================== */
+
+/* ---- Light theme: gold-coloured TEXT on light surfaces ---- */
+:root:not([data-theme="dark"]) .portal .workspace .eyebrow,
+:root:not([data-theme="dark"]) .gold-accent,
+:root:not([data-theme="dark"]) .badge-gold {
+  color: #7a5600 !important;
+}
+/* A gold-background button must never carry gold text (invisible in light). */
+:root:not([data-theme="dark"]) .primary-gold-btn {
+  color: var(--navy) !important;
+  -webkit-text-fill-color: var(--navy) !important;
+}
+
+/* ---- Placeholders: explicit in both themes ---- */
+input::placeholder,
+textarea::placeholder {
+  color: #5b7186; /* 5.1:1 on white */
+  opacity: 1;
+}
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder {
+  color: #94a3b8; /* 5.4:1 on --dashboard-input-bg */
+  opacity: 1;
+}
+
+/* ---- Dark theme, portal: generic text elements ---- */
+[data-theme="dark"] .portal p,
+[data-theme="dark"] .portal li,
+[data-theme="dark"] .portal td,
+[data-theme="dark"] .portal label,
+[data-theme="dark"] .portal legend,
+[data-theme="dark"] .portal dt,
+[data-theme="dark"] .portal dd,
+[data-theme="dark"] .portal figcaption,
+[data-theme="dark"] .portal caption {
+  color: var(--dashboard-text-secondary);
+}
+[data-theme="dark"] .portal small {
+  color: var(--dashboard-text-muted);
+}
+[data-theme="dark"] .portal .notice.error p {
+  color: #fca5a5;
+}
+
+/* ---- Dark theme, public pages ---- */
+[data-theme="dark"] body {
+  background: #0b1220;
+  color: #e2e8f0;
+}
+[data-theme="dark"] h1,
+[data-theme="dark"] h2,
+[data-theme="dark"] h3 {
+  color: #f8fafc;
+}
+[data-theme="dark"] p,
+[data-theme="dark"] li {
+  color: #cbd5e1;
+}
+[data-theme="dark"] small {
+  color: #94a3b8;
+}
+[data-theme="dark"] a:not(.button):not(.primary-gold-btn):not(.liquid-gold-btn):not(.pay-fees-btn) {
+  color: #fed65b;
+}
+[data-theme="dark"] .card {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: #1e2d45;
+  border-color: #334155;
+  color: #f8fafc;
+}
+[data-theme="dark"] .secondary {
+  background: #1e2d45;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+/* ---- Contrast pass 2 (2026-12-07): measured in a real browser ---- */
+/* The skip link sits on a gold background: navy text, never gold. */
+[data-theme="dark"] .skip {
+  color: var(--navy) !important;
+}
+/* Official result sheet / payment receipt stay white documents in both
+   themes (they are printed); dark generic text must not leak into them. */
+[data-theme="dark"] .official-result-sheet,
+[data-theme="dark"] .official-payment-receipt {
+  background: #ffffff !important;
+  color: #0d1c2e !important;
+}
+[data-theme="dark"] .official-result-sheet :is(p, li, td, th, small, label, h1, h2, h3, h4),
+[data-theme="dark"] .official-payment-receipt :is(p, li, td, th, small, label, h1, h2, h3, h4) {
+  color: #0d1c2e !important;
+}
+/* Cream/white public panels become dark panels in dark mode. */
+[data-theme="dark"] .sticky-paper-card,
+[data-theme="dark"] .empty-paper-sheet,
+[data-theme="dark"] .passport-requirements-card,
+[data-theme="dark"] .school-mottos-card {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] .motto-label {
+  color: #94a3b8;
+}
+[data-theme="dark"] .motto-text {
+  color: #f8fafc;
+}
+[data-theme="dark"] .notice {
+  background: #1e2d45;
+  color: #cbd5e1;
+}
+[data-theme="dark"] .notice.error {
+  background: #2d1214;
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
+
+/* ---- Contrast pass 3 (2026-12-07): public/auth/apply measured failures ---- */
+/* Light: small grey labels on cream were 4.3:1; gold cursor/eyebrow on cream ~1.3:1. */
+:root:not([data-theme="dark"]) .royalty-pre-eyebrow,
+:root:not([data-theme="dark"]) .typewriter-cursor {
+  color: #7a5600 !important;
+}
+:root:not([data-theme="dark"]) .auth-brand-divider {
+  color: #51657c;
+}
+:root:not([data-theme="dark"]) .auth-brand-levels,
+:root:not([data-theme="dark"]) .registration-portal-subtitle {
+  color: #4f6378;
+}
+:root:not([data-theme="dark"]) .auth-or-divider span {
+  color: #51657c;
+}
+/* Dark: auth/apply cards and panels become dark surfaces. */
+[data-theme="dark"] .auth-card,
+[data-theme="dark"] .auth-motto-card,
+[data-theme="dark"] .registration-portal-card,
+[data-theme="dark"] .upload-card-inner,
+[data-theme="dark"] .registration-progress-card,
+[data-theme="dark"] .passport-radio-option,
+[data-theme="dark"] .export-toolbar,
+[data-theme="dark"] .receipt-screen-toolbar {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] h4,
+[data-theme="dark"] h5,
+[data-theme="dark"] h6 {
+  color: #f8fafc;
+}
+[data-theme="dark"] .auth-brand-name {
+  color: #f8fafc;
+}
+[data-theme="dark"] .auth-brand-levels,
+[data-theme="dark"] .registration-portal-subtitle {
+  color: #94a3b8;
+}
+[data-theme="dark"] .apply-eyebrow,
+[data-theme="dark"] #apply .eyebrow,
+[data-theme="dark"] .register-page-wrap .eyebrow {
+  color: #fed65b;
+}
+[data-theme="dark"] .motto-badge {
+  color: #fed65b;
+}
+[data-theme="dark"] .number {
+  color: #fed65b;
+}
+[data-theme="dark"] .check-icon {
+  color: #4ade80;
+}
+[data-theme="dark"] .progress-status-msg {
+  color: #cbd5e1;
+}
+/* The receipt amount highlight lives ON the white receipt document: keep
+   its navy text on cream in both themes. */
+[data-theme="dark"] .receipt-amount-highlight-card :is(p, strong, span, div) {
+  color: #0d1c2e !important;
+}
+
+/* ---- Contrast pass 4 (2026-12-07): apply/login measured failures ---- */
+.registration-session-line {
+  margin: 8px 0 0;
+  font-size: 0.92rem;
+  color: #4f6378; /* 5.6:1 on cream (was inline #64748b at 4.3:1) */
+}
+[data-theme="dark"] .registration-session-line {
+  color: #94a3b8;
+}
+[data-theme="dark"] .passport-confirmation-section,
+[data-theme="dark"] .passport-preview,
+[data-theme="dark"] .upload-dropzone {
+  background: #172338;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] .passport-radio-text {
+  color: #cbd5e1;
+}
+[data-theme="dark"] legend {
+  color: #f8fafc;
+}
+[data-theme="dark"] .registration-progress-card strong {
+  color: #f8fafc;
+}
+[data-theme="dark"] .registration-progress-card .progress-stats {
+  color: #94a3b8;
+}
+[data-theme="dark"] .registration-progress-card .progress-track {
+  background: #334155;
+}
+[data-theme="dark"] .passport-requirements-card .check-icon {
+  color: #4ade80;
+}
+[data-theme="dark"] .typewriter-heading {
+  color: #f8fafc;
+}
+[data-theme="dark"] .auth-remember-check {
+  color: #cbd5e1;
+}
+[data-theme="dark"] .motto-level {
+  color: #94a3b8;
+}
+
+/* ---- Contrast pass 5 (2026-12-07): last measured failures ---- */
+.progress-percent-value {
+  font-size: 0.95rem;
+  color: var(--navy);
+}
+[data-theme="dark"] .progress-percent-value {
+  color: #f8fafc;
+}
+[data-theme="dark"] .upload-max-size {
+  color: #94a3b8;
+}
+
+/* ---- Contrast pass 6 (2026-12-07): inline styles moved to classes ---- */
+.apply-field-legend {
+  font-weight: 700;
+  color: var(--navy);
+  text-transform: uppercase;
+  padding: 0 8px;
+}
+[data-theme="dark"] .apply-field-legend {
+  color: #f8fafc;
+}
+.apply-field-hint {
+  font-size: 0.86rem;
+  color: #4f6378;
+  margin: 0 0 14px;
+}
+[data-theme="dark"] .apply-field-hint {
+  color: #94a3b8;
+}
+.admission-status-open {
+  color: #166534;
+  font-weight: 600;
+}
+.admission-status-closed {
+  color: #8e1717;
+  font-weight: 600;
+}
+[data-theme="dark"] .admission-status-open {
+  color: #4ade80;
+}
+[data-theme="dark"] .admission-status-closed {
+  color: #fca5a5;
+}
+
+/* ---- Contrast pass 7 (2026-12-07): registration.js toggles a class ---- */
+.progress-percent-value.is-complete {
+  color: #166534;
+}
+[data-theme="dark"] .progress-percent-value.is-complete {
+  color: #4ade80;
+}
+/* Passport upload fieldsets keep a white surface in light; darken in dark. */
+[data-theme="dark"] .passport-upload-section {
+  background: #172338;
+  border-color: #334155;
+}
+
+/* ---- Contrast pass 8 (2026-12-07): fieldset surface moved from inline style ---- */
+.passport-upload-section {
+  border: 1px solid #d2dced;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 24px 0;
+  background: #ffffff;
+}
+
+/* ---- Contrast pass 9 (2026-12-07): auth/apply page surface itself ---- */
+/* .auth-portal-page paints its own near-white gradient (with the student
+   photo at 8% multiply) over the body. In dark mode that gradient must go
+   dark too, or every heading/text-colour fix above lands light-on-white. */
+[data-theme="dark"] .auth-portal-page {
+  background: linear-gradient(135deg, #0b1220 0%, #101c30 55%, #0b1220 100%);
+  color: #e2e8f0;
+}
+[data-theme="dark"] .auth-portal-page::before {
+  opacity: 0.22;
+  mix-blend-mode: screen;
 }

@@ -1,19 +1,22 @@
 /** A student's or a parent's view of published results. */
 import { el, frag, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
-import { ErrorNotice, Field, Modal } from '../core/ui.js';
+import { ErrorNotice, Field, Modal, money } from '../core/ui.js';
 import { OfficialResultSheet } from './result-sheet.js';
 
 const termKey = r => JSON.stringify([r.session, r.term]);
 
-function feeRestriction() {
+function feeRestriction(isParent, outstanding) {
+    const amount = Number(outstanding) > 0 ? ` (${money(outstanding)} outstanding)` : '';
     return el('div', { class: 'fee-restriction-result-container' },
         el('div', { class: 'fee-restriction-overlay-card' },
             el('div', { class: 'lock-icon-badge', 'aria-hidden': 'true' }, '🔒'),
             el('h3', null, 'Fee Clearance Required'),
-            el('p', { class: 'fee-restriction-message' }, 'You are unable to view your result. Contact the admin office for more details.'),
-            el('p', { class: 'fee-restriction-sub' }, 'Outstanding school fees must be cleared through the bursary before term results are unlocked.'),
-            el('div', { class: 'fee-restriction-actions' }, el('a', { href: '/student/payment', class: 'pay-fees-btn' }, 'Make Payment Online →'))),
+            el('p', { class: 'fee-restriction-message' }, `Your result has been published, but you still have outstanding school fees${amount}. Please contact the school admin to settle your fees and unlock your result.`),
+            el('p', { class: 'fee-restriction-sub' }, 'You are unable to view your result until the balance is cleared through the bursary. Contact the admin office for more details.'),
+            // Only students have an online payment page; a parent seeing this
+            // for their child is directed to the school admin instead.
+            isParent ? null : el('div', { class: 'fee-restriction-actions' }, el('a', { href: '/student/payment', class: 'pay-fees-btn' }, 'Make Payment Online →'))),
         // A placeholder only: no real result is ever sent to or drawn by the browser here.
         el('div', { class: 'blurred-skeleton-backdrop', 'aria-hidden': 'true' },
             el('div', { class: 'skeleton-sheet-header' }, el('div', { class: 'skeleton-line title' }), el('div', { class: 'skeleton-line sub' })),
@@ -25,7 +28,7 @@ export function mountResults(container, page) {
     const children = page.Children || [];
     const requested = new URLSearchParams(window.location.search).get('child_id');
     let child = String(children.find(c => String(c.ID) === requested)?.ID || children[0]?.ID || '');
-    let rows = [], loading = false, error = '', term = '', controller = null;
+    let rows = [], loading = false, error = '', failure = null, term = '', controller = null;
     const body = place();
 
     function sheetProps() {
@@ -48,11 +51,14 @@ export function mountResults(container, page) {
         const { selected, name, props } = sheetProps();
         const average = rows.length ? rows.reduce((sum, r) => sum + r.total_score, 0) / rows.length : null;
         const best = rows.reduce((top, r) => (!top || r.total_score > top.total_score ? r : top), null);
-        const restricted = error && (error.includes('unable to view your result') || error.includes('Contact the admin office'));
+        // The structured code is the signal; the message match is only a
+        // fallback for a cached older page talking to the new server.
+        const restricted = failure?.code === 'fee_outstanding'
+            || Boolean(error && (error.includes('unable to view your result') || error.includes('Contact the admin office')));
         const summary = !loading && !error && (child || !parent);
         show(body,
             loading ? el('p', { role: 'status' }, 'Loading published results…') : null,
-            error ? (restricted ? feeRestriction() : ErrorNotice([error, el('p', null, el('button', { class: 'secondary', type: 'button', onClick: load }, 'Try again'))])) : null,
+            error ? (restricted ? feeRestriction(parent, failure?.outstanding) : ErrorNotice([error, el('p', null, el('button', { class: 'secondary', type: 'button', onClick: load }, 'Try again'))])) : null,
             summary ? frag(
                 el('div', { class: 'metric-grid' }, [['Average score', average === null ? '—' : average.toFixed(1)], ['Best grade', best?.grade || '—'], ['Published subject records', String(rows.length)], ['Latest class position', rows[0]?.position ? `${rows[0].position}` : 'Not ranked']]
                     .map(([label, value]) => el('div', { class: 'card' }, el('p', null, label), el('strong', null, value)))),
@@ -82,6 +88,7 @@ export function mountResults(container, page) {
         term = '';
         loading = true;
         error = '';
+        failure = null;
         paint();
         try {
             const data = await request(parent ? `/result/child-results?child_id=${child}` : '/result/my-results', 'GET', undefined, current.signal);
@@ -90,6 +97,7 @@ export function mountResults(container, page) {
             if (rows.length) term = termKey(rows[0]);
         } catch (err) {
             if (err.name === 'AbortError' || controller !== current) return;
+            failure = err;
             error = err.message;
         }
         loading = false;

@@ -208,8 +208,12 @@ func (w *feeWorld) initialiseFee(feeType string, amount float64) {
 func (w *feeWorld) payment(id int, feeType string, amount float64, paymentStatus, approvalStatus string) {
 	w.t.Helper()
 	w.exec(
-		`INSERT INTO payments (id, student_id, amount_paid, fee_type, academic_session_id, term_id, payment_status, approval_status)
-		 VALUES ($1, 1, $2, $3, 1, 1, $4, $5)`,
+		// fee_amount is set alongside amount_paid because fee settlement sums
+		// fee_amount (migration 038): these seeded payments carry no school
+		// payment charge, so fee = total, exactly as the migration backfills
+		// pre-charge rows.
+		`INSERT INTO payments (id, student_id, amount_paid, fee_amount, fee_type, academic_session_id, term_id, payment_status, approval_status)
+		 VALUES ($1, 1, $2, $2, $3, 1, 1, $4, $5)`,
 		id, amount, feeType, paymentStatus, approvalStatus,
 	)
 }
@@ -232,7 +236,7 @@ func (w *feeWorld) perFeeTypePaid(feeType string) float64 {
 	w.t.Helper()
 	var paid float64
 	if err := w.db.QueryRow(`
-		SELECT COALESCE(SUM(amount_paid), 0) FROM payments
+		SELECT COALESCE(SUM(fee_amount), 0) FROM payments
 		WHERE student_id = 1 AND academic_session_id = 1 AND term_id = 1
 		  AND fee_type = $1 AND payment_status = 'success' AND approval_status = 'approved'
 	`, feeType).Scan(&paid); err != nil {
