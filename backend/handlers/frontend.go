@@ -416,6 +416,10 @@ func allowlisted(data map[string]interface{}, fields []string, into map[string]i
 // writePage executes a page into a buffer first, so a template failure produces a clean
 // error response rather than half a page.
 func writePage(w http.ResponseWriter, key string, view frontendView) {
+	writePageWithStatus(w, http.StatusOK, key, view)
+}
+
+func writePageWithStatus(w http.ResponseWriter, status int, key string, view frontendView) {
 	pages, err := loadPageTemplates()
 	if err != nil {
 		writePageError(w, http.StatusInternalServerError, "Frontend templates unavailable", err)
@@ -437,7 +441,26 @@ func writePage(w http.ResponseWriter, key string, view frontendView) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
 	_, _ = w.Write(output.Bytes())
+}
+
+// NotFound renders a branded HTML 404 page for browser requests and JSON/plain 404
+// for API or missing static asset paths.
+func (h *PageHandler) NotFound(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/static/") {
+		http.NotFound(w, r)
+		return
+	}
+	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+		writeJSONError(w, http.StatusNotFound, "Not found")
+		return
+	}
+	page := map[string]interface{}{"Path": r.URL.Path, "Title": "Page Not Found", "ContactEmail": helpers.PublicContactEmail()}
+	meta := pageMeta{Title: "Page Not Found", Description: "The requested page could not be found."}
+	writePageWithStatus(w, http.StatusNotFound, "public/404", frontendView{Page: page, Meta: meta, PageID: "404", Entry: "public"})
 }
 
 // renderPublicPage serves a public page. The existing handler has already loaded the
