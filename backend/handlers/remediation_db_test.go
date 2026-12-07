@@ -103,6 +103,12 @@ func TestDBRoyaltySurvivesARestartAndKeepsHistory(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM school_royalty WHERE updated_by = 'admin'`).Scan(&rows); err != nil || rows != 3 {
 		t.Fatalf("history rows = %d (%v), want 3 with the publisher recorded", rows, err)
 	}
+	// Publishing the second showcase withdrew the first: exactly one record
+	// stays published, while every row remains as history.
+	var published int
+	if err := db.QueryRow(`SELECT count(*) FROM school_royalty WHERE is_published = TRUE`).Scan(&published); err != nil || published != 1 {
+		t.Fatalf("published rows = %d (%v), want exactly 1", published, err)
+	}
 }
 
 func TestDBPublishFailsLoudlyWhenTheTableIsMissing(t *testing.T) {

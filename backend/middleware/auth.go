@@ -204,6 +204,59 @@ func RequireAnyRole(allowed ...string) func(http.Handler) http.Handler {
 	return RequireRole(allowed...)
 }
 
+// IsAdminOrAdminStaff reports whether the request identity is the main admin
+// account or the environment-configured admin-staff (office) account. Ordinary
+// staff accounts carry role "staff" with their own record ID, so they do not
+// qualify: only the literal "admin_staff" user ID does.
+func IsAdminOrAdminStaff(r *http.Request) bool {
+	role, ok := RoleFromContext(r)
+	if !ok {
+		return false
+	}
+	switch normalizeRole(role) {
+	case helpers.RoleAdmin:
+		return true
+	case helpers.RoleStaff:
+		userID, _ := UserIDFromContext(r)
+		return userID == "admin_staff"
+	}
+	return false
+}
+
+// RequireAdminOrAdminStaff permits the main admin and the admin-staff office
+// account only. Ordinary staff and all other roles are refused.
+func RequireAdminOrAdminStaff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := RoleFromContext(r); !ok {
+			handleUnauthorized(w, r)
+			return
+		}
+		if !IsAdminOrAdminStaff(r) {
+			writeAuthError(w, http.StatusForbidden, "Forbidden")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireAdminStaff permits only the admin-staff office account (role "staff"
+// with the "admin_staff" user ID), for office pages under /admin-staff/.
+func RequireAdminStaff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := RoleFromContext(r); !ok {
+			handleUnauthorized(w, r)
+			return
+		}
+		role, _ := RoleFromContext(r)
+		userID, _ := UserIDFromContext(r)
+		if normalizeRole(role) != helpers.RoleStaff || userID != "admin_staff" {
+			writeAuthError(w, http.StatusForbidden, "Forbidden")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // WithIdentity returns a copy of r carrying the same identity that
 // AuthMiddleWare puts on a request once it has validated a token.
 //
@@ -299,4 +352,3 @@ func RequireStudentOnboardingComplete(db *sql.DB) func(http.Handler) http.Handle
 		})
 	}
 }
-

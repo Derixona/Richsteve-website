@@ -25,6 +25,8 @@ func TestAnonymousRequestsCannotReachProtectedNewRoutes(t *testing.T) {
 		{"DELETE", "/api/gallery/3"},
 		{"GET", "/admin/royalty"},
 		{"GET", "/admin/gallery"},
+		{"GET", "/admin-staff/gallery"},
+		{"GET", "/admin-staff/royalty"},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()

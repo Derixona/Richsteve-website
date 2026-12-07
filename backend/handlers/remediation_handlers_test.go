@@ -69,9 +69,15 @@ func publishAs(t *testing.T, h *RoyaltyHandler, role, body string) *httptest.Res
 
 func TestRoyaltyPublishPersistsEveryFieldAndRecordsWho(t *testing.T) {
 	db, mock := mockDB(t)
+	// Publishing withdraws the previous showcase first, in one transaction.
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+		WithArgs("admin").
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`INSERT INTO school_royalty`).
 		WithArgs("2026/2027", "Ada", "a.jpg", "Bola", "b.jpg", "/static/uploads/royalty/c.png", true, "2026-12-01", "d", "admin").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+	mock.ExpectCommit()
 	rec := publishAs(t, NewRoyaltyHandler(db), "admin", publishBody())
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
@@ -93,7 +99,12 @@ func TestRoyaltyPublishFailureIsNeverReportedAsSuccess(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, mock := mockDB(t)
+			mock.ExpectBegin()
+			mock.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+				WithArgs("admin").
+				WillReturnResult(sqlmock.NewResult(0, 0))
 			mock.ExpectQuery(`INSERT INTO school_royalty`).WillReturnError(c.err)
+			mock.ExpectRollback()
 			h := NewRoyaltyHandler(db)
 			rec := publishAs(t, h, "admin", publishBody())
 			if rec.Code != c.want {
@@ -124,19 +135,47 @@ func TestRoyaltyRefusesAnythingButTheMainAdmin(t *testing.T) {
 	}
 }
 
+// The admin-staff office account (role "staff", user ID "admin_staff") may
+// publish like the main admin; an ordinary staff account may not.
+func TestRoyaltyAdminStaffMayPublishButOrdinaryStaffMayNot(t *testing.T) {
+	db, mock := mockDB(t)
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE school_royalty SET is_published = FALSE`).
+		WithArgs("admin_staff").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`INSERT INTO school_royalty`).
+		WithArgs("2026/2027", "Ada", "a.jpg", "Bola", "b.jpg", "/static/uploads/royalty/c.png", true, "2026-12-01", "d", "admin_staff").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(9))
+	mock.ExpectCommit()
+	req := httptest.NewRequest(http.MethodPost, "/api/royalty/publish", strings.NewReader(publishBody()))
+	rec := httptest.NewRecorder()
+	NewRoyaltyHandler(db).PublishRoyalty(rec, middleware.WithIdentity(req, "admin_staff", "staff"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("admin-staff publish: got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	db2, _ := mockDB(t)
+	req2 := httptest.NewRequest(http.MethodPost, "/api/royalty/publish", strings.NewReader(publishBody()))
+	rec2 := httptest.NewRecorder()
+	NewRoyaltyHandler(db2).PublishRoyalty(rec2, middleware.WithIdentity(req2, "42", "staff"))
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("ordinary staff publish: got %d, want 403", rec2.Code)
+	}
+}
+
 func TestRoyaltyValidation(t *testing.T) {
 	long := strings.Repeat("x", 151)
 	cases := map[string]string{
-		"bad session":        `{"academic_session":"2026"}`,
-		"non consecutive":    `{"academic_session":"2026/2029"}`,
-		"long name":          `{"academic_session":"2026/2027","mr_name":"` + long + `"}`,
-		"url as photo":       `{"academic_session":"2026/2027","mr_photo":"https://evil.example/x.jpg"}`,
-		"traversal photo":    `{"academic_session":"2026/2027","mr_photo":"../../secret.jpg"}`,
-		"bad date":           `{"academic_session":"2026/2027","coronation_date":"tomorrow"}`,
-		"published no names": `{"academic_session":"2026/2027","is_published":true,"mr_photo":"a.jpg","miss_photo":"b.jpg","joint_photo":"c.jpg"}`,
-		"published no photo": `{"academic_session":"2026/2027","is_published":true,"mr_name":"A","miss_name":"B","mr_photo":"a.jpg"}`,
+		"bad session":          `{"academic_session":"2026"}`,
+		"non consecutive":      `{"academic_session":"2026/2029"}`,
+		"long name":            `{"academic_session":"2026/2027","mr_name":"` + long + `"}`,
+		"url as photo":         `{"academic_session":"2026/2027","mr_photo":"https://evil.example/x.jpg"}`,
+		"traversal photo":      `{"academic_session":"2026/2027","mr_photo":"../../secret.jpg"}`,
+		"bad date":             `{"academic_session":"2026/2027","coronation_date":"tomorrow"}`,
+		"published no names":   `{"academic_session":"2026/2027","is_published":true,"mr_photo":"a.jpg","miss_photo":"b.jpg","joint_photo":"c.jpg"}`,
+		"published no photo":   `{"academic_session":"2026/2027","is_published":true,"mr_name":"A","miss_name":"B","mr_photo":"a.jpg"}`,
 		"published no consent": `{"academic_session":"2026/2027","is_published":true,"mr_name":"A","miss_name":"B","mr_photo":"a.jpg","miss_photo":"b.jpg","joint_photo":"c.jpg"}`,
-		"malformed":          `{`,
+		"malformed":            `{`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1044,6 +1083,29 @@ func TestGalleryRefusesNonAdminsAndNonImages(t *testing.T) {
 	}
 	if files := storedFiles(t, root); len(files) != 0 {
 		t.Fatalf("stored: %v", files)
+	}
+}
+
+// The admin-staff office account may add gallery photographs; an ordinary
+// staff account may not.
+func TestGalleryAdminStaffMayAddButOrdinaryStaffMayNot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("UPLOAD_ROOT", root)
+	db, mock := mockDB(t)
+	mock.ExpectQuery(`INSERT INTO gallery_items`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(4))
+	rec := httptest.NewRecorder()
+	req := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "admin_staff", "staff")
+	NewGalleryHandler(db).CreateGalleryItem(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("admin-staff gallery add: got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	db2, _ := mockDB(t)
+	rec2 := httptest.NewRecorder()
+	req2 := middleware.WithIdentity(galleryUpload(t, "admin", "T", testPNG, "p.png"), "42", "staff")
+	NewGalleryHandler(db2).CreateGalleryItem(rec2, req2)
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("ordinary staff gallery add: got %d, want 403", rec2.Code)
 	}
 }
 

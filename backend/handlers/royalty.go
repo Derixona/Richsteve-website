@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -177,7 +178,7 @@ func (req *RoyaltyData) validate() string {
 func (h *RoyaltyHandler) PublishRoyalty(w http.ResponseWriter, r *http.Request) {
 	// Re-checked here as well as at the router, so this cannot be opened up by a
 	// wiring mistake.
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+	if !middleware.IsAdminOrAdminStaff(r) {
 		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}
@@ -195,17 +196,22 @@ func (h *RoyaltyHandler) PublishRoyalty(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var id int
-	err := h.DB.QueryRowContext(r.Context(), `
+	const insertSQL = `
 		INSERT INTO school_royalty
 		  (academic_session, mr_name, mr_photo, miss_name, miss_photo, joint_photo, is_published,
 		   coronation_date, description, updated_by, updated_at,
 		   consent_confirmed_by, consent_confirmed_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7::boolean, NULLIF($8, '')::date, $9, $10::varchar, NOW(),
 		        CASE WHEN $7::boolean THEN $10::varchar ELSE '' END, CASE WHEN $7::boolean THEN NOW() END)
-		RETURNING id
-	`, req.AcademicSession, req.MrName, req.MrPhoto, req.MissName, req.MissPhoto, req.JointPhoto,
-		req.IsPublished, req.CoronationDate, req.Description, userID).Scan(&id)
-	if err != nil {
+		RETURNING id`
+	args := []interface{}{req.AcademicSession, req.MrName, req.MrPhoto, req.MissName, req.MissPhoto, req.JointPhoto,
+		req.IsPublished, req.CoronationDate, req.Description, userID}
+	save := func(q interface {
+		QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row
+	}) error {
+		return q.QueryRowContext(r.Context(), insertSQL, args...).Scan(&id)
+	}
+	fail := func(err error) {
 		log.Printf("royalty: insert failed: %v", err)
 		if isMissingSchema(err) {
 			writeJSONError(w, http.StatusServiceUnavailable,
@@ -213,9 +219,40 @@ func (h *RoyaltyHandler) PublishRoyalty(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		writeJSONError(w, http.StatusInternalServerError, "The showcase could not be saved. Nothing was changed; please try again.")
-		return
 	}
-	log.Printf("royalty: admin %q saved record %d for %s (published=%v)", userID, id, req.AcademicSession, req.IsPublished)
+
+	if !req.IsPublished {
+		if err := save(h.DB); err != nil {
+			fail(err)
+			return
+		}
+	} else {
+		// Publishing withdraws every previously published record in the same
+		// transaction, so only the newest showcase stays published (and its
+		// photographs servable). Superseded rows and files are kept as private
+		// history; nothing is deleted.
+		tx, err := h.DB.BeginTx(r.Context(), nil)
+		if err != nil {
+			fail(err)
+			return
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(r.Context(), `
+			UPDATE school_royalty SET is_published = FALSE, updated_by = $1, updated_at = NOW()
+			WHERE is_published = TRUE`, userID); err != nil {
+			fail(err)
+			return
+		}
+		if err := save(tx); err != nil {
+			fail(err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			fail(err)
+			return
+		}
+	}
+	log.Printf("royalty: %q saved record %d for %s (published=%v)", userID, id, req.AcademicSession, req.IsPublished)
 
 	message := "Saved as a draft. The homepage has not changed."
 	if req.IsPublished {
@@ -239,7 +276,7 @@ type royaltyRecord struct {
 
 // ListRoyaltyRecords shows the admin every saved record: drafts, published and withdrawn.
 func (h *RoyaltyHandler) ListRoyaltyRecords(w http.ResponseWriter, r *http.Request) {
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+	if !middleware.IsAdminOrAdminStaff(r) {
 		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}
@@ -274,7 +311,7 @@ func (h *RoyaltyHandler) ListRoyaltyRecords(w http.ResponseWriter, r *http.Reque
 // is withdrawn. Its photographs stop being served too, unless another published record
 // names them. The record itself stays, as history.
 func (h *RoyaltyHandler) UnpublishRoyalty(w http.ResponseWriter, r *http.Request) {
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+	if !middleware.IsAdminOrAdminStaff(r) {
 		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}
@@ -294,7 +331,7 @@ func (h *RoyaltyHandler) UnpublishRoyalty(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusNotFound, "That record is not published")
 		return
 	}
-	log.Printf("event=royalty_unpublished admin=%q id=%d", userID, id)
+	log.Printf("event=royalty_unpublished user=%q id=%d", userID, id)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"message": "Withdrawn. It no longer appears on the public site."})
 }
@@ -302,7 +339,7 @@ func (h *RoyaltyHandler) UnpublishRoyalty(w http.ResponseWriter, r *http.Request
 // UploadRoyaltyPhoto stores one winner photograph and returns the value to put in
 // the record. It is stored like every other upload (authenticated in Cloudinary).
 func (h *RoyaltyHandler) UploadRoyaltyPhoto(w http.ResponseWriter, r *http.Request) {
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+	if !middleware.IsAdminOrAdminStaff(r) {
 		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}

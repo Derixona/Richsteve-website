@@ -390,3 +390,63 @@ func TestRequireRoleKeeps403ForAuthenticatedMismatchedRole(t *testing.T) {
 		t.Fatalf("expected 403 Forbidden for mismatched role, got %d", rec.Code)
 	}
 }
+
+func TestRequireAdminOrAdminStaff(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	cases := []struct {
+		name       string
+		userID     string
+		role       string
+		wantStatus int
+	}{
+		{"main admin", "admin", "admin", http.StatusOK},
+		{"admin-staff office account", "admin_staff", "staff", http.StatusOK},
+		{"admin_staff role spelling", "admin_staff", "admin_staff", http.StatusOK},
+		{"ordinary staff account", "42", "staff", http.StatusForbidden},
+		{"teacher", "7", "teacher", http.StatusForbidden},
+		{"student", "9", "student", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := WithIdentity(httptest.NewRequest(http.MethodGet, "/", nil), c.userID, c.role)
+			rec := httptest.NewRecorder()
+			RequireAdminOrAdminStaff(next).ServeHTTP(rec, req)
+			if rec.Code != c.wantStatus {
+				t.Errorf("got %d, want %d", rec.Code, c.wantStatus)
+			}
+			if got := IsAdminOrAdminStaff(req); (c.wantStatus == http.StatusOK) != got {
+				t.Errorf("IsAdminOrAdminStaff = %v, want %v", got, c.wantStatus == http.StatusOK)
+			}
+		})
+	}
+	// No identity at all is an unauthenticated request, not a bare 403.
+	rec := httptest.NewRecorder()
+	RequireAdminOrAdminStaff(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous: got %d, want 401", rec.Code)
+	}
+}
+
+func TestRequireAdminStaff(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	cases := []struct {
+		name       string
+		userID     string
+		role       string
+		wantStatus int
+	}{
+		{"admin-staff office account", "admin_staff", "staff", http.StatusOK},
+		{"main admin uses the /admin pages", "admin", "admin", http.StatusForbidden},
+		{"ordinary staff account", "42", "staff", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := WithIdentity(httptest.NewRequest(http.MethodGet, "/", nil), c.userID, c.role)
+			rec := httptest.NewRecorder()
+			RequireAdminStaff(next).ServeHTTP(rec, req)
+			if rec.Code != c.wantStatus {
+				t.Errorf("got %d, want %d", rec.Code, c.wantStatus)
+			}
+		})
+	}
+}

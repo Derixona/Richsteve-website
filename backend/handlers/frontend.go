@@ -105,7 +105,7 @@ var portalRoutes = map[string]string{
 	"/admin/notification-queue": "admin", "/admin/noticeboard": "admin", "/admin/settings": "admin",
 	"/admin-staff/dashboard": "staff", "/admin-staff/pending-students": "staff", "/admin-staff/add-parent": "staff", "/admin-staff/result-entry": "staff",
 	"/admin-staff/attendance-history": "staff", "/admin-staff/classes": "staff", "/admin-staff/promotion": "staff", "/admin-staff/graduated-students": "staff",
-	"/admin-staff/noticeboard": "staff", "/admin-staff/settings": "staff",
+	"/admin-staff/royalty": "staff", "/admin-staff/gallery": "staff", "/admin-staff/noticeboard": "staff", "/admin-staff/settings": "staff",
 	"/teacher/dashboard": "teacher", "/teacher/my-class": "teacher", "/teacher/attendance": "teacher", "/teacher/ca": "teacher", "/teacher/ca-review": "teacher",
 	"/teacher/result-prep": "teacher", "/teacher/publish-results": "teacher", "/teacher/score-entry": "teacher", "/teacher/noticeboard": "teacher", "/teacher/settings": "teacher",
 	"/student/dashboard": "student", "/student/attendance": "student", "/student/result": "student", "/student/payment": "student", "/student/payment-history": "student",
@@ -151,9 +151,9 @@ func portalPageFor(path, view, role string) (file, module string) {
 		return "workspace", "emails"
 	case path == "/admin/feedback":
 		return "workspace", "visitor-feedback"
-	case path == "/admin/royalty":
+	case path == "/admin/royalty", path == "/admin-staff/royalty":
 		return "workspace", "royalty-manager"
-	case path == "/admin/gallery":
+	case path == "/admin/gallery", path == "/admin-staff/gallery":
 		return "workspace", "gallery-manager"
 	case path == "/admin/notification-queue":
 		return "workspace", "notification-queue"
@@ -198,9 +198,21 @@ func portalPageFor(path, view, role string) (file, module string) {
 }
 
 // buildPortalMenu resolves the sidebar links and which of them is current.
-func buildPortalMenu(role, prefix, path, view string, badge interface{}) []portalMenuItem {
-	items := make([]portalMenuItem, 0, len(portalMenus[role]))
-	for _, entry := range portalMenus[role] {
+func buildPortalMenu(role, prefix, path, view, userID string, badge interface{}) []portalMenuItem {
+	entries := portalMenus[role]
+	if role == "staff" && userID == "admin_staff" {
+		// The admin-staff office account also manages the public media pages;
+		// ordinary staff accounts neither see nor can reach them.
+		entries = make([][2]string, 0, len(portalMenus[role])+2)
+		for _, entry := range portalMenus[role] {
+			if entry[1] == "noticeboard" {
+				entries = append(entries, [2]string{"Royalty Showcase", "royalty"}, [2]string{"School Gallery", "gallery"})
+			}
+			entries = append(entries, entry)
+		}
+	}
+	items := make([]portalMenuItem, 0, len(entries))
+	for _, entry := range entries {
 		label, target := entry[0], entry[1]
 		item := portalMenuItem{Label: label, Href: "/" + prefix + "/" + target}
 		if base, query, hasQuery := strings.Cut(target, "?"); hasQuery {
@@ -531,13 +543,14 @@ func renderPortalPage(w http.ResponseWriter, r *http.Request, data map[string]in
 	}
 	file, module := portalPageFor(clean, view, expected)
 	avatar, _ := page["ProfileAvatar"].(string)
+	menuUserID, _ := middleware.UserIDFromContext(r)
 	writePage(w, "portal/"+file, frontendView{
 		Page:   page,
 		Meta:   pageMeta{Title: fmt.Sprint(page["Title"])},
 		PageID: file,
 		Module: module,
 		Entry:  "portal",
-		Portal: portalShell{Prefix: prefix, Avatar: avatar, Menu: buildPortalMenu(expected, prefix, clean, view, page["NewFeedbackCount"])},
+		Portal: portalShell{Prefix: prefix, Avatar: avatar, Menu: buildPortalMenu(expected, prefix, clean, view, menuUserID, page["NewFeedbackCount"])},
 	})
 	return true
 }

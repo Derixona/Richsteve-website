@@ -79,7 +79,7 @@ func (h *GalleryHandler) ListGallery(w http.ResponseWriter, r *http.Request) {
 // CreateGalleryItem stores the photograph first and removes it again if the row
 // cannot be written, so a failure leaves neither a broken row nor a stray file.
 func (h *GalleryHandler) CreateGalleryItem(w http.ResponseWriter, r *http.Request) {
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+	if !middleware.IsAdminOrAdminStaff(r) {
 		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}
@@ -128,7 +128,7 @@ func (h *GalleryHandler) CreateGalleryItem(w http.ResponseWriter, r *http.Reques
 // DeleteGalleryItem removes the row first: once it is gone the photograph is no
 // longer served, whatever happens to the cleanup of the file behind it.
 func (h *GalleryHandler) DeleteGalleryItem(w http.ResponseWriter, r *http.Request) {
-	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+	if !middleware.IsAdminOrAdminStaff(r) {
 		writeJSONError(w, http.StatusForbidden, "Forbidden")
 		return
 	}

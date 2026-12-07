@@ -396,6 +396,16 @@ func newRouter(db *sql.DB) *mux.Router {
 	// homepage, because public pages never carry a signed-in role.
 	adminPage("/admin/royalty", pageHandler.AdminMediaPage("Royalty Showcase"))
 	adminPage("/admin/gallery", pageHandler.AdminMediaPage("School Gallery"))
+	// The admin-staff office account manages the same media pages under its own
+	// /admin-staff/ prefix. Ordinary staff accounts are refused by the guard.
+	adminStaffPage := func(path string, handler http.HandlerFunc) {
+		r.Handle(path, middleware.AuthMiddleWare(db)(middleware.RequireAdminStaff(handler))).Methods("GET", "HEAD")
+		if !strings.HasSuffix(path, "/") {
+			r.Handle(path+"/", middleware.AuthMiddleWare(db)(middleware.RequireAdminStaff(handler))).Methods("GET", "HEAD")
+		}
+	}
+	adminStaffPage("/admin-staff/royalty", pageHandler.AdminMediaPage("Royalty Showcase"))
+	adminStaffPage("/admin-staff/gallery", pageHandler.AdminMediaPage("School Gallery"))
 	adminPage("/admin/notification-queue", pageHandler.AdminMediaPage("Notification Queue"))
 	staffPage("/admin-staff/dashboard", pageHandler.AdminStaffDashboard)
 	// "/admin-staff/add-student" used to sit here, with a matching
@@ -552,12 +562,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	// Protected API routes
 	protected := r.PathPrefix("/").Subrouter()
 	protected.Use(middleware.AuthMiddleWare(db))
-	protected.Handle("/api/royalty/publish", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.PublishRoyalty))).Methods("POST")
-	protected.Handle("/api/royalty/records", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.ListRoyaltyRecords))).Methods("GET")
-	protected.Handle("/api/royalty/records/{id}/unpublish", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.UnpublishRoyalty))).Methods("POST")
-	protected.Handle("/api/royalty/photo", middleware.RequireRole("admin")(http.HandlerFunc(royaltyHandler.UploadRoyaltyPhoto))).Methods("POST")
-	protected.Handle("/api/gallery", middleware.RequireRole("admin")(http.HandlerFunc(galleryHandler.CreateGalleryItem))).Methods("POST")
-	protected.Handle("/api/gallery/{id}", middleware.RequireRole("admin")(http.HandlerFunc(galleryHandler.DeleteGalleryItem))).Methods("DELETE")
+	protected.Handle("/api/royalty/publish", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.PublishRoyalty))).Methods("POST")
+	protected.Handle("/api/royalty/records", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.ListRoyaltyRecords))).Methods("GET")
+	protected.Handle("/api/royalty/records/{id}/unpublish", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.UnpublishRoyalty))).Methods("POST")
+	protected.Handle("/api/royalty/photo", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(royaltyHandler.UploadRoyaltyPhoto))).Methods("POST")
+	protected.Handle("/api/gallery", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(galleryHandler.CreateGalleryItem))).Methods("POST")
+	protected.Handle("/api/gallery/{id}", middleware.RequireAdminOrAdminStaff(http.HandlerFunc(galleryHandler.DeleteGalleryItem))).Methods("DELETE")
 	protected.HandleFunc("/change-password", authHandler.ChangePassword).Methods("PUT")
 	protected.HandleFunc("/logout", authHandler.Logout).Methods("POST")
 	// Sending mail goes through the school's SMTP account, so it is limited to
