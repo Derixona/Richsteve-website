@@ -43,7 +43,8 @@ export function visibleToRole(notice, role) {
 export function mount(container, page) {
     const role = page.Role || 'guest';
     const userName = page.ProfileName || 'Faculty Member';
-    const canPost = role === 'admin' || role === 'teacher';
+    const canPost = role === 'admin' || role === 'staff' || role === 'teacher';
+    const roleLabel = role === 'admin' ? 'Administrator' : role === 'staff' ? 'Admin Staff' : 'Faculty Teacher';
     let notices = [], pageNumber = 1, category = 'All', audience = 'All', loading = true, loadError = '';
     const errorHost = place(), listHost = place();
 
@@ -89,7 +90,7 @@ export function mount(container, page) {
             el('div', { class: 'form-grid' },
                 field('notice-expiry', 'Expiration Date (Optional)', el('input', { id: 'notice-expiry', name: 'expires_at', type: 'date', value: editing?.expires_at ? editing.expires_at.split('T')[0] : '' }), 'Notices automatically archive after this date.'),
                 field('notice-status', 'Publication Status', el('select', { id: 'notice-status', name: 'status', value: editing?.status || 'published' }, el('option', { value: 'published' }, 'Publish Immediately to Notice Board'), el('option', { value: 'draft' }, 'Save as Draft (Private)')))),
-            el('div', { class: 'notice-author-preview' }, el('small', null, 'Posting as ', el('strong', null, userName), ` (${role === 'admin' ? 'Administrator' : 'Faculty Member'}). Author identity is certified automatically by your authenticated session.`)),
+            el('div', { class: 'notice-author-preview' }, el('small', null, 'Posting as ', el('strong', null, userName), ` (${roleLabel}). Author identity is certified automatically by your authenticated session.`)),
             el('div', { class: 'actions' }, submit, el('button', { type: 'button', class: 'secondary', onClick: () => modal.close() }, 'Cancel')));
         const form = el('form', { class: 'notice-post-form', onSubmit: async event => {
             event.preventDefault();
@@ -100,7 +101,7 @@ export function mount(container, page) {
             const payload = {
                 subject, content, category: data.get('category') || 'General', audience: data.get('audience') || 'all',
                 status: data.get('status') === 'draft' ? 'draft' : 'published',
-                author_name: userName, author_role: role === 'admin' ? 'Administrator' : 'Faculty Teacher',
+                author_name: userName, author_role: roleLabel,
                 expires_at: data.get('expires_at') || undefined,
             };
             form.setAttribute('aria-busy', 'true');
@@ -131,7 +132,7 @@ export function mount(container, page) {
     }
     function card(notice, index) {
         const style = PASTEL_PALETTE[index % PASTEL_PALETTE.length];
-        const canEdit = role === 'admin' || (role === 'teacher' && notice.author_name === userName);
+        const canEdit = role === 'admin' || ((role === 'teacher' || role === 'staff') && (notice.author_name === userName || notice.author_name === 'Admin Staff'));
         return el('article', {
             class: 'notice-sticky-card', role: 'button', tabindex: 0, 'aria-label': `Read announcement: ${notice.subject}`,
             style: { '--paper-bg': style.bg, '--paper-border': style.border, '--paper-rotate': `${style.rotate}deg` },

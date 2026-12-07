@@ -66,8 +66,12 @@ export function mountScoreEntry(container) {
     }
     let saveAllButton = null, unsavedLine = null;
     function paintCounts() {
-        if (unsavedLine) unsavedLine.textContent = published ? 'Published results · editing is locked.' : `${rows.filter(r => r.dirty).length} unsaved rows · local previews only.`;
-        if (saveAllButton) saveAllButton.disabled = !isDirty() || saving || published;
+        const dirty = rows.filter(r => r.dirty).length;
+        if (unsavedLine) unsavedLine.textContent = published ? 'Published results · editing is locked.' : `${dirty} unsaved row${dirty === 1 ? '' : 's'} · local previews only.`;
+        if (saveAllButton) {
+            saveAllButton.disabled = !isDirty() || saving || published;
+            saveAllButton.textContent = saving ? 'Saving…' : `Save All${dirty ? ` (${dirty})` : ''}`;
+        }
     }
     function scoreRow(row) {
         const totalCell = el('td'), gradeCell = el('td'), remarkCell = el('td'), statusCell = el('td');
@@ -96,8 +100,9 @@ export function mountScoreEntry(container) {
         unsavedLine = document.createTextNode('');
         saveAllButton = el('button', { class: 'save-all', type: 'button', onClick: () => save(rows.filter(r => r.dirty)) }, saving ? 'Saving…' : 'Save All');
         show(sheetHost, frag(
-            el('div', { class: 'notice' }, unsavedLine, el('p', null, 'Blank means unentered; an intentional zero is valid. Server confirmation is required before marks are saved.')),
-            saveAllButton,
+            el('div', { class: 'score-entry-toolbar' },
+                el('div', { class: 'notice score-entry-unsaved' }, unsavedLine, el('p', null, 'Blank means unentered; an intentional zero is valid. Server confirmation is required before marks are saved.')),
+                saveAllButton),
             el('section', { class: 'card' },
                 el('h2', null, `${subjectName} · score sheet`),
                 el('p', null, 'CA 0–30 · Exam 0–70 · Total 0–100'),

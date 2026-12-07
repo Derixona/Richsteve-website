@@ -131,6 +131,15 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		return
 	}
 	callerID, _ := middleware.UserIDFromContext(r)
+	// Class Teacher privileges come from class_teacher_assignments, not from
+	// the employee_role label alone -- without this row a teacher onboarded as
+	// "Class Teacher" could sign in but lead no class. Assign the chosen class
+	// now (one class teacher per class; an occupied class keeps its teacher).
+	if strings.EqualFold(teacher.EmployeeRole, "class teacher") && teacher.ClassID > 0 {
+		if _, err := h.DB.Exec(`INSERT INTO class_teacher_assignments (teacher_id, class_id, created_by) VALUES ($1, $2, $3) ON CONFLICT (class_id) DO NOTHING`, teacherID, teacher.ClassID, callerID); err != nil {
+			log.Printf("teacher %d registered as Class Teacher but class assignment failed: %v", teacherID, err)
+		}
+	}
 	// The token's role stays "teacher" (that is the table Admin Staff employees
 	// live in), but the email should say what the account actually is.
 	accountLabel := "teacher"
@@ -180,8 +189,90 @@ func isEmployeeNumberConflict(err error) bool {
 		strings.Contains(msg, "employee_number")
 }
 
+// UpdateTeacherRole changes a teacher's employee role (Admin only). Changing
+// to Class Teacher with a class also moves the class-teacher assignment, so
+// the privileges follow the role immediately; changing away from Class
+// Teacher removes the assignment. Changing to/from Admin Staff changes the
+// role issued at next sign-in (existing sessions keep their role until they
+// expire or the teacher signs in again).
+func (h *TeacherHandler) UpdateTeacherRole(w http.ResponseWriter, r *http.Request) {
+	teacherID, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || teacherID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Invalid teacher ID")
+		return
+	}
+	var req struct {
+		EmployeeRole string `json:"employee_role"`
+		ClassID      int    `json:"class_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	canonical := map[string]string{
+		"class teacher":   "Class Teacher",
+		"subject teacher": "Subject Teacher",
+		"admin staff":     "Admin Staff",
+	}
+	role, ok := canonical[strings.ToLower(strings.TrimSpace(req.EmployeeRole))]
+	if !ok {
+		writeJSONError(w, http.StatusBadRequest, "Employee role must be Class Teacher, Subject Teacher or Admin Staff")
+		return
+	}
+	if role == "Class Teacher" && req.ClassID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Choose the class this teacher will lead as Class Teacher")
+		return
+	}
+	callerID, _ := middleware.UserIDFromContext(r)
+	tx, err := h.DB.Begin()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update teacher role")
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec("UPDATE teachers SET employee_role = $1 WHERE id = $2", role, teacherID)
+	if err != nil {
+		log.Printf("update teacher role %d: %v", teacherID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update teacher role")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeJSONError(w, http.StatusNotFound, "Teacher not found")
+		return
+	}
+	if role == "Class Teacher" && req.ClassID > 0 {
+		var classExists bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM classes WHERE id = $1)", req.ClassID).Scan(&classExists); err != nil || !classExists {
+			writeJSONError(w, http.StatusBadRequest, "Invalid class")
+			return
+		}
+		if _, err := tx.Exec("DELETE FROM class_teacher_assignments WHERE teacher_id = $1 OR class_id = $2", teacherID, req.ClassID); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to update teacher role")
+			return
+		}
+		if _, err := tx.Exec("INSERT INTO class_teacher_assignments (teacher_id, class_id, created_by) VALUES ($1, $2, $3)", teacherID, req.ClassID, callerID); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to update teacher role")
+			return
+		}
+	} else if role != "Class Teacher" {
+		if _, err := tx.Exec("DELETE FROM class_teacher_assignments WHERE teacher_id = $1", teacherID); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to update teacher role")
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update teacher role")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{"message": "Teacher role updated.", "employee_role": role})
+}
+
 func (h *TeacherHandler) GetAllTeachers(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, is_first_login, is_present, role, created_at FROM teachers ORDER BY full_name")
+	rows, err := h.DB.Query(`SELECT t.id, t.full_name, t.phone_number, t.email, t.employee_number, t.subject, t.employee_role, t.user_name, t.is_first_login, t.is_present, t.role, t.created_at,
+		COALESCE((SELECT string_agg(DISTINCT s.name, ', ' ORDER BY s.name) FROM teacher_assignments ta JOIN subjects s ON s.id = ta.subject_id WHERE ta.teacher_id = t.id), '')
+		FROM teachers t ORDER BY t.full_name`)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
@@ -190,7 +281,7 @@ func (h *TeacherHandler) GetAllTeachers(w http.ResponseWriter, r *http.Request) 
 	teachers := make([]models.Teacher, 0)
 	for rows.Next() {
 		var teacher models.Teacher
-		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt); err != nil {
+		if err := rows.Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &teacher.Role, &teacher.CreatedAt, &teacher.AssignedSubjects); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan Teachers")
 			return
 		}
@@ -220,7 +311,9 @@ func (h *TeacherHandler) GetTeacherByID(w http.ResponseWriter, r *http.Request) 
 	}
 	var teacher models.Teacher
 	var lastPresentAt sql.NullTime
-	if err := h.DB.QueryRow("SELECT id, full_name, phone_number, email, employee_number, subject, employee_role, user_name, is_first_login, is_present, last_present_at, avatar_path, role, created_at FROM teachers WHERE id = $1", teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt); err != nil {
+	if err := h.DB.QueryRow(`SELECT t.id, t.full_name, t.phone_number, t.email, t.employee_number, t.subject, t.employee_role, t.user_name, t.is_first_login, t.is_present, t.last_present_at, t.avatar_path, t.role, t.created_at,
+		COALESCE((SELECT string_agg(DISTINCT s.name, ', ' ORDER BY s.name) FROM teacher_assignments ta JOIN subjects s ON s.id = ta.subject_id WHERE ta.teacher_id = t.id), '')
+		FROM teachers t WHERE t.id = $1`, teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt, &teacher.AssignedSubjects); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
 	}

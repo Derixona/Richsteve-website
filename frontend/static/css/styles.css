@@ -859,6 +859,21 @@ footer a:hover {
 .save-all {
   align-self: flex-start;
 }
+.score-entry-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.score-entry-unsaved {
+  margin: 0;
+  flex: 1 1 280px;
+}
 dialog {
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -8833,6 +8848,184 @@ form details {
   }
 }
 
+/* Gallery modern refresh: crest watermark (this page only), landscape cards,
+   filmstrip thumbnails, counter and autoplay-friendly polish. */
+.gallery-modern {
+  border: 1px solid rgba(254, 214, 91, 0.35);
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 0%, rgba(254, 214, 91, 0.14) 0%, rgba(254, 214, 91, 0) 70%),
+    radial-gradient(circle at 50% 25%, #082348 0%, #001733 55%, #000c1d 100%);
+}
+.gallery-watermark {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, 72%);
+  max-width: none;
+  opacity: 0.09;
+  pointer-events: none;
+  z-index: 0;
+}
+.gallery-modern .coverflow-cinema-header,
+.gallery-modern .coverflow-stage,
+.gallery-modern .coverflow-reflection-floor,
+.gallery-modern .coverflow-nav-controls,
+.gallery-modern .coverflow-thumbs {
+  position: relative;
+  z-index: 1;
+}
+.gallery-crest {
+  display: block;
+  width: 74px;
+  height: 74px;
+  object-fit: contain;
+  margin: 0 auto 14px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: 18px;
+  border: 1px solid rgba(254, 214, 91, 0.55);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+.gallery-modern .coverflow-stage {
+  height: 430px;
+}
+.gallery-modern .coverflow-card-positioner {
+  width: 390px;
+  height: 300px;
+  margin-left: -195px;
+  margin-top: -150px;
+}
+.coverflow-watermark {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  padding: 5px;
+  background: rgba(255, 255, 255, 0.88);
+  border-radius: 12px;
+  border: 1px solid rgba(254, 214, 91, 0.6);
+  z-index: 3;
+  pointer-events: none;
+}
+.gallery-modal-watermark {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  padding: 7px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 14px;
+  border: 1px solid rgba(254, 214, 91, 0.6);
+  pointer-events: none;
+}
+.coverflow-desc {
+  display: none;
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.88);
+  max-width: 52ch;
+}
+.is-active-card .coverflow-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.coverflow-counter {
+  font-family: Montserrat, sans-serif;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.08em;
+  color: #fed65b;
+  min-width: 56px;
+  text-align: center;
+}
+.coverflow-thumbs {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-start;
+  overflow-x: auto;
+  padding: 18px 4px 4px;
+  margin-top: 16px;
+  scrollbar-width: thin;
+}
+.coverflow-thumb {
+  flex: 0 0 auto;
+  width: 84px;
+  height: 56px;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: #001733;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+}
+.coverflow-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.coverflow-thumb:hover {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+.coverflow-thumb.is-active {
+  opacity: 1;
+  border-color: #fed65b;
+  box-shadow: 0 6px 16px rgba(254, 214, 91, 0.35);
+}
+.coverflow-thumb:focus-visible {
+  outline: 3px solid #fed65b;
+  outline-offset: 2px;
+  opacity: 1;
+}
+@media (max-width: 900px) {
+  .gallery-modern .coverflow-card-positioner {
+    width: 330px;
+    height: 255px;
+    margin-left: -165px;
+    margin-top: -128px;
+  }
+  .gallery-modern .coverflow-stage {
+    height: 360px;
+  }
+}
+@media (max-width: 600px) {
+  .gallery-modern .coverflow-card-positioner {
+    width: 285px;
+    height: 225px;
+    margin-left: -143px;
+    margin-top: -113px;
+  }
+  .gallery-modern .coverflow-stage {
+    height: 310px;
+  }
+  .coverflow-thumb {
+    width: 68px;
+    height: 46px;
+  }
+  .gallery-crest {
+    width: 60px;
+    height: 60px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coverflow-card-positioner,
+  .coverflow-card-hover-wrapper,
+  .coverflow-thumb {
+    transition: none;
+  }
+}
+
 /* Phase 31.33: application upload progress and password recovery */
 .registration-upload-status {
   display: flex;
@@ -9195,4 +9388,121 @@ textarea::placeholder {
 [data-theme="dark"] .auth-portal-page::before {
   opacity: 0.22;
   mix-blend-mode: screen;
+}
+
+/* ---- Noticeboard + notice theme pass (2026-12-07, bugs #5/#15/#18) ----
+   The noticeboard was missed by the earlier contrast passes:
+   - Header eyebrow/subtitle used --navy/--muted, invisible on the dark
+     workspace (#0b1220). They now use dashboard text tokens (white/light
+     primary in dark, navy-family in light).
+   - Sticky-paper cards stay pastel in BOTH themes (paper is paper), so their
+     text is pinned dark-on-pastel with selectors strong enough to beat the
+     generic dark-mode workspace p/h2 colour rules, which would otherwise
+     paint near-white text onto the pastel cards.
+   - The detail sheet lives in a dialog that follows dashboard dialog tokens
+     in dark mode; its secondary text now does too.
+   - The generic .notice alert used a hard-coded light surface; it now uses
+     the notice tokens that already exist for exactly this pair. */
+.notice {
+  background: var(--dashboard-notice-bg);
+  color: var(--dashboard-notice-text);
+}
+.noticeboard-eyebrow {
+  color: var(--dashboard-text-secondary);
+}
+.noticeboard-subtitle {
+  color: var(--dashboard-text-muted);
+}
+.noticeboard-toolbar {
+  border-bottom-color: var(--dashboard-border);
+}
+[data-theme="dark"] .noticeboard-title {
+  color: #ffffff;
+}
+[data-theme="dark"] .noticeboard-eyebrow {
+  color: var(--dashboard-accent);
+}
+[data-theme="dark"] .noticeboard-filter-select {
+  background: var(--dashboard-input-bg);
+  color: var(--dashboard-input-text);
+  border-color: var(--dashboard-input-border);
+}
+[data-theme="dark"] .noticeboard-filter-select:focus-visible {
+  border-color: var(--dashboard-accent);
+  box-shadow: 0 0 0 3px rgba(254, 214, 91, 0.25);
+}
+[data-theme="dark"] .notice-page-btn {
+  background: var(--dashboard-input-bg);
+  color: var(--dashboard-input-text);
+  border-color: var(--dashboard-border);
+}
+[data-theme="dark"] .notice-page-btn:hover:not(:disabled) {
+  border-color: var(--dashboard-accent);
+  background: var(--dashboard-surface-elevated);
+}
+[data-theme="dark"] .notice-page-btn.active {
+  background: var(--dashboard-accent);
+  color: #002045;
+  border-color: var(--dashboard-accent);
+}
+/* Pastel paper cards: text is pinned for a light surface in both themes. */
+.notice-sticky-card .notice-card-title,
+.notice-sticky-card .notice-author-name,
+.notice-sticky-card .notice-read-more,
+.notice-sticky-card .notice-icon-btn {
+  color: #002045;
+}
+.notice-sticky-card .notice-card-snippet {
+  color: #26364d;
+}
+.notice-sticky-card .notice-date,
+.notice-sticky-card .notice-author-role {
+  color: #4c6076;
+}
+[data-theme="dark"] .notice-sticky-card h2.notice-card-title {
+  color: #002045;
+}
+[data-theme="dark"] .notice-sticky-card p.notice-card-snippet {
+  color: #26364d;
+}
+/* Detail sheet + post form inside dialogs. */
+[data-theme="dark"] .notice-detail-date {
+  color: var(--dashboard-text-muted);
+}
+[data-theme="dark"] .notice-detail-content {
+  color: var(--dashboard-dialog-text);
+  border-top-color: var(--dashboard-border);
+  border-bottom-color: var(--dashboard-border);
+}
+[data-theme="dark"] .signature-info strong {
+  color: var(--dashboard-dialog-text);
+}
+[data-theme="dark"] .signature-info span {
+  color: var(--dashboard-text-secondary);
+}
+[data-theme="dark"] .signature-info small {
+  color: var(--dashboard-text-muted);
+}
+[data-theme="dark"] .notice-stamp {
+  color: #cbd5e1;
+  border-color: #64748b;
+}
+[data-theme="dark"] .notice-author-preview {
+  background: var(--dashboard-surface-elevated);
+  border-color: var(--dashboard-border);
+}
+[data-theme="dark"] .notice-detail-audience {
+  background: var(--dashboard-surface-elevated);
+  color: var(--dashboard-text-secondary);
+}
+/* Empty-state sheet follows the theme instead of staying paper-white. */
+[data-theme="dark"] .empty-paper-sheet {
+  background: var(--dashboard-surface-elevated);
+  border-color: var(--dashboard-border);
+}
+[data-theme="dark"] .noticeboard-container .empty-paper-sheet h2 {
+  color: var(--dashboard-text-primary);
+}
+[data-theme="dark"] .noticeboard-container .empty-paper-sheet p {
+  color: var(--dashboard-text-secondary);
 }

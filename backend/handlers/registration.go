@@ -148,7 +148,7 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 	// Guardian fields — all three are compulsory. They are collected now so
 	// that a missing value is caught before the expensive class/session checks
 	// and before any password is generated.
-	guardianName  := strings.TrimSpace(r.FormValue("guardian_name"))
+	guardianName := strings.TrimSpace(r.FormValue("guardian_name"))
 	guardianEmail := strings.TrimSpace(r.FormValue("guardian_email"))
 	guardianPhone := strings.TrimSpace(r.FormValue("guardian_phone"))
 
@@ -312,9 +312,12 @@ func (h *StudentRegistrationHandler) PublicRegisterStudent(w http.ResponseWriter
 			writeJSONError(w, http.StatusBadRequest, "Invalid passport confirmation option selected.")
 			return
 		}
-		// Passport photograph upload is compulsory in all cases
-		if _, _, err := r.FormFile("avatar"); err != nil {
-			writeJSONError(w, http.StatusBadRequest, "Student passport photograph is compulsory. Please select a valid passport photo.")
+		// Passport photograph is compulsory unless the applicant requested the
+		// school-uniform exception and explained why they cannot provide one
+		// (the reason itself is enforced above). With an approved exception the
+		// passport spot on the form's progress bar counts as complete.
+		if _, _, err := r.FormFile("avatar"); err != nil && passportConfirmationType != "uniform_exception" {
+			writeJSONError(w, http.StatusBadRequest, "Student passport photograph is compulsory. Please select a valid passport photo, or choose the school-uniform exception and explain why you cannot provide one.")
 			return
 		}
 
@@ -652,19 +655,19 @@ func (h *StudentRegistrationHandler) recordApplicationDetails(r *http.Request, s
 
 // pendingStudent is one row of the approval queue.
 type pendingStudent struct {
-	ID               int
-	FullName         string
-	Email            string
-	PhoneNumber      string
-	Class            string
-	Session          string
-	Gender           string
-	RegNumber        string
-	AvatarPath       string
-	SubmittedAt      time.Time
-	GuardianName     string
-	GuardianEmail    string
-	GuardianPhone    string
+	ID                   int
+	FullName             string
+	Email                string
+	PhoneNumber          string
+	Class                string
+	Session              string
+	Gender               string
+	RegNumber            string
+	AvatarPath           string
+	SubmittedAt          time.Time
+	GuardianName         string
+	GuardianEmail        string
+	GuardianPhone        string
 	GuardianRelationship string
 	// DocumentURL is where the office opens the academic result; empty means none is
 	// on file. AcademicResultPath is its truthy twin, kept for the review screen.

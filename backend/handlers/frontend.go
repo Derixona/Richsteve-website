@@ -119,7 +119,7 @@ var portalMenus = map[string][][2]string{
 	"staff":   {{"Dashboard", "dashboard"}, {"Pending Registrations", "pending-students"}, {"Attendance History", "attendance-history"}, {"Classes", "classes"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"teacher": {{"Dashboard", "dashboard"}, {"My Class", "dashboard?view=my-class"}, {"Attendance", "dashboard?view=attendance"}, {"Class CA Review", "dashboard?view=ca-review"}, {"Publish Results", "dashboard?view=publish-results"}, {"Score Entry", "score-entry"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
 	"student": {{"Dashboard", "dashboard"}, {"My Attendance", "dashboard?view=attendance"}, {"My Results", "result"}, {"Make Payment", "payment"}, {"Payment History", "payment-history"}, {"Timetable", "timetable"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
-	"parent":  {{"Dashboard", "dashboard"}, {"My Children", "children"}, {"Child Results", "result"}, {"School News", "news"}, {"Noticeboard", "noticeboard"}},
+	"parent":  {{"Dashboard", "dashboard"}, {"My Children", "children"}, {"Child Results", "result"}, {"Noticeboard", "noticeboard"}},
 }
 
 // portalPageFor decides what a portal request shows: a server-rendered template, or the

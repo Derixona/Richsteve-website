@@ -44,7 +44,7 @@ func TestSendViaBrevoAPISendsTheExpectedRequest(t *testing.T) {
 	})
 
 	err := sendViaBrevoAPI("test-key", "school@example.com", "Richsteve Academy",
-		"student@example.com", "Registration approved", "One-time password: hunter2")
+		"student@example.com", "Registration approved", "One-time password: hunter2", "")
 	if err != nil {
 		t.Fatalf("sendViaBrevoAPI returned an error: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestSendViaBrevoAPIReportsRejection(t *testing.T) {
 	})
 
 	err := sendViaBrevoAPI("k", "school@example.com", "Richsteve Academy",
-		"student@example.com", "Subject", "Body")
+		"student@example.com", "Subject", "Body", "")
 	if err == nil {
 		t.Fatal("expected an error for HTTP 400, got nil")
 	}
@@ -104,7 +104,7 @@ func TestSendViaBrevoAPIHandlesAnUnparseableErrorBody(t *testing.T) {
 	})
 
 	err := sendViaBrevoAPI("k", "school@example.com", "Richsteve Academy",
-		"student@example.com", "Subject", "Body")
+		"student@example.com", "Subject", "Body", "")
 	if err == nil {
 		t.Fatal("expected an error for HTTP 502, got nil")
 	}
@@ -155,7 +155,7 @@ func TestSendViaBrevoAPIErrorsNeverContainTheMessageBody(t *testing.T) {
 	})
 
 	err := sendViaBrevoAPI("k", "school@example.com", "Richsteve Academy",
-		"student@example.com", "Registration approved", body)
+		"student@example.com", "Registration approved", body, "")
 	if err == nil {
 		t.Fatal("expected an error for HTTP 400, got nil")
 	}

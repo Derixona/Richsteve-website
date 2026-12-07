@@ -480,11 +480,24 @@ func (h *ContinuousAssessmentHandler) GetClassCAReview(w http.ResponseWriter, r 
 	if classID <= 0 {
 		_ = h.DB.QueryRow("SELECT class_id FROM class_teacher_assignments WHERE teacher_id = $1", teacherID).Scan(&classID)
 	}
+	if classID <= 0 {
+		// A subject teacher leads no class, but teaches in one: review defaults
+		// to their assigned class (the first when assignments span classes --
+		// the review page passes class_id explicitly in that case).
+		_ = h.DB.QueryRow("SELECT class_id FROM teacher_assignments WHERE teacher_id = $1 ORDER BY class_id LIMIT 1", teacherID).Scan(&classID)
+	}
 
 	isClassTeacher, _ := TeacherIsClassTeacher(h.DB, teacherID, classID)
 	if !isClassTeacher {
-		writeJSONError(w, http.StatusForbidden, "You are not the class teacher for this class")
-		return
+		// A subject teacher assigned to this class may review the CA sheet for
+		// the class they teach in -- but only their own subjects (filtered
+		// below). Editing stays assignment-scoped on Score Entry either way.
+		var assigned bool
+		_ = h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM teacher_assignments WHERE teacher_id = $1 AND class_id = $2)", teacherID, classID).Scan(&assigned)
+		if !assigned {
+			writeJSONError(w, http.StatusForbidden, "You are not assigned to this class")
+			return
+		}
 	}
 
 	var className string
@@ -493,14 +506,21 @@ func (h *ContinuousAssessmentHandler) GetClassCAReview(w http.ResponseWriter, r 
 	sessionID, sessionName, _ := helpers.ActiveAcademicSession(h.DB)
 	_, termName, _ := helpers.ActiveTerm(h.DB, sessionID)
 
-	// Fetch all subjects configured for this class
-	subRows, err := h.DB.Query(`
+	// Fetch subjects configured for this class. The class teacher reviews
+	// every subject; a subject teacher only sees subjects they teach here.
+	subjectQuery := `
 		SELECT s.id, s.name
 		FROM subjects s
 		JOIN class_subjects cs ON cs.subject_id = s.id
-		WHERE cs.class_id = $1
-		ORDER BY s.name
-	`, classID)
+		WHERE cs.class_id = $1`
+	subjectArgs := []interface{}{classID}
+	if !isClassTeacher {
+		subjectQuery += `
+		AND EXISTS (SELECT 1 FROM teacher_assignments ta WHERE ta.teacher_id = $2 AND ta.class_id = $1 AND ta.subject_id = s.id)`
+		subjectArgs = append(subjectArgs, teacherID)
+	}
+	subjectQuery += ` ORDER BY s.name`
+	subRows, err := h.DB.Query(subjectQuery, subjectArgs...)
 	if err != nil {
 		log.Printf("failed to query class subjects for review: %v", err)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to load subjects")

@@ -1187,3 +1187,265 @@ func (h *PaymentHandler) UpdatePaymentStatus(w http.ResponseWriter, r *http.Requ
 		"approval_status": decision,
 	})
 }
+
+// ---------------------------------------------------------------------------
+// CASH PAYMENTS RECORDED BY THE OFFICE
+// ---------------------------------------------------------------------------
+//
+// A family that pays at the school office in cash has no Paystack transaction
+// for the school to verify, so without this path their fee stays outstanding
+// and their result stays locked no matter how much cash they handed over. The
+// admin records the cash here instead: one auditable payments row, written
+// already 'success' + 'approved' (the admin recording it IS the approval),
+// with payment_method/gateway 'cash', charge_amount 0 -- there is no gateway
+// and no school charge on cash -- and fee_amount = the cash amount, so every
+// balance sum that already exists settles it with no special case. The row is
+// indistinguishable in effect from an approved Paystack payment, and carries
+// its own reference (CASH-...) so it can be traced to the paper receipt.
+//
+// The amount is never trusted from the browser beyond this validation: it must
+// be positive and no more than the fee's outstanding balance computed here
+// from fee_structures, so an over-recording cannot push a balance negative or
+// credit money that was not owed. Partial cash payments are fine: record what
+// was handed over, and the remainder stays outstanding.
+
+// StudentOutstandingForAdmin returns one student's fee breakdown for the
+// active session/term, looked up by registration number. It exists for the
+// office cash-payment form: the admin types a reg number, sees what is owed,
+// and records cash against a specific fee. Admin only, on the route and here.
+func (h *PaymentHandler) StudentOutstandingForAdmin(w http.ResponseWriter, r *http.Request) {
+	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+	regNumber := strings.TrimSpace(r.URL.Query().Get("reg_number"))
+	if regNumber == "" {
+		writeJSONError(w, http.StatusBadRequest, "reg_number is required")
+		return
+	}
+
+	var studentID int
+	var fullName, studentClass, email string
+	if err := h.DB.QueryRow("SELECT id, full_name, class, email FROM students WHERE reg_number = $1 AND status = 'active'", regNumber).
+		Scan(&studentID, &fullName, &studentClass, &email); err != nil {
+		writeJSONError(w, http.StatusNotFound, "No active student found with that registration number")
+		return
+	}
+
+	sessionID, sessionName, err := helpers.ActiveAcademicSession(h.DB)
+	if err != nil {
+		writeAcademicLookupError(w, err, "cash payment lookup: active session lookup")
+		return
+	}
+	termID, termName, err := helpers.ActiveTerm(h.DB, sessionID)
+	if err != nil {
+		writeAcademicLookupError(w, err, "cash payment lookup: active term lookup")
+		return
+	}
+
+	rows, err := h.DB.Query(`
+		SELECT fs.fee_type, fs.amount
+		FROM fee_structures fs
+		JOIN classes c ON c.id = fs.class_id
+		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3
+		ORDER BY fs.fee_type
+	`, studentClass, sessionID, termID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to fetch fee structure")
+		return
+	}
+	defer rows.Close()
+
+	fees := make([]outstandingFee, 0)
+	for rows.Next() {
+		var fee outstandingFee
+		if err := rows.Scan(&fee.FeeType, &fee.AmountDue); err != nil {
+			writeRowsError(w, "student outstanding fees", err)
+			return
+		}
+		fee.SessionID = sessionID
+		fee.TermID = termID
+		var paid, pending float64
+		if err := h.DB.QueryRow(
+			"SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
+			studentID, sessionID, termID, fee.FeeType,
+		).Scan(&paid); err != nil {
+			log.Printf("cash lookup: summing payments for fee %q: %v", fee.FeeType, err)
+			writeJSONError(w, http.StatusInternalServerError, "Unable to calculate the fee balance. Please try again.")
+			return
+		}
+		if err := h.DB.QueryRow(
+			"SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'pending'",
+			studentID, sessionID, termID, fee.FeeType,
+		).Scan(&pending); err != nil {
+			log.Printf("cash lookup: summing pending payments for fee %q: %v", fee.FeeType, err)
+			writeJSONError(w, http.StatusInternalServerError, "Unable to calculate the fee balance. Please try again.")
+			return
+		}
+		fee.AmountPaid = services.RoundToTwoDecimals(paid)
+		fee.Outstanding = services.RoundToTwoDecimals(fee.AmountDue - paid)
+		if fee.Outstanding < 0 {
+			fee.Outstanding = 0
+		}
+		fee.PendingApproval = services.RoundToTwoDecimals(pending)
+		fees = append(fees, fee)
+	}
+	if err := rows.Err(); err != nil {
+		writeRowsError(w, "student outstanding fees", err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"student": map[string]interface{}{
+			"id":         studentID,
+			"full_name":  fullName,
+			"reg_number": regNumber,
+			"class":      studentClass,
+			"email":      email,
+		},
+		"session_name": sessionName,
+		"term_name":    termName,
+		"fees":         fees,
+	})
+}
+
+// RecordCashPayment records money a family paid in cash at the office against
+// one fee, settling that fee (in full or in part) immediately. Admin only, on
+// the route and here. See the section comment above for the model.
+func (h *PaymentHandler) RecordCashPayment(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok || strings.TrimSpace(userID) == "" {
+		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if role, _ := middleware.RoleFromContext(r); role != "admin" {
+		writeJSONError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+
+	var req struct {
+		StudentID int     `json:"student_id"`
+		FeeType   string  `json:"fee_type"`
+		Amount    float64 `json:"amount"`
+		PaidBy    string  `json:"paid_by"`
+		Reference string  `json:"reference"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	req.FeeType = strings.TrimSpace(req.FeeType)
+	req.PaidBy = strings.TrimSpace(req.PaidBy)
+	req.Reference = strings.TrimSpace(req.Reference)
+	if req.StudentID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Select a student first")
+		return
+	}
+	if req.FeeType == "" {
+		writeJSONError(w, http.StatusBadRequest, "Fee type is required")
+		return
+	}
+	amount := services.RoundToTwoDecimals(req.Amount)
+	if amount <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Enter the amount received in cash")
+		return
+	}
+
+	var studentName, studentEmail, studentClass, studentRegNumber string
+	if err := h.DB.QueryRow("SELECT full_name, email, class, reg_number FROM students WHERE id = $1 AND status = 'active'", req.StudentID).
+		Scan(&studentName, &studentEmail, &studentClass, &studentRegNumber); err != nil {
+		writeJSONError(w, http.StatusNotFound, "Student not found")
+		return
+	}
+
+	sessionID, _, err := helpers.ActiveAcademicSession(h.DB)
+	if err != nil {
+		writeAcademicLookupError(w, err, "record cash payment: active session lookup")
+		return
+	}
+	termID, _, err := helpers.ActiveTerm(h.DB, sessionID)
+	if err != nil {
+		writeAcademicLookupError(w, err, "record cash payment: active term lookup")
+		return
+	}
+
+	var amountDue float64
+	if err := h.DB.QueryRow(`
+		SELECT fs.amount FROM fee_structures fs
+		JOIN classes c ON c.id = fs.class_id
+		WHERE c.name = $1 AND fs.session_id = $2 AND fs.term_id = $3 AND fs.fee_type = $4
+	`, studentClass, sessionID, termID, req.FeeType).Scan(&amountDue); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "That fee type is not billed for this student's class this term")
+		return
+	}
+	var paid float64
+	if err := h.DB.QueryRow(
+		"SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE student_id = $1 AND academic_session_id = $2 AND term_id = $3 AND fee_type = $4 AND payment_status = 'success' AND approval_status = 'approved'",
+		req.StudentID, sessionID, termID, req.FeeType,
+	).Scan(&paid); err != nil {
+		log.Printf("record cash payment: summing payments: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Unable to calculate the fee balance. Please try again.")
+		return
+	}
+	outstanding := services.RoundToTwoDecimals(amountDue - paid)
+	if outstanding <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "This fee is already settled for the student")
+		return
+	}
+	if amount > outstanding {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("Cash received (%s) exceeds the outstanding balance (%s) for this fee", helpers.FormatNaira(amount), helpers.FormatNaira(outstanding)))
+		return
+	}
+
+	reference := req.Reference
+	if reference == "" {
+		reference = fmt.Sprintf("CASH-%d-%d-%d", req.StudentID, time.Now().UnixNano(), paymentRefSeq.Add(1))
+	}
+	if len(reference) > 100 {
+		reference = reference[:100]
+	}
+	paidBy := req.PaidBy
+	if paidBy == "" {
+		paidBy = studentName
+	}
+
+	var paymentID int
+	if err := h.DB.QueryRow(`
+		INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, approved_by, approved_at, fee_type, academic_session_id, term_id, gateway)
+		VALUES ($1, $2, $3, $4, $5, $6, $6, 0, NOW(), TRUE, 'cash', $7, 'success', 'approved', $8, NOW(), $9, $10, $11, 'cash')
+		RETURNING id
+	`, req.StudentID, studentRegNumber, studentClass, studentName, paidBy, amount, reference, userID, req.FeeType, sessionID, termID).Scan(&paymentID); err != nil {
+		log.Printf("record cash payment for student %d: %v", req.StudentID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to record the cash payment")
+		return
+	}
+
+	// The family gets the same branded receipt summary as an online payment.
+	// A mail failure is logged and swallowed: the cash is recorded, and a mail
+	// outage must not turn a recorded payment into a reported failure.
+	payment := models.Payment{
+		ID: paymentID, StudentID: req.StudentID, StudentRegNumber: studentRegNumber,
+		StudentClass: studentClass, StudentName: studentName, PaidBy: paidBy,
+		AmountPaid: amount, FeeAmount: amount, ChargeAmount: 0,
+		DatePaid: time.Now(), PaymentSucceed: true, PaymentMethod: "cash",
+		PaymentReference: reference, PaymentStatus: models.PaymentStatusSuccess,
+		ApprovalStatus: models.PaymentApprovalApproved, FeeType: req.FeeType,
+		AcademicSessionID: &sessionID, TermID: &termID, Gateway: "cash",
+	}
+	student := models.Student{ID: req.StudentID, FullName: studentName, Email: studentEmail, RegNumber: studentRegNumber, Class: studentClass}
+	if err := notifyPaymentReceipt(h.DB, student, payment); err != nil {
+		log.Printf("cash payment %s recorded but receipt notification failed: %v", reference, err)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"id":                paymentID,
+		"message":           "Cash payment recorded. The fee balance has been updated.",
+		"reference":         reference,
+		"amount":            amount,
+		"fee_type":          req.FeeType,
+		"outstanding_after": services.RoundToTwoDecimals(outstanding - amount),
+	})
+}

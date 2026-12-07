@@ -149,6 +149,7 @@ func (h *NoticeHandler) CreateNotice(w http.ResponseWriter, r *http.Request) {
 		Content  string `json:"content"`
 		Category string `json:"category"`
 		Audience string `json:"audience"`
+		Status   string `json:"status"`
 		Pinned   bool   `json:"pinned"`
 	}
 
@@ -182,6 +183,14 @@ func (h *NoticeHandler) CreateNotice(w http.ResponseWriter, r *http.Request) {
 	case "staff":
 		authorName = "Admin Staff"
 		authorRoleLabel = "Staff"
+		// An Admin Staff employee stored in the teachers table posts under
+		// their own name (the env office account has no row and stays generic).
+		if authorID > 0 {
+			var tName string
+			if err := h.DB.QueryRow("SELECT full_name FROM teachers WHERE id = $1", authorID).Scan(&tName); err == nil && tName != "" {
+				authorName = tName
+			}
+		}
 	case "teacher":
 		var tName, eRole string
 		if err := h.DB.QueryRow("SELECT full_name, employee_role FROM teachers WHERE id = $1", authorID).Scan(&tName, &eRole); err == nil {
@@ -190,7 +199,19 @@ func (h *NoticeHandler) CreateNotice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 7-day server-enforced expiration
+	status := strings.ToLower(strings.TrimSpace(req.Status))
+	if status != "draft" {
+		status = "published"
+	}
+	// Expiration: published notices archive after 7 days; drafts get 30 days
+	// so unfinished announcements are not silently dropped within the week.
+	// Computed in Go and passed as a parameter: writing the CASE in SQL made
+	// PostgreSQL reject $5's type outright (42P08 inconsistent types deduced).
+	expiryDays := 7
+	if status == "draft" {
+		expiryDays = 30
+	}
+	expiresAt := time.Now().Add(time.Duration(expiryDays) * 24 * time.Hour)
 	var noticeID int
 	err := h.DB.QueryRow(`
 		INSERT INTO notices (
@@ -198,12 +219,12 @@ func (h *NoticeHandler) CreateNotice(w http.ResponseWriter, r *http.Request) {
 			author_id, author_name, author_role, pinned,
 			expires_at, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, 'published',
-			$5, $6, $7, $8,
-			NOW() + INTERVAL '7 days', NOW(), NOW()
+			$1, $2, $3, $4, $5,
+			$6, $7, $8, $9,
+			$10, NOW(), NOW()
 		) RETURNING id
-	`, req.Subject, req.Content, req.Category, req.Audience,
-		authorID, authorName, authorRoleLabel, req.Pinned).Scan(&noticeID)
+	`, req.Subject, req.Content, req.Category, req.Audience, status,
+		authorID, authorName, authorRoleLabel, req.Pinned, expiresAt).Scan(&noticeID)
 
 	if err != nil {
 		log.Printf("failed to insert notice: %v", err)
@@ -214,11 +235,83 @@ func (h *NoticeHandler) CreateNotice(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message":   "Notice created successfully",
-		"id":        noticeID,
-		"expires":   "7 days",
-		"author":    authorName,
+		"message": "Notice created successfully",
+		"id":      noticeID,
+		"expires": "7 days",
+		"author":  authorName,
 	})
+}
+
+// UpdateNotice edits a notice. Authorized for the main admin (any notice) or
+// the notice's own author (teacher / admin-staff). The frontend edit flow has
+// always called this endpoint; it simply was not routed.
+func (h *NoticeHandler) UpdateNotice(w http.ResponseWriter, r *http.Request) {
+	role, _ := middleware.RoleFromContext(r)
+	userIDStr, _ := middleware.UserIDFromContext(r)
+	callerID, _ := strconv.Atoi(userIDStr)
+
+	noticeID, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || noticeID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Invalid notice ID")
+		return
+	}
+	var authorID *int
+	if err := h.DB.QueryRow("SELECT author_id FROM notices WHERE id = $1", noticeID).Scan(&authorID); err != nil {
+		writeJSONError(w, http.StatusNotFound, "Notice not found")
+		return
+	}
+	if role != "admin" && (authorID == nil || *authorID != callerID) {
+		writeJSONError(w, http.StatusForbidden, "You can only edit notices that you created")
+		return
+	}
+
+	var req struct {
+		Subject   string `json:"subject"`
+		Content   string `json:"content"`
+		Category  string `json:"category"`
+		Audience  string `json:"audience"`
+		Status    string `json:"status"`
+		Pinned    bool   `json:"pinned"`
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	req.Subject = strings.TrimSpace(req.Subject)
+	req.Content = strings.TrimSpace(req.Content)
+	if req.Subject == "" || req.Content == "" {
+		writeJSONError(w, http.StatusBadRequest, "Title and content are required")
+		return
+	}
+	if req.Category == "" {
+		req.Category = "General"
+	}
+	req.Audience = strings.ToLower(strings.TrimSpace(req.Audience))
+	switch req.Audience {
+	case "all", "students", "parents", "teachers", "staff":
+	default:
+		req.Audience = "all"
+	}
+	status := strings.ToLower(strings.TrimSpace(req.Status))
+	if status != "draft" {
+		status = "published"
+	}
+	if _, err := h.DB.Exec(`
+		UPDATE notices
+		SET subject = $1, content = $2, category = $3, audience = $4, status = $5, pinned = $6,
+		    expires_at = COALESCE(NULLIF($7, '')::timestamptz, expires_at),
+		    updated_at = NOW()
+		WHERE id = $8`,
+		req.Subject, req.Content, req.Category, req.Audience, status, req.Pinned,
+		strings.TrimSpace(req.ExpiresAt), noticeID); err != nil {
+		log.Printf("failed to update notice %d: %v", noticeID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to update announcement")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]interface{}{"message": "Notice updated successfully", "id": noticeID})
 }
 
 // DeleteNotice removes a notice. Authorized for author or admin.
@@ -262,4 +355,3 @@ func (h *NoticeHandler) DeleteNotice(w http.ResponseWriter, r *http.Request) {
 		"id":      noticeID,
 	})
 }
-

@@ -333,9 +333,9 @@ func RequireStudentOnboardingComplete(db *sql.DB) func(http.Handler) http.Handle
 				return
 			}
 
-			var avatar string
+			var avatar, exceptionStatus string
 			var isFirstLogin bool
-			err := db.QueryRow("SELECT COALESCE(avatar_path, ''), is_first_login FROM students WHERE id = $1", userID).Scan(&avatar, &isFirstLogin)
+			err := db.QueryRow("SELECT COALESCE(avatar_path, ''), is_first_login, COALESCE(uniform_exception_status, '') FROM students WHERE id = $1", userID).Scan(&avatar, &isFirstLogin, &exceptionStatus)
 			if err != nil {
 				next.ServeHTTP(w, r)
 				return
@@ -344,6 +344,11 @@ func RequireStudentOnboardingComplete(db *sql.DB) func(http.Handler) http.Handle
 			trimmedAvatar := strings.TrimSpace(avatar)
 			hasValidAvatar := trimmedAvatar != "" && !strings.HasSuffix(trimmedAvatar, "default-avatar.svg") &&
 				(strings.HasPrefix(trimmedAvatar, "/static/uploads/") || strings.HasPrefix(trimmedAvatar, "http://") || strings.HasPrefix(trimmedAvatar, "https://"))
+			// An approved uniform exception (reason given at application) stands
+			// in for the passport photograph: the student cannot provide one.
+			if exceptionStatus == "approved" {
+				hasValidAvatar = true
+			}
 
 			if isFirstLogin || !hasValidAvatar {
 				writeAuthError(w, http.StatusForbidden, "First-time login setup is incomplete. Please complete your account setup.")

@@ -6,7 +6,7 @@
  */
 import { el, frag, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
-import { createResource, ErrorNotice, Field, Modal, money as naira, Notice, ResourceState, Table } from '../core/ui.js';
+import { createResource, ErrorNotice, Field, humanDate, Modal, money as naira, Notice, ResourceState, Table } from '../core/ui.js';
 import { OfficialPaymentReceipt } from './receipt.js';
 
 const contents = place;
@@ -154,7 +154,7 @@ function openPaymentDetail(id) {
         show(body, showReceipt ? OfficialPaymentReceipt({ payment: p, onClose: () => { showReceipt = false; paint(); } }) : frag(
             el('p', null, el('strong', null, p.student_name), ` · ${p.student_reg_number} · ${p.student_class}`),
             p.payment_status === 'success' && p.approval_status === 'approved' ? el('div', { style: { margin: '0 0 16px' } }, el('button', { type: 'button', onClick: () => { showReceipt = true; paint(); } }, 'View Official Receipt')) : null,
-            Table({ label: 'Payment details', headers: ['Field', 'Value'], rows: [['Record ID', p.id], ...(Number(p.charge_amount) > 0 ? [['Fee amount', naira(p.fee_amount)], ['School payment charge', naira(p.charge_amount)]] : []), ['Amount', naira(p.amount_paid)], ['Date', new Date(p.date_paid).toLocaleString()], ['Gateway status', p.payment_status], ['School approval', p.approval_status], ['Method', p.payment_method || 'Not supplied'], ['Reference', p.payment_reference || 'Not supplied by this record'], ['Fee', p.fee_type || 'Not supplied by this record'], ['Approved by', p.approved_by || '—']] }),
+            Table({ label: 'Payment details', headers: ['Field', 'Value'], rows: [['Record ID', p.id], ...(Number(p.charge_amount) > 0 ? [['Fee amount', naira(p.fee_amount)], ['School payment charge', naira(p.charge_amount)]] : []), ['Amount', naira(p.amount_paid)], ['Date', humanDate(p.date_paid, true)], ['Gateway status', p.payment_status], ['School approval', p.approval_status], ['Method', p.payment_method || 'Not supplied'], ['Reference', p.payment_reference || 'Not supplied by this record'], ['Fee', p.fee_type || 'Not supplied by this record'], ['Approved by', p.approved_by || '—']] }),
             el('p', null, 'Only gateway-successful and school-approved payments count as paid. The school’s receipt notification is sent through the existing backend workflow.')));
     }
     const modal = Modal({ title: 'Payment record', onClose: () => { resource.cancel(); modal.close(); }, children: [body] });
@@ -170,6 +170,7 @@ export function mountPaymentHistory(container, page) {
     const noticeHost = contents(), metricsHost = contents(), exportHost = contents(), tableHost = contents(), clearHost = contents();
     const setNotice = (message, error) => show(noticeHost, message ? Notice(message) : null, error ? ErrorNotice(error) : null);
     const refresh = el('button', { class: 'secondary', type: 'button', onClick: () => resource.reload() }, 'Refresh');
+    const cashButton = office ? el('button', { type: 'button', onClick: () => openCashPayment() }, 'Record cash payment') : null;
     const searchInput = el('input', { type: 'search', placeholder: 'Student name, reg number, reference…', onInput: e => { filters.search = e.target.value; paintTable(); } });
     const classSelect = el('select', { onChange: e => { filters.cls = e.target.value; paintTable(); } });
     const methodSelect = el('select', { onChange: e => { filters.method = e.target.value; paintTable(); } });
@@ -259,9 +260,86 @@ export function mountPaymentHistory(container, page) {
             }
         }
         const modal = Modal({ title: approving ? 'Approve this payment?' : 'Reject this payment?', onClose: dismiss, children: [
-            el('p', null, `${payment.student_name} · ${naira(payment.amount_paid)}`),
+            el('p', null, `${payment.student_name} · ${naira(payment.fee_amount ?? payment.amount_paid)}`),
             el('p', null, approving ? 'This accepts the gateway-confirmed payment into the student’s paid balance and triggers the existing receipt notification workflow.' : 'The transaction remains gateway-confirmed, but will not count as paid. Rejection does not refund the transaction.'),
             slot, el('div', { class: 'actions' }, yes, no)] });
+    }
+    function openCashPayment() {
+        const slot = place();
+        const regInput = el('input', { name: 'reg_number', required: true, placeholder: 'e.g. RC-001', autocomplete: 'off' });
+        const feeSelect = el('select', { name: 'fee_type', disabled: true }, el('option', { value: '' }, 'Look up the student first'));
+        const amountInput = el('input', { name: 'amount', type: 'number', min: '0.01', step: '0.01', required: true, placeholder: '0.00' });
+        const paidByInput = el('input', { name: 'paid_by', placeholder: 'Name of the person who paid cash' });
+        const refInput = el('input', { name: 'reference', placeholder: 'Office receipt no. (optional)' });
+        const lookupButton = el('button', { type: 'button', class: 'secondary' }, 'Look up student');
+        const studentSummary = place();
+        const saveButton = el('button', { type: 'submit', disabled: true }, 'Record cash payment');
+        let student = null, fees = [];
+        lookupButton.addEventListener('click', async () => {
+            const reg = regInput.value.trim();
+            if (!reg) { show(slot, ErrorNotice('Enter the student registration number.')); return; }
+            lookupButton.disabled = true;
+            show(slot);
+            try {
+                const result = await request(`/payment/student-outstanding?reg_number=${encodeURIComponent(reg)}`);
+                student = result.student;
+                fees = result.fees || [];
+                show(studentSummary, Notice(`${student.full_name} · ${student.reg_number} · ${student.class} (${result.session_name}, ${result.term_name})`));
+                const payable = fees.filter(f => f.outstanding > 0);
+                feeSelect.replaceChildren(el('option', { value: '' }, payable.length ? 'Select a fee with a balance' : 'No outstanding fees'),
+                    ...payable.map(f => el('option', { value: f.fee_type }, `${f.fee_type} — outstanding ${naira(f.outstanding)}`)));
+                feeSelect.disabled = payable.length === 0;
+                saveButton.disabled = payable.length === 0;
+                if (payable.length === 1) { feeSelect.value = payable[0].fee_type; amountInput.value = payable[0].outstanding; }
+            } catch (err) {
+                student = null;
+                show(slot, ErrorNotice(err.message));
+            }
+            lookupButton.disabled = false;
+        });
+        feeSelect.addEventListener('change', () => {
+            const fee = fees.find(f => f.fee_type === feeSelect.value);
+            if (fee) amountInput.value = fee.outstanding;
+        });
+        let busyCash = false;
+        const form = el('form', { onSubmit: async event => {
+            event.preventDefault();
+            if (busyCash || !student) return;
+            const data = new FormData(form);
+            const fee = fees.find(f => f.fee_type === String(data.get('fee_type') || ''));
+            const amount = Number(data.get('amount') || 0);
+            if (!fee) { show(slot, ErrorNotice('Select the fee this cash settles.')); return; }
+            if (!(amount > 0) || amount > fee.outstanding + 0.005) { show(slot, ErrorNotice(`Enter an amount between ${naira(0.01)} and the outstanding ${naira(fee.outstanding)}.`)); return; }
+            busyCash = true;
+            saveButton.disabled = true;
+            saveButton.textContent = 'Recording…';
+            show(slot);
+            try {
+                const result = await request('/payment/cash', 'POST', {
+                    student_id: student.id,
+                    fee_type: fee.fee_type,
+                    amount,
+                    paid_by: String(data.get('paid_by') || '').trim(),
+                    reference: String(data.get('reference') || '').trim(),
+                });
+                modal.close();
+                setNotice(result.message || 'Cash payment recorded.');
+                resource.reload();
+            } catch (err) {
+                show(slot, ErrorNotice(err.message));
+            }
+            busyCash = false;
+            saveButton.disabled = false;
+            saveButton.textContent = 'Record cash payment';
+        } }, el('fieldset', null,
+            Field('Student registration number', frag(regInput, ' ', lookupButton)),
+            studentSummary,
+            Field('Fee to settle', feeSelect),
+            Field('Amount received in cash (NGN)', amountInput, 'No more than the outstanding balance. Part-payments are allowed.'),
+            Field('Paid by (optional)', paidByInput),
+            Field('Office receipt number (optional)', refInput),
+            saveButton));
+        const modal = Modal({ title: 'Record cash payment', onClose: () => modal.close(), children: [el('p', null, 'For a family that paid at the office. Recording settles the fee immediately and sends the usual payment summary email.'), slot, form] });
     }
     function paintExport() {
         if (!office) return;
@@ -287,7 +365,7 @@ export function mountPaymentHistory(container, page) {
         show(tableHost, ResourceState(resource), resource.data ? Table({
             label: 'Payment history', headers: ['Student / Reg No', 'Amount', 'Date', 'Gateway', 'School approval', 'Reference', 'Actions'],
             rows: rows.map(p => [
-                frag(p.student_name, el('br'), p.student_reg_number), naira(p.amount_paid), new Date(p.date_paid).toLocaleDateString(), p.payment_status, p.approval_status, p.payment_reference || 'Not supplied',
+                frag(p.student_name, el('br'), p.student_reg_number), frag(naira(p.fee_amount ?? p.amount_paid), (p.charge_amount || 0) > 0 ? frag(el('br'), el('small', null, `+ ${naira(p.charge_amount)} charge`)) : null), humanDate(p.date_paid), p.payment_status, p.approval_status, p.payment_reference || 'Not supplied',
                 el('div', { class: 'actions' },
                     el('button', { class: 'secondary', type: 'button', onClick: () => openPaymentDetail(p.id) }, 'Details'),
                     isApproved(p) ? el('button', { type: 'button', class: 'secondary', title: 'View or print official payment receipt', onClick: () => openReceipt(p) }, 'Receipt') : null,
@@ -307,7 +385,7 @@ export function mountPaymentHistory(container, page) {
         fill(methodSelect, 'All methods', uniqueSorted(all.map(p => p.payment_method)), filters.method);
         fill(feeSelect, 'All fee types', uniqueSorted(all.map(p => p.fee_type)), filters.fee);
         show(metricsHost, resource.data ? el('div', { class: 'metric-grid' },
-            el('section', { class: 'card' }, el('p', null, 'Approved successful payments'), el('strong', null, naira(all.filter(isApproved).reduce((sum, p) => sum + p.amount_paid, 0)))),
+            el('section', { class: 'card' }, el('p', null, 'Approved fees collected (school charge excluded)'), el('strong', null, naira(all.filter(isApproved).reduce((sum, p) => sum + (p.fee_amount ?? p.amount_paid), 0)))),
             el('section', { class: 'card' }, el('p', null, 'Awaiting approval'), el('strong', null, all.filter(isAwaiting).length))) : null);
         paintTable();
     }
@@ -315,7 +393,7 @@ export function mountPaymentHistory(container, page) {
         el('p', null, 'Gateway status and school approval are separate. Only successful, approved payments count toward paid fees.'),
         noticeHost, metricsHost, exportHost,
         el('section', { class: 'card' },
-            el('div', { class: 'actions', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' } }, refresh, clearHost),
+            el('div', { class: 'actions', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' } }, frag(refresh, ' ', cashButton), clearHost),
             el('div', { class: 'filter-controls-grid' },
                 Field('Search payments', searchInput), Field('Filter by class', classSelect), Field('Payment method', methodSelect), Field('Fee type', feeSelect), Field('Paid from date', fromInput), Field('Paid to date', toInput)),
             tableHost)));

@@ -1,7 +1,7 @@
 /** Broadcast email and the visitor feedback inbox. */
 import { el, frag, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
-import { createResource, ErrorNotice, Field, Modal, Notice, ResourceState, Table } from '../core/ui.js';
+import { createResource, ErrorNotice, Field, Modal, Notice, ResourceState, Table, humanDate } from '../core/ui.js';
 
 const contents = place;
 
@@ -131,7 +131,7 @@ function openFeedback(id, statuses) {
             button));
         show(body, ResourceState(resource),
             el('p', null, el('strong', null, d.name || 'Anonymous'), d.email ? ` · ${d.email}` : null),
-            el('p', null, `${d.category_label} · ${d.rating ? `${d.rating} / 5` : 'No rating'} · ${d.submitted_at}`),
+            el('p', null, `${d.category_label} · ${d.rating ? `${d.rating} / 5` : 'No rating'} · ${humanDate(d.submitted_at)}`),
             el('div', { class: 'notice preserve-text' }, d.message),
             d.reviewed_by ? el('p', null, `Reviewed by ${d.reviewed_by} · ${d.reviewed_at}`) : null,
             error ? ErrorNotice(error) : null, message ? Notice(message) : null, form);

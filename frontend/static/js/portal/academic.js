@@ -153,7 +153,7 @@ export function mountTeacherCAReview(container) {
                         el('td', null, el('a', { href: '/teacher/score-entry', class: 'send-to-result-link' }, 'Open Score Entry →'))))))));
     }
     show(container, el('div', { class: 'stack' },
-        el('div', { class: 'section-header-banner' }, el('div', null, headline, el('p', null, 'Review continuous assessment marks submitted by subject teachers, categorized by subject.'))),
+        el('div', { class: 'section-header-banner' }, el('div', null, headline, el('p', null, 'Continuous assessment marks by subject. Class teachers see every subject in their class; subject teachers see only the subjects they are assigned to teach.'))),
         errorHost, tabs, card));
     paint();
     request('/teacher/ca/class-review').then(result => {

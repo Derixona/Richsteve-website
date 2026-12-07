@@ -68,8 +68,8 @@ export function openStudentSetup(page, { logout }) {
     }
     function validate() {
         if (!photoSaved && needsPhotoAtStart && !isScenarioA) {
-            if (!photo.file) return 'Student passport photograph is compulsory. Please select a valid passport photo.';
             if (uniform.checked && !reason.value.trim()) return 'Please explain why the student does not yet have the school uniform (reason for uniform exception is required).';
+            if (!photo.file && !uniform.checked) return 'Student passport photograph is compulsory. Please select a valid passport photo, or tick the uniform exception box and give your reason.';
         }
         if (!passwordSaved) {
             if (!current.input.value) return 'Please enter your current temporary password.';
@@ -93,9 +93,9 @@ export function openStudentSetup(page, { logout }) {
         const problem = validate();
         if (problem) { fail(problem); return; }
         setBusy(true);
-        if (!photoSaved && needsPhotoAtStart && !isScenarioA && photo.file) {
+        if (!photoSaved && needsPhotoAtStart && !isScenarioA && (photo.file || uniform.checked)) {
             const body = new FormData();
-            body.append('avatar', photo.file);
+            if (photo.file) body.append('avatar', photo.file);
             if (uniform.checked) {
                 body.append('uniform_exception', 'true');
                 body.append('passport_confirmation_type', 'uniform_exception');
@@ -104,8 +104,8 @@ export function openStudentSetup(page, { logout }) {
             try {
                 const result = await request('/student/avatar', 'POST', body);
                 photoSaved = true;
-                setPortalAvatar(result.avatar_path);
-                show(photoHost, savedBanner('Passport Photograph Saved', 'Your photograph has been successfully attached to your student profile.'));
+                if (result.avatar_path) setPortalAvatar(result.avatar_path);
+                show(photoHost, savedBanner(uniform.checked && !photo.file ? 'Uniform Exception Recorded' : 'Passport Photograph Saved', uniform.checked && !photo.file ? 'Your reason has been recorded and sent for administrative review. You can complete your setup now.' : 'Your photograph has been successfully attached to your student profile.'));
             } catch (error) {
                 setBusy(false);
                 fail(`Passport photograph upload failed: ${error.message}`);

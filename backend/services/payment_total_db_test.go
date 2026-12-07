@@ -100,8 +100,8 @@ func (w *paymentTotalWorld) payment(studentID int, feeType string, amount float6
 	w.t.Helper()
 	w.nextPayment++
 	w.exec(
-		`INSERT INTO payments (id, student_id, amount_paid, fee_type, academic_session_id, term_id, payment_status, approval_status)
-		 VALUES ($1, $2, $3, $4, 1, 1, $5, $6)`,
+		`INSERT INTO payments (id, student_id, amount_paid, fee_amount, charge_amount, fee_type, academic_session_id, term_id, payment_status, approval_status)
+		 VALUES ($1, $2, $3, $3, 0, $4, 1, 1, $5, $6)`,
 		w.nextPayment, studentID, amount, feeType, paymentStatus, approvalStatus,
 	)
 }
@@ -530,6 +530,8 @@ func TestTotalAmountPaidNeedsNoTableOtherThanPayments(t *testing.T) {
 		id              INTEGER PRIMARY KEY,
 		student_id      INTEGER NOT NULL,
 		amount_paid     NUMERIC(12, 2) NOT NULL CHECK (amount_paid > 0),
+		fee_amount      NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		charge_amount   NUMERIC(12, 2) NOT NULL DEFAULT 0,
 		fee_type        VARCHAR(100) NOT NULL DEFAULT 'School Fees',
 		payment_status  VARCHAR(20) NOT NULL DEFAULT 'pending',
 		approval_status VARCHAR(20) NOT NULL DEFAULT 'approved'
@@ -549,12 +551,12 @@ func TestTotalAmountPaidNeedsNoTableOtherThanPayments(t *testing.T) {
 		}
 	}
 
-	if _, err := db.Exec(`INSERT INTO payments (id, student_id, amount_paid, fee_type, payment_status, approval_status)
-		VALUES (1, 1, 20000, 'School Fees', 'success', 'approved')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO payments (id, student_id, amount_paid, fee_amount, fee_type, payment_status, approval_status)
+		VALUES (1, 1, 20000, 20000, 'School Fees', 'success', 'approved')`); err != nil {
 		t.Fatalf("seed an approved payment: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO payments (id, student_id, amount_paid, fee_type, payment_status, approval_status)
-		VALUES (2, 1, 10000, 'School Fees', 'success', 'pending')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO payments (id, student_id, amount_paid, fee_amount, fee_type, payment_status, approval_status)
+		VALUES (2, 1, 10000, 10000, 'School Fees', 'success', 'pending')`); err != nil {
 		t.Fatalf("seed a pending payment: %v", err)
 	}
 
@@ -607,6 +609,21 @@ func TestTotalAmountPaidAddsNoGatewayCharge(t *testing.T) {
 	}
 }
 
+// TestTotalAmountPaidExcludesTheSchoolCharge pins the fees-only rule: a
+// payment of 25,625 made of a 25,000 fee plus the school's 625 charge (2.5%)
+// contributes exactly 25,000 to the total the admin dashboard shows.
+func TestTotalAmountPaidExcludesTheSchoolCharge(t *testing.T) {
+	w := newPaymentTotalWorld(t)
+	student := w.student("Student A")
+	w.exec(`INSERT INTO payments (id, student_id, amount_paid, fee_amount, charge_amount, fee_type, academic_session_id, term_id, payment_status, approval_status)
+		VALUES (1, $1, 25625, 25000, 625, 'School Fees', 1, 1, 'success', 'approved')`, student)
+
+	got := w.total()
+	if !wantsMoney(got, 25000) {
+		t.Errorf("TotalAmountPaid = %v, want 25000 -- the dashboard shows main fees only, excluding the school charge", got)
+	}
+}
+
 // TestTotalAmountPaidAgreesWithAnIndependentApprovedSum is the cross-check.
 //
 // It sums the approved rows with a statement written out here, independently of
@@ -642,7 +659,7 @@ func TestTotalAmountPaidAgreesWithAnIndependentApprovedSum(t *testing.T) {
 
 	var independent float64
 	if err := w.db.QueryRow(`
-		SELECT COALESCE(SUM(amount_paid), 0) FROM payments
+		SELECT COALESCE(SUM(fee_amount), 0) FROM payments
 		WHERE payment_status = 'success' AND approval_status = 'approved'
 	`).Scan(&independent); err != nil {
 		t.Fatalf("independent approved sum: %v", err)

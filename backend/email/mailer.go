@@ -2,6 +2,7 @@ package email
 
 import (
 	"fmt"
+	"html"
 	"log"
 	"os"
 	"school-backend/internal/dotenv"
@@ -36,6 +37,15 @@ const defaultFromName = "Richsteve Academy"
 // packets outright, which no SMTP configuration can work around, and the HTTP
 // transport is what gets mail out there. mailProvider decides which is used.
 func SendEmail(to, subject, body string) error {
+	return SendEmailWithHTML(to, subject, body, "")
+}
+
+// SendEmailWithHTML delivers a message with a plain-text body and, when
+// htmlBody is non-empty, a designed HTML alternative rendered by capable mail
+// clients. The text body is always the complete message on its own -- the
+// HTML part is presentation, never the only carrier of the content -- so a
+// client that shows text loses nothing but the styling.
+func SendEmailWithHTML(to, subject, body, htmlBody string) error {
 	if err := dotenv.Load(); err != nil {
 		return fmt.Errorf("failed to load .env for email config: %w", err)
 	}
@@ -43,6 +53,7 @@ func SendEmail(to, subject, body string) error {
 	to = strings.TrimSpace(to)
 	subject = strings.TrimSpace(subject)
 	body = strings.TrimSpace(body)
+	htmlBody = strings.TrimSpace(htmlBody)
 
 	if to == "" || subject == "" || body == "" {
 		return fmt.Errorf("email recipient, subject, and body are required")
@@ -53,9 +64,9 @@ func SendEmail(to, subject, body string) error {
 		return err
 	}
 	if provider == providerBrevo {
-		return sendViaBrevo(to, subject, body)
+		return sendViaBrevoHTML(to, subject, body, htmlBody)
 	}
-	return sendViaSMTP(to, subject, body)
+	return sendViaSMTPHTML(to, subject, body, htmlBody)
 }
 
 // mailProvider names the transport SendEmail should use.
@@ -92,6 +103,10 @@ func mailProvider() (string, error) {
 // mailbox is the right default, and it is the one that has to be registered as
 // a verified sender in Brevo anyway.
 func sendViaBrevo(to, subject, body string) error {
+	return sendViaBrevoHTML(to, subject, body, "")
+}
+
+func sendViaBrevoHTML(to, subject, body, htmlBody string) error {
 	apiKey := strings.TrimSpace(os.Getenv("BREVO_API_KEY"))
 	if apiKey == "" {
 		return fmt.Errorf("MAIL_PROVIDER is set to %q but BREVO_API_KEY is empty", providerBrevo)
@@ -110,11 +125,15 @@ func sendViaBrevo(to, subject, body string) error {
 		fromName = defaultFromName
 	}
 
-	return sendViaBrevoAPI(apiKey, fromEmail, fromName, to, subject, body)
+	return sendViaBrevoAPI(apiKey, fromEmail, fromName, to, subject, body, htmlBody)
 }
 
 // sendViaSMTP delivers by dialling the SMTP server named in the environment.
 func sendViaSMTP(to, subject, body string) error {
+	return sendViaSMTPHTML(to, subject, body, "")
+}
+
+func sendViaSMTPHTML(to, subject, body, htmlBody string) error {
 	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
 	portStr := strings.TrimSpace(os.Getenv("SMTP_PORT"))
 	user := strings.TrimSpace(os.Getenv("SMTP_USER"))
@@ -129,6 +148,9 @@ func sendViaSMTP(to, subject, body string) error {
 	m.SetHeader("To", to)
 	m.SetHeader("Subject", subject)
 	m.SetBody("text/plain", body)
+	if htmlBody != "" {
+		m.AddAlternative("text/html", htmlBody)
+	}
 
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
@@ -157,37 +179,121 @@ func sendViaSMTP(to, subject, body string) error {
 	return nil
 }
 
-func SendPaymentReceipt(student models.Student, payment models.Payment) error {
-
-	paymentStatus := "failed"
-	if payment.PaymentSucceed {
-		paymentStatus = "Successful"
+// formatNairaAmount renders a naira figure the way the portal does, with
+// thousands separators, for the receipt summary. The email package cannot use
+// helpers.FormatNaira (helpers imports this package), so the grouping lives
+// here in miniature.
+func formatNairaAmount(amount float64) string {
+	s := fmt.Sprintf("%.2f", amount)
+	intPart, frac := s, ""
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		intPart, frac = s[:i], s[i:]
 	}
-	subject := "Payment Update"
-	body := fmt.Sprintf(
-		"Dear %s, A payment of %.2f was made by %s on %s. Payment Method: %s. Status: %s. Thank you!",
-		student.FullName,
-		payment.AmountPaid,
-		payment.PaidBy,
-		payment.DatePaid.Format("January 2, 2006"),
-		payment.PaymentMethod,
-		paymentStatus,
-	)
-	return SendEmail(student.Email, subject, body)
+	neg := strings.HasPrefix(intPart, "-")
+	intPart = strings.TrimPrefix(intPart, "-")
+	var b strings.Builder
+	for i, ch := range intPart {
+		if i > 0 && (len(intPart)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(ch)
+	}
+	if neg {
+		return "-\u20a6" + b.String() + frac
+	}
+	return "\u20a6" + b.String() + frac
 }
 
-func SendPaymentReceiptToParent(parent models.Parent, student models.Student, payment models.Payment) error {
+// paymentSummary is the branded payment notification: a short SUMMARY in the
+// school's colours (navy #002045, gold #fed65b), not the receipt itself. The
+// official receipt -- printable, with the school's details -- lives in the
+// student's portal dashboard, and the message says so and links there when
+// APP_BASE_URL is configured. The plain-text part carries the identical
+// summary for clients that do not render HTML.
+func paymentSummary(recipientName, heading string, student models.Student, payment models.Payment, dashboardPath string) (subject, text, htmlBody string) {
 	status := "Failed"
 	if payment.PaymentSucceed {
 		status = "Successful"
 	}
-	subject := "Payment Receipt - Your Child's School Fees"
-	body := fmt.Sprintf(
-		"Dear %s,\n\nThis is to inform you that a payment has been made for your child.\n\n"+
-			"Child Name: %s\nReg Number: %s\nAmount Paid: %.2f\nPaid By: %s\n"+
-			"Payment Method: %s\nDate: %s\nStatus: %s\n\nRegards,\nRichsteve Academy",
-		parent.FullName, student.FullName, student.RegNumber, payment.AmountPaid,
-		payment.PaidBy, payment.PaymentMethod, payment.DatePaid.Format("January 2, 2006"), status,
+	method := payment.PaymentMethod
+	if method == "" {
+		method = "Online payment"
+	}
+	rows := [][2]string{
+		{"Student", student.FullName},
+	}
+	if student.RegNumber != "" {
+		rows = append(rows, [2]string{"Reg number", student.RegNumber})
+	}
+	if payment.FeeType != "" {
+		rows = append(rows, [2]string{"Fee", payment.FeeType})
+	}
+	rows = append(rows,
+		[2]string{"Amount paid", formatNairaAmount(payment.AmountPaid)},
 	)
-	return SendEmail(parent.Email, subject, body)
+	if payment.ChargeAmount > 0 {
+		rows = append(rows, [2]string{"(of which school charge)", formatNairaAmount(payment.ChargeAmount)})
+	}
+	rows = append(rows,
+		[2]string{"Paid by", payment.PaidBy},
+		[2]string{"Payment method", method},
+		[2]string{"Date", payment.DatePaid.Format("January 2, 2006")},
+		[2]string{"Status", status},
+	)
+	if payment.PaymentReference != "" {
+		rows = append(rows, [2]string{"Reference", payment.PaymentReference})
+	}
+
+	dashboardURL := ""
+	if base := strings.TrimRight(strings.TrimSpace(os.Getenv("APP_BASE_URL")), "/"); base != "" && dashboardPath != "" {
+		dashboardURL = base + dashboardPath
+	}
+
+	var tb strings.Builder
+	fmt.Fprintf(&tb, "Dear %s,\n\n%s\n\n", recipientName, heading)
+	for _, r := range rows {
+		fmt.Fprintf(&tb, "%s: %s\n", r[0], r[1])
+	}
+	if dashboardURL != "" {
+		fmt.Fprintf(&tb, "\nThis email is a summary only. Log in to your dashboard to view and download your official payment receipt:\n%s\n", dashboardURL)
+	} else {
+		fmt.Fprintf(&tb, "\nThis email is a summary only. Log in to your dashboard to view and download your official payment receipt.\n")
+	}
+	tb.WriteString("\nThank you for choosing Richsteve Academy.\n")
+
+	var hb strings.Builder
+	hb.WriteString("<!DOCTYPE html><html><body style=\"margin:0;padding:0;background:#eef1f6;font-family:Arial,Helvetica,sans-serif;\">")
+	hb.WriteString("<div style=\"max-width:560px;margin:24px auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #d7dee9;\">")
+	hb.WriteString("<div style=\"background:#002045;padding:22px 28px;\"><div style=\"color:#ffffff;font-size:20px;font-weight:bold;letter-spacing:.3px;\">Richsteve Academy</div><div style=\"color:#fed65b;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin-top:4px;\">Payment summary</div></div>")
+	hb.WriteString("<div style=\"height:4px;background:#fed65b;\"></div>")
+	fmt.Fprintf(&hb, "<div style=\"padding:24px 28px;color:#1c2b3a;\"><p style=\"margin:0 0 14px;\">Dear %s,</p><p style=\"margin:0 0 18px;\">%s</p>", html.EscapeString(recipientName), html.EscapeString(heading))
+	hb.WriteString("<table role=\"presentation\" style=\"width:100%;border-collapse:collapse;font-size:14px;\">")
+	for i, r := range rows {
+		bg := "#ffffff"
+		if i%2 == 1 {
+			bg = "#f4f6fb"
+		}
+		fmt.Fprintf(&hb, "<tr style=\"background:%s;\"><td style=\"padding:9px 12px;color:#51637a;border-bottom:1px solid #e3e9f2;\">%s</td><td style=\"padding:9px 12px;text-align:right;font-weight:bold;border-bottom:1px solid #e3e9f2;\">%s</td></tr>", bg, html.EscapeString(r[0]), html.EscapeString(r[1]))
+	}
+	hb.WriteString("</table>")
+	if dashboardURL != "" {
+		fmt.Fprintf(&hb, "<p style=\"margin:20px 0 6px;\">This email is a summary only. Your official payment receipt is in your dashboard:</p><p style=\"margin:0 0 6px;\"><a href=\"%s\" style=\"display:inline-block;background:#002045;color:#fed65b;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:6px;\">View my payment receipt</a></p>", html.EscapeString(dashboardURL))
+	} else {
+		hb.WriteString("<p style=\"margin:20px 0 0;\">This email is a summary only. Log in to your dashboard to view and download your official payment receipt.</p>")
+	}
+	hb.WriteString("<p style=\"margin:18px 0 0;color:#51637a;font-size:13px;\">Thank you for choosing Richsteve Academy.</p></div></div></body></html>")
+
+	return "Payment received \u2014 Richsteve Academy", tb.String(), hb.String()
+}
+
+func SendPaymentReceipt(student models.Student, payment models.Payment) error {
+	heading := "A payment has been received for your school fees. The details are summarised below."
+	subject, text, htmlBody := paymentSummary(student.FullName, heading, student, payment, "/student/payment")
+	return SendEmailWithHTML(student.Email, subject, text, htmlBody)
+}
+
+func SendPaymentReceiptToParent(parent models.Parent, student models.Student, payment models.Payment) error {
+	heading := "A payment has been received for your child's school fees. The details are summarised below."
+	subject, text, htmlBody := paymentSummary(parent.FullName, heading, student, payment, "")
+	return SendEmailWithHTML(parent.Email, subject, text, htmlBody)
 }

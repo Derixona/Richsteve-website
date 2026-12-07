@@ -143,6 +143,8 @@ func feeSchema(t *testing.T, db *sql.DB) {
 			id                  INTEGER PRIMARY KEY,
 			student_id          INTEGER NOT NULL,
 			amount_paid         NUMERIC(12, 2) NOT NULL CHECK (amount_paid > 0),
+			fee_amount          NUMERIC(12, 2) NOT NULL DEFAULT 0,
+			charge_amount       NUMERIC(12, 2) NOT NULL DEFAULT 0,
 			fee_type            VARCHAR(100) NOT NULL DEFAULT 'School Fees',
 			academic_session_id INTEGER,
 			term_id             INTEGER,
@@ -602,7 +604,7 @@ func TestApprovedTotalAcrossStudentsExcludesInitialisedFees(t *testing.T) {
 
 	var total float64
 	if err := w.db.QueryRow(`
-		SELECT COALESCE(SUM(p.amount_paid), 0)
+		SELECT COALESCE(SUM(p.fee_amount), 0)
 		FROM payments p
 		JOIN fee_structures fs
 		  ON fs.fee_type = p.fee_type
@@ -623,7 +625,7 @@ func TestApprovedTotalAcrossStudentsExcludesInitialisedFees(t *testing.T) {
 	// And the student who has paid nothing contributes nothing.
 	var second float64
 	if err := w.db.QueryRow(`
-		SELECT COALESCE(SUM(amount_paid), 0) FROM payments
+		SELECT COALESCE(SUM(fee_amount), 0) FROM payments
 		WHERE student_id = 2 AND payment_status = 'success' AND approval_status = 'approved'
 	`).Scan(&second); err != nil {
 		t.Fatalf("sum for the unpaid student: %v", err)

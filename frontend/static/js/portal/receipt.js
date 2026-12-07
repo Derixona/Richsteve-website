@@ -1,6 +1,6 @@
 /** The official payment receipt, issued only for gateway-successful, school-approved payments. */
 import { el, svgEl, asset } from '../core/dom.js';
-import { money as naira } from '../core/ui.js';
+import { humanDate, money as naira } from '../core/ui.js';
 
 export function numberToWords(num) {
     if (num === 0) return 'Zero';
@@ -36,8 +36,8 @@ export function OfficialPaymentReceipt({ payment, onClose, showActions = true })
     const feeAmount = hasCharge ? Number(p.fee_amount) : Number(p.amount_paid);
     const reference = p.payment_reference || '';
     const approved = p.payment_status === 'success' && p.approval_status === 'approved';
-    const paidOn = new Date(p.date_paid).toLocaleString('en-NG', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
-    const approvedOn = p.approved_at ? new Date(p.approved_at).toLocaleDateString('en-NG', { year: 'numeric', month: 'long', day: 'numeric' }) : '—';
+    const paidOn = humanDate(p.date_paid, true);
+    const approvedOn = p.approved_at ? humanDate(p.approved_at) : '—';
     const receiptNo = reference ? `RCCU-${reference.slice(-8).toUpperCase()}` : `RCCU-RCP-${p.id}`;
 
     return el('article', { class: 'official-payment-receipt print-receipt', 'aria-label': 'Official Student Payment Receipt' },

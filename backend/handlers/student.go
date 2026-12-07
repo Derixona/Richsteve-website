@@ -239,9 +239,9 @@ func (h *StudentHandler) GetOnboardingStatus(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	var avatar string
+	var avatar, exceptionStatus string
 	var firstLogin bool
-	if err := h.DB.QueryRow("SELECT COALESCE(avatar_path, ''), is_first_login FROM students WHERE id = $1", userID).Scan(&avatar, &firstLogin); err != nil {
+	if err := h.DB.QueryRow("SELECT COALESCE(avatar_path, ''), is_first_login, COALESCE(uniform_exception_status, '') FROM students WHERE id = $1", userID).Scan(&avatar, &firstLogin, &exceptionStatus); err != nil {
 		if err == sql.ErrNoRows {
 			writeJSONError(w, http.StatusNotFound, "Student account not found")
 			return
@@ -253,6 +253,14 @@ func (h *StudentHandler) GetOnboardingStatus(w http.ResponseWriter, r *http.Requ
 	trimmedAvatar := strings.TrimSpace(avatar)
 	passportExists := trimmedAvatar != "" && trimmedAvatar != defaultAvatar && !strings.HasSuffix(trimmedAvatar, "default-avatar.svg")
 	passportValid := passportExists && (strings.HasPrefix(trimmedAvatar, "/static/uploads/") || strings.HasPrefix(trimmedAvatar, "http://") || strings.HasPrefix(trimmedAvatar, "https://"))
+	// An approved uniform exception (no passport because of uniform hardship,
+	// reason recorded and approved by the office) satisfies the passport step
+	// exactly as an uploaded photo does -- the student must not be looped back
+	// to upload a photo they have been excused from.
+	if strings.TrimSpace(exceptionStatus) == "approved" {
+		passportExists = true
+		passportValid = true
+	}
 	passwordChangeRequired := firstLogin
 	firstLoginSetupComplete := passportValid && !passwordChangeRequired
 	scenario := "B"
@@ -269,4 +277,3 @@ func (h *StudentHandler) GetOnboardingStatus(w http.ResponseWriter, r *http.Requ
 		"scenario":                   scenario,
 	})
 }
-

@@ -579,10 +579,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	// Literal paths first: mux takes the first match, so below /student/{id} this was
 	// answered by GetStudentByID with a 403 and the attendance page could never load.
 	protected.Handle("/student/my-attendance", middleware.RequireRole("student")(http.HandlerFunc(studentAttendanceHandler.GetStudentMyAttendance))).Methods("GET")
+	// Phase 28: Student onboarding status & first-time login setup detection.
+	// Registered BEFORE /student/{id}: gorilla matches in registration order,
+	// so the wildcard would swallow "onboarding-status" as an id and 403.
+	protected.Handle("/student/onboarding-status", middleware.RequireAnyRole("student")(http.HandlerFunc(studentHandler.GetOnboardingStatus))).Methods("GET")
 	protected.HandleFunc("/student/{id}", studentHandler.GetStudentByID).Methods("GET")
 	// Only the student themselves may update their own profile. The handler
-	// Phase 28: Student onboarding status & first-time login setup detection
-	protected.Handle("/student/onboarding-status", middleware.RequireAnyRole("student")(http.HandlerFunc(studentHandler.GetOnboardingStatus))).Methods("GET")
 	// (StudentHandler.UpdateStudent) writes to the students row matching the
 	// AUTHENTICATED user ID -- not the URL id -- so no other role (teacher,
 	// parent, staff) may reach this route and risk updating the wrong row.
@@ -611,6 +613,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/registration/{id}/resend-credentials", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(registrationHandler.ResendCredentials))).Methods("POST")
 
 	protected.Handle("/teacher/register", middleware.RequireRole("admin")(http.HandlerFunc(teacherHandler.RegisterTeachers))).Methods("POST")
+	protected.Handle("/teacher/{id}/role", middleware.RequireRole("admin")(http.HandlerFunc(teacherHandler.UpdateTeacherRole))).Methods("PUT")
 	// Teachers may upload their own avatar. Without the role guard any signed-in
 	// account could POST here, and the handler resolves the teachers row from
 	// the context user ID alone -- a student whose ID matched a teacher ID would
@@ -665,6 +668,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	// Digital Noticeboard routes (7-day auto-expiration)
 	protected.Handle("/api/notices", http.HandlerFunc(noticeHandler.GetNotices)).Methods("GET")
 	protected.Handle("/api/notices", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(noticeHandler.CreateNotice))).Methods("POST")
+	protected.Handle("/api/notices/{id}", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(noticeHandler.UpdateNotice))).Methods("PUT")
 	protected.Handle("/api/notices/{id}", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(noticeHandler.DeleteNotice))).Methods("DELETE")
 
 	protected.Handle("/parent/register", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(parentHandler.RegisterParent))).Methods("POST")
@@ -836,6 +840,11 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/payment/outstanding", middleware.RequireAnyRole("student")(middleware.RequireStudentOnboardingComplete(db)(http.HandlerFunc(paymentHandler.GetOutstandingFees)))).Methods("GET")
 	protected.Handle("/payment/initialize", middleware.RequireAnyRole("student")(middleware.RequireStudentOnboardingComplete(db)(http.HandlerFunc(paymentHandler.InitializePayment)))).Methods("POST")
 	protected.Handle("/payment/verify", middleware.RequireAnyRole("student", "admin", "staff")(http.HandlerFunc(paymentHandler.VerifyPayment))).Methods("GET")
+	// Specific payment paths BEFORE /payment/{id}: gorilla matches in
+	// registration order, so the wildcard would otherwise swallow
+	// "student-outstanding" as an id (the same trap as /student/{id}).
+	protected.Handle("/payment/student-outstanding", middleware.RequireAnyRole("admin")(http.HandlerFunc(paymentHandler.StudentOutstandingForAdmin))).Methods("GET")
+	protected.Handle("/payment/cash", middleware.RequireAnyRole("admin")(http.HandlerFunc(paymentHandler.RecordCashPayment))).Methods("POST")
 	protected.Handle("/payment/{id}", middleware.RequireAnyRole("student", "admin", "parent")(http.HandlerFunc(paymentHandler.GetPayment))).Methods("GET")
 	protected.Handle("/payment/{id}/update", middleware.RequireAnyRole("admin")(http.HandlerFunc(paymentHandler.UpdatePaymentStatus))).Methods("PUT")
 	protected.Handle("/admin/payments/export", middleware.RequireRole("admin")(http.HandlerFunc(paymentHandler.ExportApprovedPayments))).Methods("GET")

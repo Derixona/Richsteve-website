@@ -26,7 +26,7 @@ export function requiredChecks(s) {
         { label: 'Gender', valid: s.gender === 'male' || s.gender === 'female', applicable: true },
         { label: 'Date of birth', valid: isBeforeToday(s.dateOfBirth), applicable: true },
         { label: 'Previous school', valid: s.previousSchool.trim().length > 0, applicable: s.admissionType === 'transfer' },
-        { label: 'Student passport photograph', valid: s.hasPhoto, applicable: true },
+        { label: 'Student passport photograph', valid: s.hasPhoto || (uniform && s.uniformReason.trim().length > 0), applicable: true },
         { label: 'Passport requirements confirmation', valid: s.passportType === 'compliant' || (uniform && s.uniformReason.trim().length > 0), applicable: true },
         { label: 'Uniform exception reason', valid: s.uniformReason.trim().length > 0, applicable: uniform },
         { label: 'Previous academic result', valid: s.hasResult || (s.academicException && s.academicReason.trim().length > 0), applicable: true },
@@ -47,9 +47,9 @@ export function firstValidationError(s) {
     if (!s.guardianEmail.trim()) return 'Parent/Guardian email address is required.';
     if (!s.guardianEmail.includes('@') || !s.guardianEmail.split('@')[1]?.includes('.')) return 'Please enter a valid parent/guardian email address.';
     if (!s.guardianPhone.trim()) return 'Parent/Guardian phone number is required.';
-    if (!s.hasPhoto) return 'Student passport photograph is required.';
     if (!s.passportType) return 'Please confirm whether the passport meets the school requirements or requires a school-uniform exception.';
-    if (s.passportType === 'uniform_exception' && !s.uniformReason.trim()) return 'Please explain why the student does not yet have the school uniform.';
+    if (s.passportType === 'uniform_exception' && !s.uniformReason.trim()) return 'Please explain why the student cannot provide a passport photograph in the school uniform.';
+    if (!s.hasPhoto && s.passportType !== 'uniform_exception') return 'Student passport photograph is required. If you cannot provide one, choose the school-uniform exception and explain why.';
     if (!s.academicException && !s.hasResult) return 'Previous academic result is required. If unavailable, please request an exception and provide a reason.';
     if (s.academicException && !s.academicReason.trim()) return "Please explain why the student's previous academic result is unavailable.";
     const checks = requiredChecks(s);

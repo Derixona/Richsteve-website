@@ -77,6 +77,11 @@ type brevoRequest struct {
 	To          []brevoContact `json:"to"`
 	Subject     string         `json:"subject"`
 	TextContent string         `json:"textContent"`
+	// HtmlContent is the HTML alternative. Brevo sends a multipart message
+	// when both are present and falls back to the text part in clients that
+	// cannot render HTML, which is exactly the shape the branded payment
+	// summary wants: designed HTML, complete plain-text equivalent.
+	HtmlContent string `json:"htmlContent,omitempty"`
 }
 
 type brevoContact struct {
@@ -95,7 +100,8 @@ type brevoErrorBody struct {
 	Message string `json:"message"`
 }
 
-// sendViaBrevoAPI delivers one plain-text message through Brevo's HTTP API.
+// sendViaBrevoAPI delivers one message through Brevo's HTTP API. htmlBody may
+// be empty, in which case the message is plain text only, as before.
 //
 // Errors deliberately carry the HTTP status and Brevo's own error message, and
 // NEVER the request body. That distinction is load-bearing rather than tidy:
@@ -105,12 +111,13 @@ type brevoErrorBody struct {
 // while being careful not to log the password). An error that echoed the
 // request would put that password in the server log, permanently, on the one
 // path where nothing else does.
-func sendViaBrevoAPI(apiKey, fromEmail, fromName, to, subject, body string) error {
+func sendViaBrevoAPI(apiKey, fromEmail, fromName, to, subject, body, htmlBody string) error {
 	payload, err := json.Marshal(brevoRequest{
 		Sender:      brevoContact{Email: fromEmail, Name: fromName},
 		To:          []brevoContact{{Email: to}},
 		Subject:     subject,
 		TextContent: body,
+		HtmlContent: htmlBody,
 	})
 	if err != nil {
 		return fmt.Errorf("could not encode the Brevo request: %w", err)

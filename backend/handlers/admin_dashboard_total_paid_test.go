@@ -36,7 +36,7 @@ import (
 // shape should be a decision someone makes, not something that follows quietly
 // from an edit elsewhere. services/payment_totals_test.go holds the other side
 // of the same contract, from inside the package that owns the query.
-const totalAmountPaidSQL = `SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE payment_status = 'success' AND approval_status = 'approved'`
+const totalAmountPaidSQL = `SELECT COALESCE(SUM(fee_amount), 0) FROM payments WHERE payment_status = 'success' AND approval_status = 'approved'`
 
 // errTotalUnavailable stands in for whatever the driver returns when the total
 // cannot be read.

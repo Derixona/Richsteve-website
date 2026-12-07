@@ -350,7 +350,7 @@ func TestPhase29_NoticeBoardSevenDayExpiration(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"full_name", "employee_role"}).AddRow("Mr. David", "Teacher"))
 
 		mock.ExpectQuery(`INSERT INTO notices.*RETURNING id`).
-			WithArgs("Inter-House Sports", "Registration open for relay race.", "Sports", "all", 5, "Mr. David", "Teacher", false).
+			WithArgs("Inter-House Sports", "Registration open for relay race.", "Sports", "all", "published", 5, "Mr. David", "Teacher", false, sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10))
 
 		body, _ := json.Marshal(map[string]interface{}{

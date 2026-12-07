@@ -108,6 +108,19 @@ export function ResourceState(resource) {
     return null;
 }
 
+/** Human-readable date for display ("7 Dec 2026"); pass true for date + time.
+ *  Empty/invalid input renders an em dash instead of "Invalid Date", and the
+ *  raw ISO value is never shown to a user. Keep ISO in datetime attributes and
+ *  form values -- this is display only. */
+export function humanDate(value, withTime = false) {
+    if (!value) return '\u2014';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '\u2014';
+    return date.toLocaleDateString('en-NG', withTime
+        ? { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+        : { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function money(value) {
     return value === undefined || value === null ? 'Unavailable' : new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(value);
 }

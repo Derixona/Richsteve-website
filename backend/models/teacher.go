@@ -18,4 +18,10 @@ type Teacher struct {
 	Role           string    `json:"role" db:"role"`
 	ID             int       `json:"id" db:"id"`
 	CreatedAt      time.Time `json:"created_at" db:"created_at"`
+	// AssignedSubjects is computed (teacher_assignments -> subjects), never a
+	// column: it is what the directory shows instead of the free-text subject.
+	AssignedSubjects string `json:"assigned_subjects" db:"-"`
+	// ClassID is an onboarding/role-change input only: the class a new Class
+	// Teacher leads. It is never stored on the teachers row.
+	ClassID int `json:"class_id" db:"-"`
 }

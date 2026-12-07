@@ -304,9 +304,40 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Uniform exception handling (Phase 28 §9). Resolved BEFORE the file is
+	// required: a student excused from the passport photograph because they do
+	// not yet have the school uniform records the exception (with its reason)
+	// and no file at all. That is bug #1's first-login shape -- the exception
+	// must be submittable without a photo, or the student is looped forever.
+	uniformException := parseSMSConsent(r.FormValue("uniform_exception")) || strings.TrimSpace(r.FormValue("passport_confirmation_type")) == "uniform_exception"
+	uniformExceptionReason := strings.TrimSpace(r.FormValue("uniform_exception_reason"))
+	if uniformException && uniformExceptionReason == "" {
+		writeJSONError(w, http.StatusBadRequest, "Please explain why the student does not yet have the school uniform (reason for the school uniform exception is required).")
+		return
+	}
+
 	file, handler, err := r.FormFile("avatar")
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "No file provided")
+		if !uniformException {
+			writeJSONError(w, http.StatusBadRequest, "No file provided")
+			return
+		}
+		// Exception only, no photograph: persist the pending exception so the
+		// office can review it and the onboarding gate counts it. avatar_path
+		// is left untouched (still empty/default) and no file is stored.
+		if _, err := h.DB.Exec(`UPDATE students SET passport_confirmation_type = 'uniform_exception', uniform_exception_reason = $1, uniform_exception_status = 'pending_review' WHERE id = $2`, uniformExceptionReason, studentID); err != nil {
+			log.Printf("student %d: recording uniform exception without photo failed: %v", studentID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to record the uniform exception")
+			return
+		}
+		log.Printf("student %d recorded a uniform exception without a passport photograph: %s", studentID, uniformExceptionReason)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"message":                  "Uniform exception recorded",
+			"uniform_exception":        true,
+			"uniform_exception_status": "pending_review",
+		})
 		return
 	}
 	defer file.Close()
@@ -317,13 +348,6 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Uniform exception handling (Phase 28 §9)
-	uniformException := parseSMSConsent(r.FormValue("uniform_exception")) || strings.TrimSpace(r.FormValue("passport_confirmation_type")) == "uniform_exception"
-	uniformExceptionReason := strings.TrimSpace(r.FormValue("uniform_exception_reason"))
-	if uniformException && uniformExceptionReason == "" {
-		writeJSONError(w, http.StatusBadRequest, "Please explain why the student does not yet have the school uniform (reason for the school uniform exception is required).")
-		return
-	}
 	if uniformException {
 		log.Printf("student %d uploaded passport with uniform exception requested: %s", studentID, uniformExceptionReason)
 	}
@@ -341,8 +365,18 @@ func (h *AdminSettingsHandler) UpdateStudentAvatar(w http.ResponseWriter, r *htt
 
 	previousAvatar := currentAvatarPath(h.DB, "SELECT COALESCE(avatar_path, '') FROM students WHERE id = $1", studentID)
 
-	// Update database with avatar path
-	if _, err := h.DB.Exec("UPDATE students SET avatar_path = $1 WHERE id = $2", avatarPath, studentID); err != nil {
+	// Update database with avatar path. A uniform exception submitted WITH a
+	// photo is persisted too (it was previously only logged, so the office
+	// queue never saw it); a compliant photo records its confirmation type.
+	updateQuery := "UPDATE students SET avatar_path = $1 WHERE id = $2"
+	updateArgs := []interface{}{avatarPath, studentID}
+	if uniformException {
+		updateQuery = "UPDATE students SET avatar_path = $1, passport_confirmation_type = 'uniform_exception', uniform_exception_reason = $2, uniform_exception_status = 'pending_review' WHERE id = $3"
+		updateArgs = []interface{}{avatarPath, uniformExceptionReason, studentID}
+	} else if strings.TrimSpace(r.FormValue("passport_confirmation_type")) == "compliant" {
+		updateQuery = "UPDATE students SET avatar_path = $1, passport_confirmation_type = 'compliant' WHERE id = $2"
+	}
+	if _, err := h.DB.Exec(updateQuery, updateArgs...); err != nil {
 		log.Printf("Warning: Avatar saved but failed to update database: %v", err)
 		deleteUploadQuietly(r.Context(), avatarPath)
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update profile")
@@ -416,22 +450,29 @@ func validateAvatarFile(file multipart.File, filename string) error {
 	return nil
 }
 
-// SanitizeFilename removes potentially dangerous characters from filename
+// SanitizeFilename removes potentially dangerous characters from filename.
+//
+// Only [A-Za-z0-9._-] survives; everything else -- including spaces -- becomes
+// "_". A space in the stored name flowed into the Cloudinary public id, where
+// the signed delivery URL and Cloudinary's signature disagreed over the
+// encoding and every fetch of that avatar failed with 401.
 func sanitizeFilename(filename string) string {
 	filename = filepath.Base(filename) // Remove any path components
-	// Replace dangerous characters
-	replacer := strings.NewReplacer(
-		"/", "_",
-		"\\", "_",
-		":", "_",
-		"*", "_",
-		"?", "_",
-		"\"", "_",
-		"<", "_",
-		">", "_",
-		"|", "_",
-	)
-	return replacer.Replace(filename)
+	var b strings.Builder
+	b.Grow(len(filename))
+	for _, r := range filename {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	cleaned := strings.Trim(b.String(), ".")
+	if cleaned == "" {
+		return "photo"
+	}
+	return cleaned
 }
 
 // NOTE (audit 2026-12-07): GetTeacherProfile and UpdateTeacherAvatar used to live here.

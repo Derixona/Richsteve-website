@@ -1,7 +1,7 @@
 /** Teacher onboarding, the student/teacher/parent directories and their detail dialogs. */
 import { el, frag, region, show, asset, place } from '../core/dom.js';
 import { request } from '../core/api.js';
-import { createResource, ErrorNotice, Field, Modal, Notice, ResourceState, Table } from '../core/ui.js';
+import { createResource, ErrorNotice, Field, humanDate, Modal, Notice, ResourceState, Table } from '../core/ui.js';
 
 export function avatarURL(path) {
     if (!path) return asset('default-avatar.svg');
@@ -53,11 +53,24 @@ function GuardianAccountAction({ fullName, email, phone, regNumber }) {
 export function mountAccountRegistration(container, page) {
     const slot = place();
     const button = el('button', { type: 'submit' }, 'Register Teacher');
+    const roleSelect = el('select', { name: 'employee_role', value: 'Subject Teacher', onChange: () => paintClassField() }, el('option', null, 'Class Teacher'), el('option', null, 'Subject Teacher'), el('option', null, 'Admin Staff'));
+    const classSelect = el('select', { name: 'class_id' }, el('option', { value: '' }, 'Select class'));
+    const classState = place();
+    const classField = Field('Class to lead (Class Teacher only)', classSelect, 'The class this teacher will lead. Class Teacher privileges start once a class is chosen.');
+    classField.hidden = true;
+    function paintClassField() { classField.hidden = roleSelect.value !== 'Class Teacher'; }
+    const classes = createResource('/classes', () => {
+        show(classState, ResourceState(classes));
+        const chosen = classSelect.value;
+        classSelect.replaceChildren(el('option', { value: '' }, 'Select class'), ...(classes.data || []).map(c => el('option', { value: c.id }, c.name)));
+        classSelect.value = chosen;
+    });
     const fieldset = el('fieldset', null, el('legend', { class: 'sr-only' }, 'Teacher onboarding registration'),
         Field('Full name *', el('input', { name: 'full_name', required: true, autocomplete: 'off', placeholder: 'e.g. David Okon' })),
         Field('Email address *', el('input', { name: 'email', type: 'email', required: true, autocomplete: 'off', placeholder: 'teacher@rccu.ng' })),
         Field('Phone number *', el('input', { name: 'phone_number', type: 'tel', required: true, placeholder: '08012345678' })),
-        Field('Employee role', el('select', { name: 'employee_role', value: 'Subject Teacher' }, el('option', null, 'Class Teacher'), el('option', null, 'Subject Teacher'), el('option', null, 'Admin Staff'))),
+        Field('Employee role', roleSelect),
+        classField, classState,
         button);
     let busy = false;
     const form = el('form', { onSubmit: async event => {
@@ -69,7 +82,12 @@ export function mountAccountRegistration(container, page) {
             email: String(data.get('email') || '').trim(),
             phone_number: String(data.get('phone_number') || '').trim(),
             employee_role: String(data.get('employee_role') || 'Subject Teacher').trim(),
+            class_id: String(data.get('employee_role') || '') === 'Class Teacher' ? Number(data.get('class_id') || 0) : 0,
         };
+        if (payload.employee_role === 'Class Teacher' && !payload.class_id) {
+            show(slot, ErrorNotice('Choose the class this teacher will lead as Class Teacher.'));
+            return;
+        }
         busy = true;
         fieldset.disabled = true;
         button.textContent = 'Saving…';
@@ -133,8 +151,8 @@ export function openStudentHistory({ id, fallback, onClose, onDepart, onRemove, 
                     el('p', null, el('strong', null, 'Status:'), ' ', el('span', { class: `student-status-badge status-${(student.status || 'active').toLowerCase()}` }, d?.student.status_label || student.status || 'Active')),
                     d?.student.registered_at ? el('p', null, el('strong', null, 'Registered:'), ` ${d.student.registered_at}`) : null,
                     el('p', null, el('strong', null, 'Contact:'), ` ${student.email} · ${student.phone_number || 'No phone provided'}`))),
-            d?.student.departed_at ? Notice([el('strong', null, 'Departure:'), ` ${d.student.departed_at} · ${d.student.departure_reason}`, el('p', null, d.student.departure_notes)]) : null,
-            d?.student.graduated_at ? Notice([el('strong', null, 'Graduated:'), ` ${d.student.graduated_at} · ${d.student.graduation_session}`]) : null,
+            d?.student.departed_at ? Notice([el('strong', null, 'Departure:'), ` ${humanDate(d.student.departed_at)} · ${d.student.departure_reason}`, el('p', null, d.student.departure_notes)]) : null,
+            d?.student.graduated_at ? Notice([el('strong', null, 'Graduated:'), ` ${humanDate(d.student.graduated_at)} · ${d.student.graduation_session}`]) : null,
             el('div', { class: 'student-guardian-box' },
                 el('h3', null, 'Parent & Guardian Information'),
                 el('div', { class: 'student-guardian-grid' },
@@ -325,13 +343,60 @@ function Assignments(teacher) {
     return frag(el('h3', null, 'Teaching assignments'), el('p', null, 'Assignments authorize score entry for a specific class and subject.'), slot, listHost, classState, Field('Assign class', classSelect), subjectHost);
 }
 
-function openPersonDetail(kind, person) {
+function RoleChange(teacher, onSaved) {
+    const slot = place();
+    const classState = place();
+    const roleSelect = el('select', { name: 'employee_role', value: teacher.employee_role || 'Subject Teacher', onChange: () => paint() }, el('option', null, 'Class Teacher'), el('option', null, 'Subject Teacher'), el('option', null, 'Admin Staff'));
+    const classSelect = el('select', { name: 'class_id' }, el('option', { value: '' }, 'Select class'));
+    const classField = Field('Class to lead', classSelect, 'Required when the new role is Class Teacher.');
+    function paint() { classField.hidden = roleSelect.value !== 'Class Teacher'; }
+    const classes = createResource('/classes', () => {
+        show(classState, ResourceState(classes));
+        const chosen = classSelect.value;
+        classSelect.replaceChildren(el('option', { value: '' }, 'Select class'), ...(classes.data || []).map(c => el('option', { value: c.id }, c.name)));
+        classSelect.value = chosen;
+    });
+    let busy = false;
+    const button = el('button', { type: 'submit' }, 'Change role');
+    const fieldset = el('fieldset', null, Field('Employee role', roleSelect), classField, classState, button);
+    paint();
+    const form = el('form', { onSubmit: async event => {
+        event.preventDefault();
+        if (busy) return;
+        const data = new FormData(form);
+        const payload = {
+            employee_role: String(data.get('employee_role') || '').trim(),
+            class_id: String(data.get('employee_role') || '') === 'Class Teacher' ? Number(data.get('class_id') || 0) : 0,
+        };
+        if (payload.employee_role === 'Class Teacher' && !payload.class_id) {
+            show(slot, ErrorNotice('Choose the class this teacher will lead as Class Teacher.'));
+            return;
+        }
+        busy = true;
+        fieldset.disabled = true;
+        button.textContent = 'Saving…';
+        show(slot);
+        try {
+            const result = await request(`/teacher/${teacher.id}/role`, 'PUT', payload);
+            show(slot, Notice(result.message || 'Teacher role updated.'));
+            onSaved?.();
+        } catch (error) {
+            show(slot, ErrorNotice(error.message));
+        }
+        busy = false;
+        fieldset.disabled = false;
+        button.textContent = 'Change role';
+    } }, fieldset);
+    return frag(el('h3', null, 'Change employee role'), el('p', null, 'Reassigning between Subject Teacher, Class Teacher and Admin Staff. Class Teacher privileges follow the class chosen here, and an Admin Staff role takes effect at the next sign-in.'), slot, form);
+}
+
+function openPersonDetail(kind, person, viewerRole) {
     const body = place();
     const resource = createResource(`/${kind}/${person.id}`, () => {
         const d = resource.data;
         show(body, ResourceState(resource), d ? frag(
             el('p', null, `${d.email} · ${d.phone_number || 'No phone provided'}`),
-            kind === 'teacher' ? frag(el('p', null, `${d.employee_number} · ${d.employee_role} · ${d.subject}`), Assignments(d)) : ParentChildren(d)) : null);
+            kind === 'teacher' ? frag(el('p', null, `${d.employee_number} · ${d.employee_role} · ${d.assigned_subjects || d.subject || 'Subject not assigned'}`), Assignments(d), viewerRole === 'admin' ? RoleChange(d, () => resource.reload()) : null) : ParentChildren(d)) : null);
     });
     const modal = Modal({ title: person.full_name, onClose: () => { resource.cancel(); modal.close(); }, children: [body] });
 }
@@ -418,7 +483,7 @@ export function mountDirectory(container, page, kind) {
         el('button', { class: 'secondary', type: 'button', onClick: () => resendActivation(person) }, 'Resend activation'),
         el('button', { class: 'secondary', type: 'button', onClick: () => confirmDelete(person) }, 'Delete'));
     function openDetail(person) {
-        if (kind !== 'student') { openPersonDetail(kind, person); return; }
+        if (kind !== 'student') { openPersonDetail(kind, person, page.Role); return; }
         openStudentHistory({
             id: person.id, fallback: person, canManage: page.Role === 'admin' || page.Role === 'staff',
             onDepart: () => openDeparture(person, () => resource.reload()),
@@ -428,7 +493,7 @@ export function mountDirectory(container, page, kind) {
     function teacherCard(person) {
         return el('article', { class: 'teacher-card' },
             el('h3', null, person.full_name),
-            el('p', null, `${person.employee_number} · ${person.employee_role}`, el('br'), person.subject || 'Subject not assigned', el('br'), `${person.email} · ${person.phone_number || 'No phone provided'}`),
+            el('p', null, `${person.employee_number} · ${person.employee_role}`, el('br'), person.assigned_subjects ? `Subject assigned: ${person.assigned_subjects}` : person.subject || 'Subject not assigned', el('br'), `${person.email} · ${person.phone_number || 'No phone provided'}`),
             el('label', { class: 'check' }, el('input', { 'aria-label': `Mark ${person.full_name} present`, type: 'checkbox', checked: !!person.is_present, disabled: busy, onChange: e => attendance(person, e.target.checked) }), person.is_present ? 'Present' : 'Not marked'),
             personActions(person));
     }

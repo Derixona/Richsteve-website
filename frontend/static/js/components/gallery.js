@@ -73,7 +73,11 @@ export function initGallery(section) {
     if (!section) return;
     const stage = $('.coverflow-stage', section);
     const dotsHost = $('.coverflow-dots', section);
-    let items = DEFAULT_ITEMS, active = 0, cards = [], dots = [], touchStart = null, lightbox = null;
+    const thumbsHost = $('.coverflow-thumbs', section);
+    const counter = $('.coverflow-counter', section);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let items = DEFAULT_ITEMS, active = 0, cards = [], dots = [], thumbs = [], touchStart = null, lightbox = null;
+    let autoplayTimer = null, interactionPaused = false;
 
     function openLightbox(item) {
         const close = () => { lightbox?.remove(); lightbox = null; document.removeEventListener('keydown', onEscape); };
@@ -82,6 +86,7 @@ export function initGallery(section) {
             el('div', { class: 'gallery-modal-content coverflow-modal-content', onClick: e => e.stopPropagation() },
                 el('button', { type: 'button', class: 'gallery-modal-close', 'aria-label': 'Close enlarged view', onClick: close }, '✕'),
                 el('img', { src: imageOf(item), alt: item.title, class: 'gallery-modal-img' }),
+                el('img', { src: asset('Rcculogo.png'), alt: '', 'aria-hidden': 'true', class: 'gallery-modal-watermark' }),
                 el('div', { class: 'gallery-modal-info' }, el('span', { class: 'badge' }, item.category), el('h2', { id: 'coverflow-modal-title' }, item.title), item.description ? el('p', null, item.description) : null)));
         section.append(lightbox);
         document.addEventListener('keydown', onEscape);
@@ -103,8 +108,23 @@ export function initGallery(section) {
             card.badge.style.display = isActive ? '' : 'none';
         });
         dots.forEach((dot, i) => { dot.classList.toggle('is-active', i === active); dot.setAttribute('aria-selected', String(i === active)); });
+        thumbs.forEach((thumb, i) => {
+            const on = i === active;
+            thumb.classList.toggle('is-active', on);
+            thumb.setAttribute('aria-selected', String(on));
+            if (on) thumb.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
+        });
+        if (counter) counter.textContent = `${active + 1} / ${items.length}`;
     }
-    const select = index => { active = (index + items.length) % items.length; layout(); };
+    function startAutoplay() {
+        if (reducedMotion || autoplayTimer) return;
+        autoplayTimer = setInterval(() => { if (!lightbox && !interactionPaused) select(active + 1); }, 5000);
+    }
+    function restartAutoplay() {
+        if (autoplayTimer) { clearInterval(autoplayTimer); autoplayTimer = null; }
+        startAutoplay();
+    }
+    const select = index => { active = (index + items.length) % items.length; layout(); restartAutoplay(); };
     function build() {
         cards = items.map((item, index) => {
             const activate = () => { if (offsetOf(index) === 0) openLightbox(item); else select(index); };
@@ -113,14 +133,18 @@ export function initGallery(section) {
                 el('figure', { class: 'coverflow-card' },
                     el('div', { class: 'coverflow-img-box' },
                         el('img', { src: imageOf(item), alt: item.title, class: 'coverflow-img', loading: 'lazy', draggable: 'false', onError: e => { e.currentTarget.style.display = 'none'; } }),
+                        el('img', { src: asset('Rcculogo.png'), alt: '', 'aria-hidden': 'true', class: 'coverflow-watermark', loading: 'lazy' }),
                         el('div', { class: 'coverflow-overlay' }), badge),
-                    el('figcaption', { class: 'coverflow-caption' }, item.category ? el('span', { class: 'coverflow-category' }, item.category) : null, el('h3', { class: 'coverflow-title' }, item.title))));
+                    el('figcaption', { class: 'coverflow-caption' }, item.category ? el('span', { class: 'coverflow-category' }, item.category) : null, el('h3', { class: 'coverflow-title' }, item.title), item.description ? el('p', { class: 'coverflow-desc' }, item.description) : null)));
             const node = el('div', { class: 'coverflow-card-positioner', role: 'button', tabindex: 0, onClick: activate, onKeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); activate(); } } }, hover);
             return { node, badge };
         });
         stage.replaceChildren(...cards.map(card => card.node));
         dots = items.map((item, index) => el('button', { type: 'button', role: 'tab', class: 'coverflow-dot', 'aria-label': `Slide ${index + 1}: ${item.title}`, onClick: () => select(index) }));
         dotsHost.replaceChildren(...dots);
+        thumbs = items.map((item, index) => el('button', { type: 'button', role: 'tab', class: 'coverflow-thumb', 'aria-label': `Show photograph: ${item.title}`, onClick: () => select(index) },
+            el('img', { src: imageOf(item), alt: '', loading: 'lazy', draggable: 'false', onError: e => { e.currentTarget.style.display = 'none'; } })));
+        if (thumbsHost) thumbsHost.replaceChildren(...thumbs);
         layout();
     }
     $('.coverflow-arrow-btn.prev', section).addEventListener('click', () => select(active - 1));
@@ -136,8 +160,13 @@ export function initGallery(section) {
         if (Math.abs(diff) > 40) select(active + (diff > 0 ? -1 : 1));
         touchStart = null;
     });
+    section.addEventListener('pointerenter', () => { interactionPaused = true; });
+    section.addEventListener('pointerleave', () => { interactionPaused = false; });
+    section.addEventListener('focusin', () => { interactionPaused = true; });
+    section.addEventListener('focusout', () => { interactionPaused = false; });
     window.addEventListener('resize', layout);
     build();
+    startAutoplay();
 
     // A failed or empty answer leaves the bundled set showing, so the page is never blank.
     fetch('/api/gallery', { credentials: 'same-origin' }).then(res => (res.ok ? res.json() : [])).then(list => {

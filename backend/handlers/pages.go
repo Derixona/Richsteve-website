@@ -135,13 +135,13 @@ func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 		"NeedsPhoto":       false,
 	}
 
-	var name, avatar string
+	var name, avatar, uniformExceptionStatus string
 	var firstLogin, selfRegistered bool
 
 	switch role {
 	case "student":
-		if err := h.DB.QueryRow("SELECT full_name, COALESCE(avatar_path, ''), is_first_login, (approved_at IS NOT NULL) FROM students WHERE id = $1", userID).
-			Scan(&name, &avatar, &firstLogin, &selfRegistered); err != nil {
+		if err := h.DB.QueryRow("SELECT full_name, COALESCE(avatar_path, ''), is_first_login, (approved_at IS NOT NULL), COALESCE(uniform_exception_status, '') FROM students WHERE id = $1", userID).
+			Scan(&name, &avatar, &firstLogin, &selfRegistered, &uniformExceptionStatus); err != nil {
 			return profile
 		}
 	case "teacher":
@@ -179,6 +179,12 @@ func (h *PageHandler) dashboardProfile(r *http.Request) map[string]interface{} {
 	passportExists := trimmedAvatar != "" && trimmedAvatar != defaultAvatar && !strings.HasSuffix(trimmedAvatar, "default-avatar.svg") &&
 		(strings.HasPrefix(trimmedAvatar, "/static/uploads/") || strings.HasPrefix(trimmedAvatar, "http://") || strings.HasPrefix(trimmedAvatar, "https://"))
 
+	// An approved uniform exception stands in for the passport (the student
+	// explained at application why they cannot provide one), mirroring the
+	// onboarding gate in middleware.RequireStudentOnboardingComplete.
+	if uniformExceptionStatus == "approved" {
+		passportExists = true
+	}
 	needsPhoto := role == "student" && !passportExists
 	needsPassword := firstLogin
 	needsSetup := (role == "student" && (needsPassword || needsPhoto)) || (role != "student" && firstLogin)
@@ -551,12 +557,12 @@ func countPaymentsAwaitingApproval(db *sql.DB) (int, error) {
 // accepted it, and BOTH are required -- a checkout still in flight and a settled
 // payment nobody has reviewed yet contribute nothing, exactly as they contribute
 // nothing to the Total Amount Paid card. So these twelve months sum to the same
-// money that card shows. amount_paid is deliberate here (see
-// services/payment_totals.go): these figures are money TAKEN, charge included,
-// labelled "Approved collections" -- fee-settlement sums elsewhere use
-// fee_amount so the school charge can never settle a fee.
+// money that card shows. fee_amount is deliberate here (see
+// services/payment_totals.go): these figures are MAIN FEES collected, labelled
+// "Approved collections" -- the school payment charge is excluded everywhere a
+// fees figure is shown, so the charge can never settle or inflate a fee.
 const feeCollectionMonthQuery = `
-	SELECT to_char(m, 'Mon YYYY'), to_char(m, 'Mon'), COALESCE(SUM(p.amount_paid), 0)
+	SELECT to_char(m, 'Mon YYYY'), to_char(m, 'Mon'), COALESCE(SUM(p.fee_amount), 0)
 	FROM generate_series(
 		date_trunc('month', NOW()) - INTERVAL '11 months',
 		date_trunc('month', NOW()),
@@ -637,11 +643,11 @@ type feeCollectionTrend struct {
 // yet have -- two different things, labelled as such where they are shown.
 const dashboardReceiptsQuery = `
 	SELECT
-		COALESCE(SUM(amount_paid) FILTER (
+		COALESCE(SUM(fee_amount) FILTER (
 			WHERE approval_status = 'approved'
 			AND date_trunc('month', date_paid) = date_trunc('month', NOW())
 		), 0),
-		COALESCE(SUM(amount_paid) FILTER (WHERE approval_status = 'pending'), 0)
+		COALESCE(SUM(fee_amount) FILTER (WHERE approval_status = 'pending'), 0)
 	FROM payments
 	WHERE payment_status = 'success'`
 

@@ -16,7 +16,7 @@ import (
 // number which one is right. Adding a screen that needs this total means
 // calling TotalAmountPaid, not writing the WHERE clause again.
 const totalAmountPaidQuery = `
-	SELECT COALESCE(SUM(amount_paid), 0)
+	SELECT COALESCE(SUM(fee_amount), 0)
 	FROM payments
 	WHERE payment_status = 'success' AND approval_status = 'approved'`
 
@@ -45,19 +45,20 @@ const totalAmountPaidQuery = `
 // abandoned checkouts, rejected payments, and successful payments still
 // awaiting approval. None of those is a row with both states set.
 //
-// amount_paid (the TOTAL charged on Paystack, fee + school payment charge)
-// is summed here on purpose, and this is the one money total that should NOT
-// switch to fee_amount: "money taken" is what families paid in total, and the
-// school keeps the charge portion. Fee-settlement sums are the opposite --
-// they sum fee_amount (migration 038) so the charge can never settle a fee.
+// fee_amount -- the MAIN FEE portion only -- is summed here (migration 038):
+// the admin dashboard reports fees collected, and the school payment charge
+// is not a fee. A family paying a 25,000 fee plus a 625 charge contributes
+// 25,000 to this total, not 25,625. Cash payments carry charge_amount = 0, so
+// fee_amount equals amount_paid for them and they count in full. The charge
+// portion remains visible per-payment (amount_paid / charge_amount on the
+// payment row and receipt); it simply never inflates a fees-collected figure.
 //
-// amount_paid IS THE AUTHORITATIVE COLUMN. It is what the family actually paid,
-// NUMERIC(12,2) NOT NULL CHECK (amount_paid > 0) since 001_core_tables.sql.
-// Nothing here sums an amount from anywhere else, and in particular not
-// fee_structures.amount: that is what the school decided to charge, which is a
-// different quantity from what it was paid, and summing it would report billing
-// as income. A fee the school billed and was never paid for must contribute
-// nothing to money received.
+// fee_amount IS THE AUTHORITATIVE COLUMN for this total. It is the portion of
+// each approved payment that settled a billed fee. Nothing here sums an amount
+// from anywhere else, and in particular not fee_structures.amount: that is what
+// the school decided to charge, which is a different quantity from what it was
+// paid, and summing it would report billing as income. A fee the school billed
+// and was never paid for must contribute nothing to money received.
 //
 // NO JOIN TO fee_structures, AND THAT IS THE POINT. OutstandingForStudent in
 // fee_service.go deliberately DOES join fee_structures, to scope a student's
@@ -76,9 +77,8 @@ const totalAmountPaidQuery = `
 // deducts its processing fee before settling, and this schema stores no column
 // for it anywhere -- there is no charge term to include, and payment.go is
 // explicit that nothing in it models or predicts Paystack's fee. The school's
-// own charge, when payment.go's chargeOn returns a non-zero percent, is part of
-// what the payer was asked to pay and so is already inside amount_paid as money
-// the family actually handed over.
+// own charge is likewise excluded by construction: it lives in charge_amount,
+// outside the fee_amount sum above.
 func TotalAmountPaid(db *sql.DB) (float64, error) {
 	if db == nil {
 		return 0, nil

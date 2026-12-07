@@ -1,7 +1,7 @@
 /** Promotion, graduation and the archive of students who have left. */
 import { el, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
-import { createResource, ErrorNotice, Field, Modal, Notice, ResourceState, Table } from '../core/ui.js';
+import { createResource, ErrorNotice, Field, humanDate, Modal, Notice, ResourceState, Table } from '../core/ui.js';
 import { ClassCards } from './office.js';
 import { openStudentHistory } from './people.js';
 
@@ -98,7 +98,7 @@ export function mountArchive(container) {
     const resource = createResource('/promotion/graduated?status=all', () => {
         apply.disabled = resource.loading;
         show(host, ResourceState(resource), resource.data ? Table({ label: 'Archived students', headers: ['Student', 'Reg Number', 'Last class', 'Status', 'Session / Date', 'Reason', 'History'], rows: resource.data.map(s => [
-            s.full_name, s.reg_number, s.last_class, s.status_label, `${s.graduation_session || ''} ${s.graduated_at || s.departed_at || ''}`, s.departure_reason || '—',
+            s.full_name, s.reg_number, s.last_class, s.status_label, [s.graduation_session, humanDate(s.graduated_at || s.departed_at)].filter(x => x && x !== '\u2014').join(' · ') || '\u2014', s.departure_reason || '—',
             el('button', { class: 'secondary', type: 'button', onClick: () => openStudentHistory({ id: s.id }) }, 'View history')]) }) : null);
     });
     const form = el('form', { onSubmit: event => {

@@ -198,7 +198,7 @@ func newCloudinaryClient(cloud, key, secret, uploadPrefix string) (*cloudinary.C
 // rather than creating a second one. Uploads here are named with a timestamp,
 // so in practice each is unique and this only matters if a client retries.
 func (s *CloudinaryService) Store(ctx context.Context, publicID string, r io.Reader) error {
-	publicID = strings.TrimSpace(publicID)
+	publicID = normalizeCloudinaryPublicID(publicID)
 	if publicID == "" {
 		return fmt.Errorf("cloudinary: public id is required")
 	}
@@ -273,7 +273,7 @@ func (s *CloudinaryService) Store(ctx context.Context, publicID string, r io.Rea
 // to a client. handlers/avatars.go uses it only to fetch bytes for a caller it
 // has already authorized.
 func (s *CloudinaryService) SignedURL(publicID string) (string, error) {
-	publicID = strings.TrimSpace(publicID)
+	publicID = normalizeCloudinaryPublicID(publicID)
 	if publicID == "" {
 		return "", fmt.Errorf("cloudinary: public id is required")
 	}
@@ -321,11 +321,47 @@ func (s *CloudinaryService) OpenDocument(ctx context.Context, publicID string) (
 	})
 }
 
+// normalizeCloudinaryPublicID makes a public id safe to sign and deliver:
+// spaces (and other characters that would need URL encoding) become "_".
+// Uploads are normalised before they are stored and delivery is normalised
+// the same way, so the two sides always agree -- a spaced id previously
+// produced a signed URL Cloudinary refused with 401.
+func normalizeCloudinaryPublicID(publicID string) string {
+	publicID = strings.TrimSpace(publicID)
+	var b strings.Builder
+	b.Grow(len(publicID))
+	for _, r := range publicID {
+		if r == ' ' {
+			b.WriteByte('_')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func (s *CloudinaryService) fetch(ctx context.Context, publicID string, allowed func(string) bool) (io.ReadCloser, string, error) {
 	if s == nil || s.client == nil {
 		return nil, "", fmt.Errorf("cloudinary: not configured")
 	}
+	// Assets uploaded before public ids were normalised may exist under their
+	// original (spaced) id; try the normalised form first, then the raw one.
+	candidates := []string{normalizeCloudinaryPublicID(publicID)}
+	if raw := strings.TrimSpace(publicID); raw != candidates[0] {
+		candidates = append(candidates, raw)
+	}
+	var lastErr error
+	for _, candidate := range candidates {
+		body, contentType, err := s.fetchOne(ctx, candidate, allowed)
+		if err == nil {
+			return body, contentType, nil
+		}
+		lastErr = err
+	}
+	return nil, "", lastErr
+}
 
+func (s *CloudinaryService) fetchOne(ctx context.Context, publicID string, allowed func(string) bool) (io.ReadCloser, string, error) {
 	signed, err := s.SignedURL(publicID)
 	if err != nil {
 		return nil, "", err
@@ -389,7 +425,7 @@ func (b *boundedReadCloser) Close() error { return b.closer.Close() }
 // the whole upload because cleanup of the old one failed would trade a
 // cosmetic retention issue for a broken avatar.
 func (s *CloudinaryService) Delete(ctx context.Context, publicID string) error {
-	publicID = strings.TrimSpace(publicID)
+	publicID = normalizeCloudinaryPublicID(publicID)
 	if publicID == "" {
 		return nil
 	}

@@ -41,7 +41,7 @@ func TestTotalAmountPaidQueryIsASchoolWideSumOfApprovedPayments(t *testing.T) {
 		fragment string
 		why      string
 	}{
-		{"sum(amount_paid)", "the card shows money received, so this is a sum of what was paid and not a count of rows"},
+		{"sum(fee_amount)", "the card shows main fees collected, so this is a sum of the fee portion (school charge excluded) and not a count of rows"},
 		{"from payments", "the money lives in payments; nothing else in this schema records a payment"},
 		{"payment_status = 'success'", "Paystack must have confirmed the money moved"},
 		{"approval_status = 'approved'", "the office must have accepted it; without this the pending review queue is counted as income"},
