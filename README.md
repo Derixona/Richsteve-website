@@ -123,7 +123,6 @@ frontend/
   static/css/            styles.css (light & dark themes)
   static/js/             core/, public/, portal/, components/
   static/assets/img/     Site images (logo, photos, gallery defaults)
-docs/                    DEPLOYMENT.md, REMEDIATION-2026-12-07.md
 render.yaml              Render service definition
 ```
 
@@ -167,8 +166,6 @@ go run scripts/generate_admin.go "your-strong-password"
 | `MAIL_PROVIDER`, `BREVO_API_KEY`, `MAIL_FROM` | Email delivery |
 | `PORT` | Listen port (default 3000) |
 
-Full production checklist: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
-
 ## Deployment
 
 The service deploys on **Render** from `render.yaml` (build: Go binary;
@@ -181,8 +178,6 @@ health check: `/health`). Before first production deploy:
    `go run . -migrate -confirm-production-migration`
 4. Set the Paystack webhook URL to `https://<your-domain>/payment/webhook`.
 5. Verify media with `go run ./scripts/check_cloudinary`.
-
-See `docs/DEPLOYMENT.md` for the full walkthrough and smoke tests.
 
 ## Testing
 
@@ -208,13 +203,6 @@ in `frontend/tests/e2e/` and run only with `RUN_BROWSER_TESTS=1`.
 - Public forms explicitly POST (no credentials or personal data in URLs),
   and signed-out deep links redirect to login with a sanitized return
   path (open-redirect safe).
-
-## Documentation
-
-- `docs/DEPLOYMENT.md` — production deployment checklist.
-- `docs/REMEDIATION-2026-12-07.md` — security/UI remediation log
-  (payment charge split, assignment-based score entry, fee-locked
-  results, contrast pass, repository history purge).
 
 ---
 

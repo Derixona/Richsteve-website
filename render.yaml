@@ -2,7 +2,7 @@
 #
 # Secrets are NOT declared with values here: sync: false makes Render ask for each
 # one in the dashboard and never overwrite it. See backend/.env.production.example
-# and docs/DEPLOYMENT.md.
+# and the Deployment section in README.md.
 #
 # The server refuses to start if a required value is missing or unsafe, or if a
 # database migration has not been applied. Render then keeps the previous instance
