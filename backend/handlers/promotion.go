@@ -8,7 +8,6 @@ import (
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
-	"school-backend/services"
 	"strconv"
 	"strings"
 	"time"
@@ -492,19 +491,19 @@ func (h *PromotionHandler) DepartureReasonOptions(w http.ResponseWriter, r *http
 // needs the departure columns (migration 013) and the resolved graduation
 // session name, and must never carry the password hash or login fields.
 type historyProfile struct {
-	ID                int    `json:"id"`
-	FullName          string `json:"full_name"`
-	RegNumber         string `json:"reg_number"`
-	Class             string `json:"class"`
-	Gender            string `json:"gender"`
-	Email             string `json:"email"`
-	PhoneNumber       string `json:"phone_number"`
-	Status            string `json:"status"`
-	StatusLabel       string `json:"status_label"`
-	AvatarPath        string `json:"avatar_path"`
-	RegisteredAt      string `json:"registered_at"`
-	GraduatedAt       string `json:"graduated_at"`
-	GraduationSession string `json:"graduation_session"`
+	ID                   int    `json:"id"`
+	FullName             string `json:"full_name"`
+	RegNumber            string `json:"reg_number"`
+	Class                string `json:"class"`
+	Gender               string `json:"gender"`
+	Email                string `json:"email"`
+	PhoneNumber          string `json:"phone_number"`
+	Status               string `json:"status"`
+	StatusLabel          string `json:"status_label"`
+	AvatarPath           string `json:"avatar_path"`
+	RegisteredAt         string `json:"registered_at"`
+	GraduatedAt          string `json:"graduated_at"`
+	GraduationSession    string `json:"graduation_session"`
 	DepartedAt           string `json:"departed_at"`
 	DepartureReason      string `json:"departure_reason"`
 	DepartureNotes       string `json:"departure_notes"`
@@ -661,22 +660,13 @@ func (h *PromotionHandler) StudentAcademicHistory(w http.ResponseWriter, r *http
 		history = append(history, e)
 	}
 
-	results, err := services.NewResultService(h.DB).GetStudentResults(student.ID)
-	if err != nil {
-		// A results failure should not blank out the rest of the record, but
-		// it must be visible in the log rather than silently swallowed.
-		log.Printf("results lookup failed for student %d: %v", studentID, err)
-	}
-	if results == nil {
-		results = make([]map[string]interface{}, 0)
-	}
-
+	// Result marks belong exclusively to the Results workspace, not student
+	// details. Historical marks and stored admission files are not deleted.
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"student": student,
 		"parents": parents,
 		"history": history,
-		"results": results,
 	})
 }

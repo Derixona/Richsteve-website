@@ -49,6 +49,8 @@ export function setPortalAvatar(src) {
 }
 
 export function AvatarForm(page, { onSaved } = {}) {
+    // Keep the shared settings layout, but never build a student upload form.
+    if (page.Role === 'student') return Notice('Student passport and document uploads are disabled. No photograph or file is required.');
     const slot = place();
     const preview = el('img', { class: 'avatar', src: page.ProfileAvatar || '/static/assets/img/default-avatar.svg', alt: 'Profile photograph', 'data-avatar': '' });
     const button = el('button', { type: 'submit' }, 'Upload Avatar');

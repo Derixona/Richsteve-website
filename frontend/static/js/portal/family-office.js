@@ -41,10 +41,10 @@ export function openStudentRecordImport(onSaved) {
         csv = await file.files[0].text(); void review(csv);
     } }, 'Preview CSV');
     const modal = Modal({ title: 'Add / import student records', onClose: () => { if (!busy) modal.close(); }, children: [
-        el('p', null, 'Students are school records, not login accounts. After importing, use Parents → View details to link a verified parent.'),
+        el('p', null, 'Students are school records, not login accounts. After importing, use Link parent in the student register to link an existing parent account.'),
         el('h3', null, 'Add one student'), manual,
         el('h3', null, 'Or import a class CSV'),
-        el('p', null, 'Required header: full_name,reg_number,class,session. Optional: gender (male/female). Classes and sessions must already exist. Duplicate admission numbers are rejected; the whole import succeeds or none of it is saved.'),
+        el('p', null, 'Required header: full_name,reg_number,class,session. Optional: gender (male/female). Do not add passport, image, document or file-link columns; student uploads are disabled. Classes and sessions must already exist. Duplicate admission numbers are rejected; the whole import succeeds or none of it is saved.'),
         Field('CSV file', file), upload, slot, preview, save,
     ] });
     Promise.all([request('/classes'), request('/academic/sessions')]).then(([classes, sessions]) => {

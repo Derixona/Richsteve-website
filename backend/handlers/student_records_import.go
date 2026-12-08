@@ -32,6 +32,11 @@ func parseStudentRecords(text string) ([]studentImportRow, error) {
 		if _, ok := columns[key]; ok {
 			return nil, fmt.Errorf("duplicate CSV column %s", key)
 		}
+		switch key {
+		case "full_name", "reg_number", "class", "session", "gender":
+		default:
+			return nil, fmt.Errorf("unsupported CSV column %q: use full_name,reg_number,class,session and optional gender only; student passport and document uploads are disabled", key)
+		}
 		columns[key] = i
 	}
 	for _, key := range []string{"full_name", "reg_number", "class", "session"} {

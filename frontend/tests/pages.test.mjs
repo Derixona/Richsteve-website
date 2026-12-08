@@ -119,3 +119,21 @@ test('score inputs reject rather than retain out-of-range typing and paste', asy
         ['29.25', '29', 30, '29.25'], ['1.999', '1.99', 30, '1.99'], ['1e2', '', 30, ''],
     ]) assert.equal(boundedScoreValue(raw, previous, max), expected);
 });
+
+test('student-first parent picker searches active accounts without auto-matching children', async () => {
+    const { matchingParents } = await import('../static/js/portal/student-parent-link.js');
+    const parents = [
+        { id: 1, full_name: 'Grace Okoro', email: 'grace@example.invalid', phone_number: '+2348012345678', status: 'active' },
+        { id: 2, full_name: 'Grace Okoro', email: 'other@example.invalid', phone_number: '08099990000', status: 'inactive' },
+        { id: 3, full_name: 'David Audu', email: '', phone_number: '08088880000', status: 'active' },
+        { id: 4, full_name: 'Pending Parent', status: 'pending_activation' },
+    ];
+    assert.deepEqual(matchingParents(parents, '').map(p => p.id), [1, 3]);
+    assert.deepEqual(matchingParents(parents, ' GRACE ').map(p => p.id), [1]);
+    assert.deepEqual(matchingParents(parents, '0808888').map(p => p.id), [3]);
+    assert.deepEqual(matchingParents(parents, '0801234').map(p => p.id), [1]);
+    assert.deepEqual(matchingParents(parents, '+234 801 234').map(p => p.id), [1]);
+    assert.deepEqual(matchingParents(parents, 'EXAMPLE.INVALID').map(p => p.id), [1]);
+    assert.deepEqual(matchingParents(parents, 'missing'), []);
+    assert.equal(parents.length, 4);
+});

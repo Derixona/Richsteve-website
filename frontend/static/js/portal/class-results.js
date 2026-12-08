@@ -32,13 +32,13 @@ export function mount(container, page) {
         filters.disabled = busy;
         search.disabled = busy;
         list.querySelectorAll('button').forEach(b => { b.disabled = busy; });
-        actions.querySelectorAll('button').forEach(b => { b.disabled = busy; });
+        actions.querySelectorAll('button').forEach(b => { b.disabled = busy || b.dataset.unavailable === 'true'; });
     }
     show(filters, Field('Class', classSelect), Field('Academic session', sessionSelect), Field('Term', termSelect));
     show(container, el('div', { class: 'stack result-workflow' },
         el('header', { class: 'workflow-hero' }, el('p', { class: 'eyebrow' }, office ? 'SCHOOL OFFICE · ACADEMICS' : 'MY CLASS · ACADEMICS'),
             el('h2', null, office ? 'Review. Approve. Publish.' : 'Every student. A complete result.'),
-            el('p', null, office ? 'Review class-teacher submissions. Return corrections or give explicit approval to release results to linked parents.' : 'Select a student, enter every subject and an individual remark. Submit the completed class to the school office — teachers cannot publish.')),
+            el('p', null, office ? 'Review class-teacher submissions. Add each student’s Principal’s remark, then publish. Unpublish results to withdraw parent access and return the class to office review.' : 'Select a student, enter every subject and an individual remark. Submit the completed class to the school office — teachers cannot publish.')),
         flash, filters, overview, actions,
         el('div', { class: 'workflow-layout' }, el('section', { class: 'card workflow-roster' }, el('h3', null, 'Class register'), search, list), editor)));
     const resetSelection = () => { ++studentGeneration; selected = null; detail = null; dirty = false; show(editor, el('section', { class: 'card workflow-empty' }, el('h3', null, 'Choose a student'), el('p', null, 'The complete active class register is shown here. Select a student to open their subject marks and individual remark.'))); };
@@ -80,17 +80,21 @@ export function mount(container, page) {
             el('span', { class: `workflow-state state-${roster.state.status}` }, states[roster.state.status] || roster.state.status),
             el('div', { class: 'workflow-counts' }, el('span', null, el('strong', null, pupils.length), ' students'), el('span', null, el('strong', null, complete), ' with all subject marks'), el('span', null, el('strong', null, roster.subjects_expected), ' subjects each')),
             roster.state.review_note ? el('p', { class: 'notice' }, 'Office note: ', roster.state.review_note) : null,
+            office ? el('p', { class: 'workflow-principal-progress' }, `${roster.principal_remarks_complete || 0} of ${pupils.length} Principal’s remarks saved. A remark for every student is required to publish.`) : null,
             el('small', null, 'Submission checks every subject score and a non-empty individual teacher remark. Zero is a valid mark; an empty box is not.')));
     }
     function renderList() {
         if (!roster) return;
         const needle = search.value.trim().toLowerCase();
         const pupils = (roster.students || []).filter(s => `${s.full_name} ${s.reg_number}`.toLowerCase().includes(needle));
-        show(list, pupils.length ? el('ul', { class: 'workflow-students' }, pupils.map(s => el('li', null,
-            el('button', { class: `workflow-student secondary${s.student_id === selected ? ' is-selected' : ''}`, type: 'button', disabled: busy,
-                'aria-pressed': s.student_id === selected, onClick: () => selectStudent(s.student_id) },
-                el('span', null, el('strong', null, s.full_name), el('small', null, s.reg_number)),
-                el('span', { class: 'workflow-progress' }, `${s.subjects_entered}/${s.subjects_expected}`, el('small', null, 'subjects')))))) : el('p', null, (roster.students || []).length ? 'No matching students.' : 'No active students in this class.'));
+        if (!pupils.length) { show(list, el('p', null, (roster.students || []).length ? 'No matching students.' : 'No active students in this class.')); return; }
+        const entries = pupils.map(s => {
+            const identity = el('span', null, el('strong', null, s.full_name), el('small', null, s.reg_number), office ? el('small', { class: 'workflow-remark-indicator' }, s.principal_remark_ready ? 'Principal’s remark saved' : 'Principal’s remark needed') : null);
+            const progress = el('span', { class: 'workflow-progress' }, `${s.subjects_entered}/${s.subjects_expected}`, el('small', null, 'subjects'));
+            const button = el('button', { class: `workflow-student secondary${s.student_id === selected ? ' is-selected' : ''}`, type: 'button', disabled: busy, 'aria-pressed': s.student_id === selected, onClick: () => selectStudent(s.student_id) }, identity, progress);
+            return el('li', null, button);
+        });
+        show(list, el('ul', { class: 'workflow-students' }, entries));
     }
     async function selectStudent(id) {
         if (busy || id === selected || !await allowDiscard()) return;
@@ -140,17 +144,40 @@ export function mount(container, page) {
                 const response = await request('/result/workflow/student', 'POST', { ...scope, class_id: Number(scope.class_id), session_id: Number(scope.session_id), term_id: Number(scope.term_id), student_id: selected, version: detail.state.version,
                     teacher_remark: remark.value.trim(), marks: local.map(row => ({ subject: row.subject, ca_score: Number(row.ca), exam_score: Number(row.exam) })) });
                 dirty = false; detail.state.version = response.version; roster.state.version = response.version;
+                detail.result.admin_remark = '';
                 tell(response.message); status.textContent = 'Saved to the school server · private draft';
                 await loadRoster(true);
             } catch (error) { tell(error.message, true); status.textContent = dirty ? 'Your entered values are still here. Save has not been confirmed. Reload the class if it changed elsewhere.' : 'The save succeeded but the class register could not refresh. Reload before submitting.'; }
             finally { busy = false; fieldset.disabled = !editable(); save.textContent = 'Save student draft'; syncControls(); }
         } }, fieldset);
         show(editor, el('section', { class: 'card workflow-editor' }, el('p', { class: 'eyebrow' }, office ? 'STUDENT REVIEW' : 'STUDENT RESULT'),
-            el('h3', null, d.full_name), el('p', { class: 'muted' }, `${d.reg_number} · ${d.class} · ${d.term} ${d.session}`), status, form,
+            el('h3', null, d.full_name), el('p', { class: 'muted' }, `${d.reg_number} · ${d.class} · ${d.term} ${d.session}`), status, form, principalPanel(d),
             office || roster.state.status === 'published' ? el('button', { type: 'button', class: 'secondary', onClick: preview }, 'Preview report card') : null));
+    }
+    function principalPanel(d) {
+        const canWrite = office && roster.state.status === 'submitted';
+        if (!office && !d.admin_remark) return null;
+        const note = el('p', { class: 'workflow-save-status', 'aria-live': 'polite' }, canWrite ? 'Add the Principal’s individual remark after reviewing this student’s marks.' : roster.state.status === 'published' ? 'Published remark is locked. The office must unpublish the class before changing it.' : 'The Principal’s remark is written by the office after teacher submission.');
+        const input = el('textarea', { rows: 4, maxlength: 2000, required: true, value: d.admin_remark || '', onInput: () => { dirty = true; note.textContent = 'Unsaved Principal’s remark · save before switching students or publishing.'; } });
+        const save = el('button', { type: 'submit' }, 'Save Principal’s remark');
+        const fieldset = el('fieldset', { disabled: !canWrite || busy }, Field('Principal’s remark', input, 'Required for this student before publication. Maximum 2,000 characters.'), canWrite ? save : null);
+        const form = el('form', { onSubmit: async event => {
+            event.preventDefault(); if (busy || !canWrite || !form.reportValidity()) return;
+            if (!input.value.trim()) { tell('Enter the Principal’s remark before saving.', true); return; }
+            busy = true; fieldset.disabled = true; save.textContent = 'Saving…'; syncControls();
+            try {
+                const response = await request('/result/workflow/principal-remark', 'POST', { class_id: Number(scope.class_id), session_id: Number(scope.session_id), term_id: Number(scope.term_id), student_id: selected, version: detail.state.version, remark: input.value.trim() });
+                d.admin_remark = response.admin_remark; detail.state.version = response.version; roster.state.version = response.version;
+                dirty = false; note.textContent = 'Principal’s remark saved to the school server'; tell(response.message);
+                await loadRoster(true);
+            } catch (error) { tell(error.message, true); note.textContent = dirty ? 'Save not confirmed. Your entered remark is still here; reload if the class changed elsewhere.' : 'Remark saved; the register could not refresh. Reload before publication.'; }
+            finally { busy = false; fieldset.disabled = !canWrite; save.textContent = 'Save Principal’s remark'; syncControls(); }
+        } }, fieldset);
+        return el('section', { class: 'workflow-principal-panel' }, el('h4', null, 'Principal’s review'), note, form);
     }
     function preview() {
         if (!detail) return;
+        if (dirty) { tell('Save the current student’s changes before previewing the report.', true); return; }
         const d = detail.result;
         const modal = Modal({ title: `${d.full_name} · ${roster.state.status === 'published' ? 'Published report' : 'Review preview — not published'}`, children: [] });
         modal.node.append(OfficialResultSheet({ studentName: d.full_name, regNumber: d.reg_number, studentClass: d.class, session: d.session, term: d.term, avatarUrl: d.avatar_path, results: d.subjects, position: d.position, classSize: d.class_size, adminRemark: d.admin_remark, teacherRemark: detail.teacher_remark, onClose: modal.close }));
@@ -158,11 +185,16 @@ export function mount(container, page) {
     function renderActions() {
         show(actions);
         if (!roster) return;
-        if (office && roster.state.status === 'submitted') show(actions, el('div', { class: 'card workflow-actions' },
-            el('p', null, 'Office consent is required. Publication releases this class’s results to linked parent accounts, subject to existing fee/access rules.'),
-            el('div', { class: 'actions' }, el('button', { type: 'button', onClick: () => transition('publish') }, 'Approve & publish'), el('button', { type: 'button', class: 'secondary', onClick: returnDialog }, 'Return for corrections'))));
-        else if (editable()) show(actions, el('div', { class: 'card workflow-actions' }, el('p', null, 'Finish and save every student, then send the class to the school office. Submission locks teacher edits until the office returns it.'), el('button', { type: 'button', disabled: busy || !roster.students?.length || !roster.subjects_expected, onClick: () => transition('submit') }, 'Submit class for review')));
-        else if (office) show(actions, el('p', { class: 'notice' }, roster.state.status === 'published' ? 'Published results are locked. Parents can see only published results for children linked by the school.' : 'Waiting for the assigned class teacher to submit. Office staff cannot alter subject marks.'));
+        if (office && roster.state.status === 'submitted') {
+            const complete = roster.students?.length > 0 && roster.principal_remarks_complete === roster.students.length;
+            show(actions, el('div', { class: 'card workflow-actions' },
+                el('p', null, 'Review every student and save their Principal’s remark before approving publication. Parents cannot see results while this class is under office review.'),
+                el('div', { class: 'actions' }, el('button', { type: 'button', disabled: busy || !complete, dataset: { unavailable: String(!complete) }, onClick: () => transition('publish') }, 'Approve & publish'), el('button', { type: 'button', class: 'secondary', onClick: returnDialog }, 'Return for corrections'))));
+        } else if (office && roster.state.status === 'published') {
+            show(actions, el('div', { class: 'card workflow-actions' }, el('p', null, 'Results are published. Unpublishing hides them from parents and returns the class to office review; teachers stay locked until the office returns it for corrections.'),
+                el('button', { type: 'button', class: 'secondary', onClick: () => transition('unpublish') }, 'Unpublish results')));
+        } else if (editable()) show(actions, el('div', { class: 'card workflow-actions' }, el('p', null, 'Finish and save every student, then send the class to the school office. Submission locks teacher edits until the office returns it.'), el('button', { type: 'button', disabled: busy || !roster.students?.length || !roster.subjects_expected, dataset: { unavailable: String(!roster.students?.length || !roster.subjects_expected) }, onClick: () => transition('submit') }, 'Submit class for review')));
+        else if (office) show(actions, el('p', { class: 'notice' }, 'Waiting for the assigned class teacher to submit. Office staff cannot alter subject marks.'));
     }
     function returnDialog() {
         const note = el('textarea', { rows: 4, maxlength: 2000, required: true });
@@ -172,8 +204,12 @@ export function mount(container, page) {
     async function transition(action, note = '') {
         if (busy || !roster) return;
         if (dirty) { tell('Save the current student’s changes before submitting the class.', true); return; }
-        if (action !== 'return' && !await confirmAction({ title: action === 'publish' ? 'Approve and publish this class?' : 'Submit the complete class?',
-            message: action === 'publish' ? 'I have reviewed these class results and consent to releasing them to linked parents. Published results cannot be edited.' : 'The server will check every student’s subjects and individual remark. Teacher editing will be locked during office review.', confirmText: action === 'publish' ? 'I approve — publish' : 'Submit for review' })) return;
+        const confirmation = action === 'publish'
+            ? { title: 'Approve and publish this class?', message: 'I have reviewed the marks and Principal’s remarks and consent to releasing these results to linked parents. To change a published result later, the office must unpublish it first.', confirmText: 'I approve — publish' }
+            : action === 'unpublish'
+                ? { title: 'Unpublish this class’s results?', message: 'Hide these results from parent accounts immediately and return them to office review. Existing marks and remarks are preserved. Teacher editing stays locked unless the office returns the class for corrections. Copies already downloaded or printed cannot be recalled.', confirmText: 'Unpublish results now' }
+                : { title: 'Submit the complete class?', message: 'The server will check every student’s subjects and individual remark. Teacher editing will be locked during office review.', confirmText: 'Submit for review' };
+        if (action !== 'return' && !await confirmAction(confirmation)) return;
         busy = true; syncControls();
         try {
             const result = await request('/result/workflow/transition', 'POST', { class_id: Number(scope.class_id), session_id: Number(scope.session_id), term_id: Number(scope.term_id), version: roster.state.version, action, note });

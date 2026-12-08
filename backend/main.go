@@ -565,7 +565,11 @@ func newRouter(db *sql.DB) *mux.Router {
 	// and parents) could send arbitrary email to any address through it.
 	protected.Handle("/email/send", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(emailHandler.SendEmail))).Methods("POST")
 
-	for _, path := range []string{"/student/dashboard", "/student/result", "/student/payment", "/student/payment-history", "/student/timetable", "/student/settings", "/student/noticeboard", "/student/register", "/student/my-attendance", "/student/onboarding-status", "/student/avatar", "/result/my-results", "/result/my"} {
+	// Explicit upload tombstones apply to every authenticated role and HTTP
+	// method, including trailing slashes. Keep student dashboard routes retired.
+	protected.HandleFunc("/student/avatar", adminSettingsHandler.UpdateStudentAvatar)
+	protected.HandleFunc("/student/avatar/", adminSettingsHandler.UpdateStudentAvatar)
+	for _, path := range []string{"/student/dashboard", "/student/result", "/student/payment", "/student/payment-history", "/student/timetable", "/student/settings", "/student/noticeboard", "/student/register", "/student/my-attendance", "/student/onboarding-status", "/result/my-results", "/result/my"} {
 		protected.HandleFunc(path, handlers.RetiredStudentAccess)
 		protected.HandleFunc(path+"/", handlers.RetiredStudentAccess)
 	}
@@ -585,9 +589,6 @@ func newRouter(db *sql.DB) *mux.Router {
 	// parent, staff) may reach this route and risk updating the wrong row.
 	protected.Handle("/student/{id}", middleware.RequireAnyRole("student")(middleware.RequireStudentOnboardingComplete(db)(http.HandlerFunc(studentHandler.UpdateStudent)))).Methods("PUT")
 	protected.Handle("/student/{id}", middleware.RequireAnyRole("admin")(http.HandlerFunc(studentHandler.DeleteStudent))).Methods("DELETE")
-	// Students may upload their own avatar; the handler also verifies the
-	// caller actually has a students row before saving anything.
-	protected.Handle("/student/avatar", middleware.RequireAnyRole("student")(http.HandlerFunc(adminSettingsHandler.UpdateStudentAvatar))).Methods("POST")
 	// Self-registration approval queue. Registered under /registration/ rather
 	// than /student/{id}/approve so it cannot be shadowed by the /student/{id}
 	// routes above, whose {id} wildcard would otherwise swallow the literal
@@ -704,12 +705,13 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/result/workflow/student", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(resultHandler.WorkflowStudent))).Methods("GET")
 	protected.Handle("/result/workflow/student", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(resultHandler.SaveWorkflowStudent))).Methods("POST")
 	protected.Handle("/result/workflow/transition", middleware.RequireAnyRole("admin", "staff", "teacher")(http.HandlerFunc(resultHandler.TransitionWorkflow))).Methods("POST")
+	protected.Handle("/result/workflow/principal-remark", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.SavePrincipalRemark))).Methods("POST")
 	protected.Handle("/result/save-batch", middleware.RequireRole("teacher")(http.HandlerFunc(handlers.RetiredAcademicWrite))).Methods("POST")
 	// The admin's remark about a student's whole term. Persisted in
 	// result_remarks, keyed (student, session, term) so one term's remark can
 	// never overwrite another's. Admin and staff only -- a student only ever
 	// reads a remark, and only on a published result.
-	protected.Handle("/result/admin-remark", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.SetAdminRemark))).Methods("POST")
+	protected.Handle("/result/admin-remark", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(handlers.RetiredAcademicWrite))).Methods("POST")
 	protected.Handle("/result/compile", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(resultHandler.CompileResults))).Methods("GET")
 	// No direct publication: use the office-only action on submitted workflow state.
 	protected.Handle("/result/publish", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(handlers.RetiredAcademicWrite))).Methods("POST")

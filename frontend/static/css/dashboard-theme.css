@@ -223,3 +223,68 @@ html[data-theme="dark"] .portal .workflow-input-error { color:#ffb4b4; }
 html[data-theme="dark"] .portal .workflow-student.is-selected { border-color:#f0c766;box-shadow:inset 4px 0 #f0c766; }
 @media(max-width:850px) { .portal .workflow-layout { grid-template-columns:1fr; } .portal .workflow-students { max-height:300px; } }
 @media(max-width:520px) { .portal .workflow-filters { grid-template-columns:1fr;gap:10px; } .portal .workflow-counts { gap:12px; } }
+
+/* School-managed student register and explicit parent relationship linking. */
+.portal .student-directory { min-width:0; padding:clamp(16px,2.4vw,28px); }
+.portal .student-directory-intro { max-width:75ch;margin:8px 0 18px; }
+.portal .student-directory-summary { display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 22px; }
+.portal .student-directory-summary > span { border:1px solid var(--border,#9aaec9);border-radius:24px;padding:7px 12px;font-size:.84rem; }
+.portal .student-directory-summary strong { margin-right:4px; }
+.portal .student-directory > .form-grid { margin:20px 0; }
+.portal .student-directory-list { margin-top:22px; }
+.portal .student-register-table { width:100%;min-width:890px;border-collapse:collapse; }
+.portal .student-register-table th,.portal .student-register-table td { padding:17px 14px;vertical-align:middle;text-align:left; }
+.portal .student-register-table thead th { font-size:.75rem;text-transform:uppercase;letter-spacing:.055em;white-space:nowrap; }
+.portal .student-register-table tbody th { min-width:175px; }
+.portal .student-register-table code { white-space:nowrap;font-size:.82rem; }
+.portal button.student-name-button { padding:0;border:0;background:transparent;color:inherit;box-shadow:none;text-align:left;font:inherit;font-weight:700;white-space:normal; }
+.portal button.student-name-button:hover { text-decoration:underline;text-underline-offset:4px; }
+.portal .student-row-actions { display:flex;align-items:center;gap:8px;flex-wrap:nowrap; }
+.portal .student-row-actions button { white-space:nowrap;padding:9px 12px;min-height:40px;font-size:.8rem; }
+.portal .student-directory-pagination { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding-top:20px;font-size:.85rem; }
+.portal .student-directory-pagination .actions { align-items:center;gap:12px;margin:0; }
+.portal .student-directory-pagination button { padding:8px 12px; }
+.portal .student-directory-empty { padding:30px 16px;text-align:center; }
+.portal .student-link-dialog { width:min(660px,calc(100vw - 24px));max-width:660px; }
+.portal .student-link-context { border:1px solid #a9862e;border-left:4px solid #c69525;border-radius:12px;padding:14px 16px;margin-bottom:18px; }
+.portal .student-link-context strong { font-size:1.15rem; }
+.portal .student-link-context p { margin:4px 0; }
+.portal .student-link-fields { border:0;padding:0;min-width:0; }
+.portal .student-link-fields input[type=search] { width:100%; }
+.portal .student-link-options { display:grid;gap:8px;max-height:260px;overflow:auto;padding:3px; }
+.portal .student-link-option { display:flex;align-items:flex-start;gap:12px;border:1px solid var(--border,#9aaec9);border-radius:10px;padding:12px;cursor:pointer; }
+.portal .student-link-option input { flex:0 0 auto;margin-top:5px; }
+.portal .student-link-option span { min-width:0;overflow-wrap:anywhere; }
+.portal .student-link-option strong,.portal .student-link-option small { display:block; }
+.portal .student-link-option small { margin-top:3px;font-size:.8rem; }
+.portal .student-link-option.is-selected { border:2px solid #a77916;padding:11px; }
+.portal .student-link-count { font-size:.8rem;margin:12px 0; }
+.portal .student-link-selection { padding:14px;border:1px solid var(--border,#9aaec9);border-radius:10px;margin:16px 0;overflow-wrap:anywhere; }
+.portal .student-link-selection p { margin:6px 0; }
+.portal .student-link-check { align-items:flex-start;margin:18px 0;line-height:1.6; }
+.portal .student-link-check input { flex:0 0 auto;margin-top:6px; }
+html[data-theme=dark] .portal .student-link-option.is-selected { border-color:#f0c766; }
+@media(max-width:520px) { .portal .student-directory-pagination { align-items:flex-start; } .portal .student-directory-pagination .actions { flex-wrap:wrap; } .portal .student-link-dialog { padding:16px; } }
+@media(max-width:700px) {
+ .portal .student-register-table,.portal .student-register-table tbody { display:block;min-width:0;width:100%; }
+ .portal .student-register-table thead { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap; }
+ .portal .student-register-table tbody tr { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 16px;padding:18px 0;border-bottom:1px solid var(--border,#9aaec9); }
+ .portal .student-register-table tbody th,.portal .student-register-table tbody td { display:block;min-width:0;border:0;padding:0;overflow-wrap:anywhere; }
+ .portal .student-register-table tbody th { grid-column:1/-1;font-size:1rem; }
+ .portal .student-register-table td:nth-child(2),.portal .student-register-table td:last-child { grid-column:1/-1; }
+ .portal .student-register-table td::before { content:attr(data-label);display:block;margin-bottom:4px;font-size:.7rem;font-weight:600; }
+ .portal .student-register-table td:last-child::before { display:none; }
+ .portal .student-register-table code { white-space:normal; }
+ .portal .student-row-actions { flex-wrap:wrap; }
+ .portal .student-row-actions button { flex:1 1 auto; }
+}
+
+/* Student details are a school record, not a document-upload or result view. */
+.portal .student-detail-profile .student-history-profile-header { display:block; }
+.portal .workflow-principal-panel { margin:24px 0;padding:18px;border:1px solid #aa872d;border-left:4px solid #bf922f;border-radius:12px; }
+.portal .workflow-principal-panel h4 { margin:0 0 10px;font-size:1.05rem; }
+.portal .workflow-principal-panel .field { margin:12px 0 18px; }
+.portal .workflow-principal-progress { margin:0;font-size:.88rem; }
+.portal .workflow-remark-indicator { line-height:1.5; }
+/* The result banner stays navy in both themes, so its eyebrow stays light. */
+.portal .workspace .workflow-hero .eyebrow { color:#f7d57b !important; }

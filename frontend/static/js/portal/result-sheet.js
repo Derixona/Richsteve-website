@@ -82,7 +82,7 @@ export function OfficialResultSheet({ studentName, regNumber, studentClass, sess
                         el('strong', null, 'Class Teacher’s / Reviewer’s Remark:'),
                         el('p', null, teacherRemark || adminRemark || 'No remark provided.'),
                         el('div', { class: 'signature-line' }, el('span', null, 'Teacher’s Signature'), el('span', null, `Date: ${issued}`))),
-                    adminRemark && teacherRemark ? el('div', { class: 'remark-block' }, el('strong', null, 'Principal / Administrator’s Remark:'), el('p', null, adminRemark)) : null),
+                    adminRemark && teacherRemark ? el('div', { class: 'remark-block' }, el('strong', null, 'Principal’s Remark:'), el('p', null, adminRemark)) : null),
                 el('div', { class: 'seal-column' },
                     el('div', { class: 'official-seal-graphic', 'aria-label': 'Official RCCU Academic Seal' },
                         svgEl('svg', { width: 100, height: 100, viewBox: '0 0 100 100', class: 'seal-svg' },

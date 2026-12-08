@@ -1,3 +1,4 @@
+import { openStudentParentLink } from './student-parent-link.js';
 import { openStudentRecordImport, openParentIdentityAction } from './family-office.js';
 /** Teacher onboarding, the student/teacher/parent directories and their detail dialogs. */
 import { el, frag, region, show, asset, place } from '../core/dom.js';
@@ -10,10 +11,6 @@ export function avatarURL(path) {
     return asset(path);
 }
 
-const passportFallback = event => {
-    if (!event.currentTarget.src.endsWith('default-avatar.svg')) event.currentTarget.src = asset('default-avatar.svg');
-};
-
 /** Quotes a CSV cell and neutralizes spreadsheet formulas in user-supplied text. */
 export function csvCell(value) {
     const text = String(value ?? '');
@@ -21,7 +18,7 @@ export function csvCell(value) {
 }
 
 function GuardianAccountAction() {
-    return el('p', null, 'Parents register their own accounts. Use the Parent directory to verify identity and link this student to an existing parent.');
+    return el('p', null, 'Parents register their own accounts. Use Link parent in the student register to verify and manage the relationship.');
 }
 
 export function mountAccountRegistration(container, page) {
@@ -88,19 +85,6 @@ export function mountAccountRegistration(container, page) {
             el('a', { href: '/admin/teachers' }, 'Manage teacher assignments →'))));
 }
 
-function StudentCard(student, onViewDetails) {
-    const statusText = student.status ? student.status.charAt(0).toUpperCase() + student.status.slice(1) : 'Active';
-    return el('article', { class: 'student-card', 'data-student-id': student.id },
-        el('div', { class: 'student-card-passport-wrap' }, el('img', { src: avatarURL(student.avatar_path), alt: `${student.full_name}'s passport`, class: 'student-card-passport', loading: 'lazy', onError: passportFallback })),
-        el('h3', { class: 'student-card-name', title: student.full_name }, student.full_name),
-        el('div', { class: 'student-card-class-status' },
-            el('span', null, student.class || 'Unassigned'),
-            el('span', { class: 'dot-sep', 'aria-hidden': 'true' }, '·'),
-            el('span', { class: `student-status-badge status-${(student.status || 'active').toLowerCase()}` }, statusText)),
-        el('div', { class: 'student-card-reg' }, student.reg_number || 'Pending'),
-        el('div', { class: 'student-card-actions' }, el('button', { type: 'button', class: 'button student-card-btn', onClick: () => onViewDetails(student) }, 'View Details')));
-}
-
 /** A student's full record in a dialog. Also used by the archive. */
 export function openStudentHistory({ id, fallback, onClose, onDepart, onRemove, canManage = true }) {
     let modal = null;
@@ -117,14 +101,13 @@ export function openStudentHistory({ id, fallback, onClose, onDepart, onRemove, 
         }
         return [ResourceState(resource), student ? el('div', { class: 'student-detail-profile' },
             el('div', { class: 'student-history-profile-header' },
-                el('div', { class: 'student-modal-avatar-wrap' }, el('img', { class: 'student-modal-avatar', src: avatarURL(d?.student.avatar_path || fallback?.avatar_path), alt: `${student.full_name}'s passport`, onError: passportFallback })),
                 el('div', { class: 'student-modal-info' },
                     el('h3', null, student.full_name),
                     el('p', null, el('strong', null, 'Registration Number:'), ` ${student.reg_number || '—'}`),
                     el('p', null, el('strong', null, 'Class & Session:'), ` ${student.class || '—'} ${student.session ? `· ${student.session}` : ''}`),
                     el('p', null, el('strong', null, 'Status:'), ' ', el('span', { class: `student-status-badge status-${(student.status || 'active').toLowerCase()}` }, d?.student.status_label || student.status || 'Active')),
                     d?.student.registered_at ? el('p', null, el('strong', null, 'Registered:'), ` ${d.student.registered_at}`) : null,
-                    el('p', null, el('strong', null, 'Contact:'), ` ${student.email} · ${student.phone_number || 'No phone provided'}`))),
+                    el('p', null, el('strong', null, 'Contact:'), ` ${[student.email, student.phone_number].filter(Boolean).join(' · ') || 'Not provided'}`))),
             d?.student.departed_at ? Notice([el('strong', null, 'Departure:'), ` ${humanDate(d.student.departed_at)} · ${d.student.departure_reason}`, el('p', null, d.student.departure_notes)]) : null,
             d?.student.graduated_at ? Notice([el('strong', null, 'Graduated:'), ` ${humanDate(d.student.graduated_at)} · ${d.student.graduation_session}`]) : null,
             el('div', { class: 'student-guardian-box' },
@@ -134,14 +117,7 @@ export function openStudentHistory({ id, fallback, onClose, onDepart, onRemove, 
                         .map(([label, value]) => el('div', { class: 'student-guardian-item' }, el('span', null, label), el('strong', null, value)))),
                 d?.parents?.length ? el('div', { style: { marginTop: '16px' } }, el('h4', null, 'Linked Parent Accounts'), Table({ label: 'Linked parents', headers: ['Name', 'Email', 'Phone'], rows: d.parents.map(p => [p.full_name, p.email, p.phone_number || '—']) })) : null,
                 guardianAction),
-            el('div', { class: 'student-guardian-box' },
-                el('h3', null, 'Admission Documents & Verification'),
-                el('p', { style: { margin: '6px 0 12px', fontSize: '0.92rem' } }, 'Passport photographs and previous academic results are reviewed by the school office during intake approval.'),
-                d?.student.academic_result_on_file
-                    ? el('a', { class: 'button secondary', href: `/registration/${d.student.id}/document`, target: '_blank', rel: 'noopener noreferrer' }, 'Open academic result')
-                    : el('p', { style: { margin: '0', fontSize: '0.9rem' } }, 'No academic result is on file for this student.')),
             d?.history?.length ? frag(el('h3', null, 'Academic History'), Table({ label: 'Academic history', headers: ['Previous class', 'New class', 'Session', 'Date', 'Status'], rows: d.history.map(h => [h.previous_class, h.new_class, h.session, h.promoted_at, h.status]) })) : null,
-            d?.results?.length ? frag(el('h3', null, 'Published Results'), Table({ label: 'Published historical results', headers: ['Subject', 'Total', 'Grade', 'Session', 'Term'], rows: d.results.map(r => [r.subject, r.total_score, r.grade, r.session, r.term]) })) : null,
             canManage && (onDepart || onRemove) ? el('div', { class: 'student-modal-admin-actions' },
                 onDepart ? el('button', { type: 'button', class: 'button secondary', onClick: () => { modal.close(); onDepart(); } }, 'Record Departure') : null,
                 onRemove ? el('button', { type: 'button', class: 'button secondary remove-btn', onClick: () => { modal.close(); onRemove(); } }, 'Remove Student') : null) : null) : null];
@@ -376,12 +352,14 @@ function openPersonDetail(kind, person, viewerRole) {
 }
 
 export function mountDirectory(container, page, kind) {
-    let search = '', classFilter = '', busy = false;
+    let search = '', classFilter = '', busy = false, studentPage = 0;
+    const pageSize = 25;
+    const summary = el('div', { class: 'student-directory-summary', 'aria-live': 'polite' });
     const noticeSlot = place();
     const listHost = place();
     const refresh = el('button', { class: 'secondary', type: 'button', onClick: () => resource.reload() }, 'Refresh');
     const exportButton = kind === 'student' ? el('button', { class: 'secondary', type: 'button', onClick: exportStudents }, 'Export CSV') : null;
-    const classSelect = kind === 'student' ? el('select', { onChange: e => { classFilter = e.target.value; paintList(); } }, el('option', { value: '' }, 'All classes')) : null;
+    const classSelect = kind === 'student' ? el('select', { onChange: e => { classFilter = e.target.value; studentPage = 0; paintList(); } }, el('option', { value: '' }, 'All classes')) : null;
     const resource = createResource(`/${kind}/all`, paint);
 
     const setNotice = (message, error) => show(noticeSlot, message ? Notice(message) : null, error ? ErrorNotice(error) : null);
@@ -473,6 +451,31 @@ export function mountDirectory(container, page, kind) {
             el('label', { class: 'check' }, el('input', { 'aria-label': `Mark ${person.full_name} present`, type: 'checkbox', checked: !!person.is_present, disabled: busy, onChange: e => attendance(person, e.target.checked) }), person.is_present ? 'Present' : 'Not marked'),
             personActions(person));
     }
+    function studentList(people) {
+        const totalPages = Math.max(1, Math.ceil(people.length / pageSize));
+        studentPage = Math.min(studentPage, totalPages - 1);
+        const start = studentPage * pageSize, visible = people.slice(start, start + pageSize);
+        if (!people.length) return el('div', { class: 'student-directory-empty' }, el('h3', null, (resource.data || []).length ? 'No matching students' : 'Your student register is empty'),
+            el('p', null, (resource.data || []).length ? 'Try another name, admission number or class.' : 'Add a student record or import a class list to get started. Parents register separately and are linked by the school.'));
+        const rows = visible.map(person => el('tr', { 'data-student-id': person.id },
+            el('th', { scope: 'row' }, el('button', { class: 'student-name-button', type: 'button', onClick: () => openDetail(person) }, person.full_name)),
+            el('td', { 'data-label': 'Admission number' }, el('code', null, person.reg_number || 'Not assigned')),
+            el('td', { 'data-label': 'Class' }, person.class || 'Unassigned'),
+            el('td', { 'data-label': 'Session' }, person.session || '—'),
+            el('td', { 'data-label': 'Status' }, el('span', { class: 'student-status-badge status-active' }, 'Active')),
+            el('td', { 'data-label': 'Actions' }, el('div', { class: 'student-row-actions' },
+                el('button', { class: 'secondary', type: 'button', 'aria-label': `View details for ${person.full_name}`, onClick: () => openDetail(person) }, 'View details'),
+                el('button', { type: 'button', 'aria-label': `Link parent to ${person.full_name}`, onClick: () => openStudentParentLink(person, page.Role, parent => setNotice(`${parent.full_name} is linked and verified for ${person.full_name}.`)) }, 'Link parent')))));
+        return el('div', { class: 'student-directory-list' },
+            el('div', { class: 'table-scroll', role: 'region', 'aria-label': 'Student register', tabindex: 0 }, el('table', { class: 'student-register-table', 'aria-label': 'All active students' },
+                el('thead', null, el('tr', null, ['Student name', 'Admission number', 'Class', 'Session', 'Status', 'Actions'].map(h => el('th', { scope: 'col' }, h)))), el('tbody', null, rows))),
+            el('div', { class: 'student-directory-pagination' },
+                el('span', { 'aria-live': 'polite' }, `Showing ${start + 1}–${Math.min(start + pageSize, people.length)} of ${people.length} students`),
+                el('div', { class: 'actions' },
+                    el('button', { class: 'secondary', type: 'button', disabled: studentPage === 0, onClick: () => { studentPage--; paintList(); } }, 'Previous'),
+                    el('span', null, `Page ${studentPage + 1} of ${totalPages}`),
+                    el('button', { class: 'secondary', type: 'button', disabled: studentPage === totalPages - 1, onClick: () => { studentPage++; paintList(); } }, 'Next'))));
+    }
     function paintList() {
         const people = filtered();
         refresh.disabled = resource.loading || busy;
@@ -480,7 +483,7 @@ export function mountDirectory(container, page, kind) {
         let list = null;
         if (resource.data) {
             if (kind === 'student') {
-                list = people.length ? el('div', { class: 'student-card-grid' }, people.map(person => StudentCard(person, openDetail))) : el('div', { class: 'empty-directory-notice' }, el('p', null, 'No students match your search or selected class.'));
+                list = studentList(people);
             } else if (kind === 'teacher') {
                 list = el('div', { class: 'teacher-list' }, people.length ? people.map(teacherCard) : el('p', null, 'No teachers match your search.'));
             } else {
@@ -489,6 +492,10 @@ export function mountDirectory(container, page, kind) {
                     rows: people.map(person => [person.full_name, person.reg_number || person.employee_number || '—', frag(person.email, el('br'), person.phone_number || '—'), person.child_reg_number || 'See linked children', personActions(person)]),
                 });
             }
+        }
+        if (kind === 'student') {
+            const all = resource.data || [], classes = new Set(all.map(p => p.class).filter(Boolean));
+            show(summary, resource.data ? [el('span', null, el('strong', null, all.length), ' active students'), el('span', null, el('strong', null, classes.size), ' classes'), el('span', null, el('strong', null, people.length), ' matching filters')] : null);
         }
         show(listHost, ResourceState(resource), list);
     }
@@ -500,11 +507,13 @@ export function mountDirectory(container, page, kind) {
         }
         paintList();
     }
-    show(container, el('div', { class: 'stack' }, noticeSlot, el('section', { class: 'card' },
-        el('h2', null, kind === 'teacher' ? 'Teaching team' : kind === 'student' ? 'Active student directory' : 'Parent directory'),
+    show(container, el('div', { class: 'stack' }, noticeSlot, el('section', { class: `card${kind === 'student' ? ' student-directory' : ''}` },
+        el('h2', null, kind === 'teacher' ? 'Teaching team' : kind === 'student' ? 'Student register' : 'Parent directory'),
+        kind === 'student' ? el('p', { class: 'student-directory-intro' }, 'School-managed student records. Search the register, view a record or securely link an existing parent account.') : null,
+        kind === 'student' ? summary : null,
         el('div', { class: 'actions' }, refresh, kind === 'student' ? el('button', { type: 'button', onClick: () => openStudentRecordImport(() => resource.reload()) }, 'Add / import students') : null, kind === 'teacher' ? el('a', { class: 'button', href: '/admin/onboard' }, 'Onboard') : null, exportButton),
         el('div', { class: 'form-grid' },
-            Field('Search directory', el('input', { type: 'search', placeholder: kind === 'student' ? 'Name or registration number' : 'Name, email or phone', onInput: e => { search = e.target.value; paintList(); } })),
+            Field('Search directory', el('input', { type: 'search', placeholder: kind === 'student' ? 'Name or registration number' : 'Name, email or phone', onInput: e => { search = e.target.value; studentPage = 0; paintList(); } })),
             classSelect ? Field('Filter by class', classSelect) : null),
         listHost)));
     paint();

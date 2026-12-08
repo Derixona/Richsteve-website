@@ -384,7 +384,7 @@ func TestResultWriteRoutesAreRoleGuarded(t *testing.T) {
 		},
 		{
 			route:     "/result/admin-remark",
-			handler:   "resultHandler.SetAdminRemark",
+			handler:   "handlers.RetiredAcademicWrite",
 			method:    "POST",
 			wantRoles: []string{"admin", "staff"},
 		},

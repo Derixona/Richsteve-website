@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"school-backend/middleware"
+	"school-backend/services"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -156,7 +157,36 @@ func (h *ResultHandler) WorkflowRoster(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, 500, "Class roster unavailable")
 		return
 	}
-	workflowJSON(w, map[string]interface{}{"students": list, "subjects_expected": expected, "state": state})
+	rows, err := h.DB.QueryContext(r.Context(), `SELECT rr.student_id FROM result_remarks rr JOIN students s ON s.id=rr.student_id JOIN classes c ON c.name=s.class WHERE c.id=$1 AND rr.session_id=$2 AND rr.term_id=$3 AND s.status='active' AND LENGTH(TRIM(rr.admin_remark))>0`, s.ClassID, s.SessionID, s.TermID)
+	if err != nil {
+		writeJSONError(w, 500, "Principal remark status unavailable")
+		return
+	}
+	ready := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err = rows.Scan(&id); err != nil {
+			break
+		}
+		ready[id] = true
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		writeJSONError(w, 500, "Principal remark status unavailable")
+		return
+	}
+	type pupil struct {
+		services.ClassResultRow
+		PrincipalRemarkReady bool `json:"principal_remark_ready"`
+	}
+	pupils := []pupil{}
+	for _, item := range list {
+		pupils = append(pupils, pupil{item, ready[item.StudentID]})
+	}
+	workflowJSON(w, map[string]interface{}{"students": pupils, "subjects_expected": expected, "state": state, "principal_remarks_complete": len(ready)})
 }
 func (h *ResultHandler) WorkflowStudent(w http.ResponseWriter, r *http.Request) {
 	s := scopeFromQuery(r)
@@ -317,7 +347,7 @@ func (h *ResultHandler) SaveWorkflowStudent(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	_, err = tx.Exec(`INSERT INTO result_remarks(student_id,session_id,term_id,teacher_remark,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$5) ON CONFLICT(student_id,session_id,term_id) DO UPDATE SET teacher_remark=EXCLUDED.teacher_remark,updated_by=EXCLUDED.updated_by,updated_at=NOW()`, q.StudentID, q.SessionID, q.TermID, q.Remark, actor)
+	_, err = tx.Exec(`INSERT INTO result_remarks(student_id,session_id,term_id,teacher_remark,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$5) ON CONFLICT(student_id,session_id,term_id) DO UPDATE SET teacher_remark=EXCLUDED.teacher_remark,admin_remark='',updated_by=EXCLUDED.updated_by,updated_at=NOW()`, q.StudentID, q.SessionID, q.TermID, q.Remark, actor)
 	if err != nil {
 		writeJSONError(w, 500, "Could not save remark")
 		return
@@ -353,11 +383,11 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	role, _ := middleware.RoleFromContext(r)
-	if (q.Action == "submit" && role != "teacher") || ((q.Action == "publish" || q.Action == "return") && role != "admin" && role != "staff") {
+	if (q.Action == "submit" && role != "teacher") || ((q.Action == "publish" || q.Action == "return" || q.Action == "unpublish") && role != "admin" && role != "staff") {
 		writeJSONError(w, 403, "This action is not permitted for your role")
 		return
 	}
-	if q.Action != "submit" && q.Action != "publish" && q.Action != "return" {
+	if q.Action != "submit" && q.Action != "publish" && q.Action != "return" && q.Action != "unpublish" {
 		writeJSONError(w, 400, "Unknown action")
 		return
 	}
@@ -401,6 +431,15 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 			writeJSONError(w, 409, "Only submitted classes can be returned")
 			return
 		}
+	case "unpublish":
+		if state.Status != "published" {
+			writeJSONError(w, 409, "Only published classes can be unpublished")
+			return
+		}
+		next = "submitted"
+		if q.Note == "" {
+			q.Note = "Unpublished by the school office — awaiting office review."
+		}
 	case "publish":
 		next = "published"
 		if state.Status != "submitted" {
@@ -408,7 +447,7 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	if q.Action != "return" {
+	if q.Action == "submit" || q.Action == "publish" {
 		var missing int
 		err = tx.QueryRow(`SELECT COUNT(*) FROM students s JOIN classes c ON c.name=s.class WHERE c.id=$1 AND s.status='active' AND (NOT EXISTS(SELECT 1 FROM class_subjects WHERE class_id=$1) OR EXISTS(SELECT 1 FROM class_subjects cs JOIN subjects sub ON sub.id=cs.subject_id WHERE cs.class_id=$1 AND NOT EXISTS(SELECT 1 FROM results r JOIN academic_sessions a ON a.name=r.session JOIN terms t ON t.name=r.term AND t.session_id=a.id WHERE r.student_id=s.id AND r.class=c.name AND r.subject=sub.name AND a.id=$2 AND t.id=$3 AND r.ca_score BETWEEN 0 AND 30 AND r.exam_score BETWEEN 0 AND 70)) OR NOT EXISTS(SELECT 1 FROM result_remarks rr WHERE rr.student_id=s.id AND rr.session_id=$2 AND rr.term_id=$3 AND LENGTH(TRIM(rr.teacher_remark))>0))`, q.ClassID, q.SessionID, q.TermID).Scan(&missing)
 		if err != nil {
@@ -427,12 +466,37 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	if q.Action == "publish" {
+		var missing int
+		err = tx.QueryRow(`SELECT COUNT(*) FROM students s JOIN classes c ON c.name=s.class WHERE c.id=$1 AND s.status='active' AND NOT EXISTS(SELECT 1 FROM result_remarks rr WHERE rr.student_id=s.id AND rr.session_id=$2 AND rr.term_id=$3 AND LENGTH(TRIM(rr.admin_remark))>0)`, q.ClassID, q.SessionID, q.TermID).Scan(&missing)
+		if err != nil {
+			writeJSONError(w, 500, "Principal remark check unavailable")
+			return
+		}
+		if missing > 0 {
+			writeJSONError(w, 409, fmt.Sprintf("Add and save the Principal’s remark for every student before publication (%d missing)", missing))
+			return
+		}
+	}
+	if q.Action == "unpublish" {
+		// Revoke all class/term marks atomically with the review-state transition.
+		// Preserve historical scores, publication metadata and positions.
+		_, err = tx.Exec(`UPDATE result_publications SET status='compiled',updated_at=NOW() WHERE class_id=$1 AND session_id=$2 AND term_id=$3`, q.ClassID, q.SessionID, q.TermID)
+		if err == nil {
+			_, err = tx.Exec(`UPDATE results r SET is_published=FALSE FROM classes c,academic_sessions a,terms t WHERE c.id=$1 AND a.id=$2 AND t.id=$3 AND t.session_id=a.id AND r.class=c.name AND r.session=a.name AND r.term=t.name`, q.ClassID, q.SessionID, q.TermID)
+		}
+		if err != nil {
+			log.Printf("result unpublication failed: %v", err)
+			writeJSONError(w, 409, "Could not unpublish. No change was confirmed; reload and retry.")
+			return
+		}
+	}
+	if q.Action == "publish" {
 		if err = h.ResultService.PublishResultsInTransaction(tx, q.ClassID, q.SessionID, q.TermID, actor); err != nil {
 			writeJSONError(w, 409, "Publication could not be completed. Check class completeness and retry.")
 			return
 		}
 	}
-	_, err = tx.Exec(`UPDATE class_result_reviews SET status=$4::varchar,version=version+1,review_note=$5,submitted_by=CASE WHEN $4::varchar='submitted' THEN $6 ELSE submitted_by END,submitted_at=CASE WHEN $4::varchar='submitted' THEN NOW() ELSE submitted_at END,reviewed_by=CASE WHEN $4::varchar<>'submitted' THEN $6 ELSE reviewed_by END,reviewed_at=CASE WHEN $4::varchar<>'submitted' THEN NOW() ELSE reviewed_at END WHERE class_id=$1 AND session_id=$2 AND term_id=$3`, q.ClassID, q.SessionID, q.TermID, next, q.Note, actor)
+	_, err = tx.Exec(`UPDATE class_result_reviews SET status=$4::varchar,version=version+1,review_note=$5,submitted_by=CASE WHEN $7::varchar='submit' THEN $6 ELSE submitted_by END,submitted_at=CASE WHEN $7::varchar='submit' THEN NOW() ELSE submitted_at END,reviewed_by=CASE WHEN $7::varchar<>'submit' THEN $6 ELSE reviewed_by END,reviewed_at=CASE WHEN $7::varchar<>'submit' THEN NOW() ELSE reviewed_at END WHERE class_id=$1 AND session_id=$2 AND term_id=$3`, q.ClassID, q.SessionID, q.TermID, next, q.Note, actor, q.Action)
 	if err == nil {
 		err = reviewAudit(tx, q.reviewScope, actor, q.Action, state.Version+1, 0, q.Note)
 	}
@@ -451,7 +515,11 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 			log.Printf("result publication notification queue failed: %v", e)
 		}
 	}
-	workflowJSON(w, map[string]string{"message": "Class results " + next, "status": next})
+	message := "Class results " + next
+	if q.Action == "unpublish" {
+		message = "Results unpublished and hidden from parents. Returned to office review; teacher editing remains locked."
+	}
+	workflowJSON(w, map[string]string{"message": message, "status": next})
 }
 func (h *ResultHandler) OwnTeacherAttendance(w http.ResponseWriter, r *http.Request) {
 	tid, ok := teacherIDFromRequest(h.DB, r)
