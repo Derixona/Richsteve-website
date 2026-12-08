@@ -54,6 +54,47 @@ export function mountTeacherMyClass(container) {
 export function mountTeacherAttendance(container) {
     let date = today(), period = 'morning', className = '', classID = 0, students = [], statuses = {}, loading = true, saving = false, controller = null;
     const noticeHost = contents(), tableHost = contents(), headline = el('p');
+    let historyMonth = date.slice(0, 7), historyOffset = 0, historyLoading = false, historyController = null;
+    const historyHost = contents();
+    const historyMonthInput = el('input', { type: 'month', value: historyMonth, required: true, onChange: () => {
+        if (!/^\d{4}-\d{2}$/.test(historyMonthInput.value)) return;
+        historyMonth = historyMonthInput.value;
+        historyOffset = 0;
+        loadHistory();
+    } });
+    async function loadHistory() {
+        historyController?.abort();
+        if (!classID) { show(historyHost, Notice('Attendance history will appear once your assigned class is loaded.')); return; }
+        const current = new AbortController();
+        historyController = current;
+        historyLoading = true;
+        show(historyHost, el('p', { role: 'status' }, 'Loading saved attendance…'));
+        try {
+            const result = await request(`/teacher/attendance/history?class_id=${classID}&month=${historyMonth}&offset=${historyOffset}`, 'GET', undefined, current.signal);
+            if (historyController !== current) return;
+            const records = result.records || [];
+            const go = offset => { if (historyLoading) return; historyOffset = offset; loadHistory(); };
+            show(historyHost, records.length ? el('div', { class: 'table-scroll' },
+                el('table', { class: 'attendance-marking-table', 'aria-label': 'Saved student attendance history' },
+                    el('thead', null, el('tr', null, ['Date', 'Session', 'Student Name', 'Registration Number', 'Status', 'Last Saved'].map(h => el('th', null, h)))),
+                    el('tbody', null, records.map(rec => el('tr', null,
+                        el('td', null, rec.date), el('td', null, rec.period === 'morning' ? 'Morning' : 'Closing'),
+                        el('td', null, rec.full_name), el('td', null, rec.reg_number),
+                        el('td', null, rec.status === 'present' ? 'Present' : 'Absent'),
+                        el('td', null, new Date(rec.marked_at).toLocaleString()))))))
+                : el('p', null, 'No saved attendance records for this month.'),
+                el('div', { class: 'actions' },
+                    el('button', { type: 'button', class: 'secondary', disabled: historyOffset === 0, onClick: () => go(Math.max(0, historyOffset - result.page_size)) }, 'Previous'),
+                    el('span', { role: 'status' }, records.length ? `Records ${historyOffset + 1}–${historyOffset + records.length}` : '0 records'),
+                    el('button', { type: 'button', class: 'secondary', disabled: !result.has_more, onClick: () => go(historyOffset + result.page_size) }, 'Next')));
+        } catch (error) {
+            if (error.name === 'AbortError' || historyController !== current) return;
+            show(historyHost, ErrorNotice(error.message || 'Failed to load attendance history'),
+                el('button', { type: 'button', class: 'secondary', onClick: loadHistory }, 'Retry history'));
+        } finally {
+            if (historyController === current) historyLoading = false;
+        }
+    }
     const submitHost = el('div', { class: 'form-submit-row', style: { marginTop: '20px' } });
     const setNotice = (message, error) => show(noticeHost, error ? ErrorNotice(error) : null, message ? Notice(message) : null);
 
@@ -67,7 +108,7 @@ export function mountTeacherAttendance(container) {
                 el('thead', null, el('tr', null, el('th', null, '#'), el('th', null, 'Student Name'), el('th', null, 'Registration Number'), el('th', { style: { textAlign: 'center' } }, 'Present'), el('th', { style: { textAlign: 'center' } }, 'Absent'))),
                 el('tbody', null, students.map((s, index) => {
                     const radio = (value, label, indicator) => el('td', { style: { textAlign: 'center' } }, el('label', { class: 'radio-label' },
-                        el('input', { type: 'radio', name: `status-${s.student_id}`, value, checked: statuses[s.student_id] === value, onChange: () => { statuses[s.student_id] = value; } }),
+                        el('input', { type: 'radio', name: `status-${s.student_id}`, value, required: true, disabled: saving, checked: statuses[s.student_id] === value, onChange: () => { statuses[s.student_id] = value; } }),
                         el('span', { class: indicator }, label)));
                     return el('tr', null, el('td', null, index + 1), el('td', null, el('strong', null, s.full_name)), el('td', null, el('code', null, s.reg_number)), radio('present', 'Present', 'present-indicator'), radio('absent', 'Absent', 'absent-indicator'));
                 })))));
@@ -78,6 +119,9 @@ export function mountTeacherAttendance(container) {
         const current = new AbortController();
         controller = current;
         loading = true;
+        classID = 0;
+        students = [];
+        statuses = {};
         setNotice();
         paintTable();
         try {
@@ -87,8 +131,9 @@ export function mountTeacherAttendance(container) {
             className = result.class_name;
             students = result.students || [];
             statuses = {};
-            for (const s of students) statuses[s.student_id] = s.status === 'absent' ? 'absent' : 'present';
+            // No default selections, including when editing a previously saved register.
             paintHeadline();
+            loadHistory();
         } catch (error) {
             if (error.name === 'AbortError' || controller !== current) return;
             setNotice('', error.message || 'Failed to load attendance records');
@@ -96,29 +141,50 @@ export function mountTeacherAttendance(container) {
         loading = false;
         paintTable();
     }
+    const dateInput = el('input', { type: 'date', value: date, max: today(), required: true, onChange: e => { if (saving || !e.target.value) return; date = e.target.value; load(); } });
+    const periodInput = el('select', { value: period, onChange: e => { if (saving) return; period = e.target.value; load(); } }, el('option', { value: 'morning' }, '🌅 Morning Attendance'), el('option', { value: 'closing' }, '🌇 Closing Attendance'));
     const form = el('form', { onSubmit: async event => {
         event.preventDefault();
-        if (saving || !classID) return;
+        if (saving || loading || !classID || !students.length) return;
+        const unmarked = students.filter(s => !['present', 'absent'].includes(statuses[s.student_id]));
+        if (unmarked.length) {
+            setNotice('', `Mark Present or Absent for every student before saving. ${unmarked.length} student(s) still unmarked.`);
+            return;
+        }
+        const savedDate = date, savedPeriod = period;
         saving = true;
         setNotice();
-        paintSubmit();
+        dateInput.disabled = true;
+        periodInput.disabled = true;
+        paintTable();
         try {
-            await request('/teacher/attendance/save', 'POST', { class_id: classID, date, period, records: students.map(s => ({ student_id: s.student_id, status: statuses[s.student_id] || 'present' })) });
-            setNotice(`Attendance for ${className} (${period} session) saved successfully.`);
+            await request('/teacher/attendance/save', 'POST', { class_id: classID, date, period, records: students.map(s => ({ student_id: s.student_id, status: statuses[s.student_id] })) });
+            setNotice(`Attendance for ${className} (${savedPeriod} session) saved successfully.`);
+            statuses = {};
+            historyMonth = savedDate.slice(0, 7);
+            historyMonthInput.value = historyMonth;
+            historyOffset = 0;
+            loadHistory();
         } catch (error) {
             setNotice('', error.message || 'Failed to save attendance');
         }
         saving = false;
-        paintSubmit();
+        dateInput.disabled = false;
+        periodInput.disabled = false;
+        paintTable();
     } },
         el('div', { class: 'attendance-control-toolbar' },
-            Field('Attendance Date', el('input', { type: 'date', value: date, max: today(), required: true, onChange: e => { date = e.target.value; load(); } })),
-            Field('Attendance Session', el('select', { value: period, onChange: e => { period = e.target.value; load(); } }, el('option', { value: 'morning' }, '🌅 Morning Attendance'), el('option', { value: 'closing' }, '🌇 Closing Attendance')))),
+            Field('Attendance Date', dateInput),
+            Field('Attendance Session', periodInput)),
+        el('p', null, 'Select Present or Absent for every student. Nothing is selected automatically; saved marks appear in the history below.'),
         tableHost, submitHost);
     paintHeadline();
     show(container, el('div', { class: 'stack' },
         el('div', { class: 'section-header-banner' }, el('div', null, el('h2', null, 'DAILY ATTENDANCE MANAGEMENT'), headline)),
-        noticeHost, el('section', { class: 'card' }, form)));
+        noticeHost, el('section', { class: 'card' }, form),
+        el('section', { class: 'card' }, el('h3', null, 'Saved Student Attendance History'),
+            el('p', null, 'Saved marks for your assigned class, newest dates first. Saving again updates the existing student/date/session record.'),
+            Field('History month', historyMonthInput), historyHost)));
     load();
 }
 

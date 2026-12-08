@@ -653,6 +653,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/teacher/role-status", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.GetTeacherRoleStatus))).Methods("GET")
 
 	// Class Teacher Attendance (Morning and Closing twice-daily attendance)
+	protected.Handle("/teacher/attendance/history", middleware.RequireRole("teacher")(http.HandlerFunc(studentAttendanceHandler.GetClassAttendanceHistory))).Methods("GET")
 	protected.Handle("/teacher/attendance/records", middleware.RequireRole("teacher")(http.HandlerFunc(studentAttendanceHandler.GetClassAttendanceRecords))).Methods("GET")
 	protected.Handle("/teacher/attendance/save", middleware.RequireRole("teacher")(http.HandlerFunc(studentAttendanceHandler.SaveClassAttendance))).Methods("POST")
 

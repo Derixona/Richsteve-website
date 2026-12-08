@@ -511,3 +511,104 @@ func (h *StudentAttendanceHandler) GetStudentMyAttendance(w http.ResponseWriter,
 		"days": calendarDays,
 	})
 }
+
+// GetClassAttendanceHistory lists saved student marks for the assigned class.
+// Month filtering and pagination bound both the query and the response size.
+func (h *StudentAttendanceHandler) GetClassAttendanceHistory(w http.ResponseWriter, r *http.Request) {
+	teacherID, ok := teacherIDFromRequest(h.DB, r)
+	if !ok {
+		writeJSONError(w, http.StatusForbidden, "Only teachers can view class attendance history")
+		return
+	}
+	month := strings.TrimSpace(r.URL.Query().Get("month"))
+	if month == "" {
+		month = time.Now().Format("2006-01")
+	}
+	start, err := time.Parse("2006-01", month)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "Month must use YYYY-MM format")
+		return
+	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		offset, err = strconv.Atoi(raw)
+		if err != nil || offset < 0 || offset > 1000000 {
+			writeJSONError(w, http.StatusBadRequest, "Invalid history offset")
+			return
+		}
+	}
+	classID := 0
+	if raw := r.URL.Query().Get("class_id"); raw != "" {
+		classID, err = strconv.Atoi(raw)
+		if err != nil || classID <= 0 {
+			writeJSONError(w, http.StatusBadRequest, "Invalid class ID")
+			return
+		}
+	} else {
+		err := h.DB.QueryRow("SELECT class_id FROM class_teacher_assignments WHERE teacher_id = $1 ORDER BY class_id LIMIT 1", teacherID).Scan(&classID)
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusForbidden, "No class is assigned to you as Class Teacher")
+			return
+		}
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not load your class assignment")
+			return
+		}
+	}
+	allowed, err := TeacherIsClassTeacher(h.DB, teacherID, classID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify your class assignment")
+		return
+	}
+	if !allowed {
+		writeJSONError(w, http.StatusForbidden, "You are not the class teacher for this class")
+		return
+	}
+	const pageSize = 100
+	rows, err := h.DB.Query(`
+		SELECT sa.student_id, s.full_name, s.reg_number,
+		       TO_CHAR(sa.attendance_date, 'YYYY-MM-DD'), sa.period, sa.status, sa.marked_at
+		FROM student_attendance sa
+		JOIN students s ON s.id = sa.student_id
+		WHERE sa.class_id = $1 AND sa.attendance_date >= $2::date AND sa.attendance_date < $3::date
+		ORDER BY sa.attendance_date DESC, sa.period DESC, s.full_name, sa.student_id
+		LIMIT $4 OFFSET $5
+	`, classID, start.Format("2006-01-02"), start.AddDate(0, 1, 0).Format("2006-01-02"), pageSize+1, offset)
+	if err != nil {
+		log.Printf("failed to load class %d attendance history: %v", classID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Failed to load attendance history")
+		return
+	}
+	defer rows.Close()
+	type historyRow struct {
+		StudentID int       `json:"student_id"`
+		FullName  string    `json:"full_name"`
+		RegNumber string    `json:"reg_number"`
+		Date      string    `json:"date"`
+		Period    string    `json:"period"`
+		Status    string    `json:"status"`
+		MarkedAt  time.Time `json:"marked_at"`
+	}
+	records := make([]historyRow, 0)
+	for rows.Next() {
+		var rec historyRow
+		if err := rows.Scan(&rec.StudentID, &rec.FullName, &rec.RegNumber, &rec.Date, &rec.Period, &rec.Status, &rec.MarkedAt); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to read attendance history")
+			return
+		}
+		records = append(records, rec)
+	}
+	if err := rows.Err(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to read attendance history")
+		return
+	}
+	hasMore := len(records) > pageSize
+	if hasMore {
+		records = records[:pageSize]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"class_id": classID, "month": month, "records": records,
+		"offset": offset, "page_size": pageSize, "has_more": hasMore,
+	})
+}
