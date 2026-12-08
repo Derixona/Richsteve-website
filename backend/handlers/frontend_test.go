@@ -47,8 +47,11 @@ func TestEveryPublicRouteRendersRealContent(t *testing.T) {
 			if pageIsland(t, body)["Path"] != path {
 				t.Errorf("island Path is not %q", path)
 			}
-			if !strings.Contains(body, `<main id="main">`) || !strings.Contains(body, `class="site-header"`) || !strings.Contains(body, "<footer>") {
+			if !strings.Contains(body, `<main id="main">`) || !strings.Contains(body, `class="site-header"`) {
 				t.Error("page is missing the shared public layout")
+			}
+			if strings.Contains(body, "<footer>") || strings.Contains(body, `>Home</a>`) {
+				t.Error("page still contains the removed footer or Home navigation link")
 			}
 			if !strings.Contains(body, `src="/static/js/public.js"`) || !strings.Contains(body, `href="/static/css/styles.css"`) {
 				t.Error("page is missing its script or stylesheet")
@@ -73,7 +76,7 @@ func TestPublicPagesAreServerRendered(t *testing.T) {
 	for path, want := range map[string]string{
 		"/":          "Small beginnings.",
 		"/about":     "Our Educational Philosophy",
-		"/academics": "Comprehensive College",
+		"/academics": "Early Years (Nursery)",
 		"/contact":   "School Office Details",
 		"/login":     "Log in to your account to continue",
 	} {
@@ -101,25 +104,13 @@ func TestPublicPageShowsOnlyAllowlistedFieldsAndEscapesThem(t *testing.T) {
 	}
 }
 
-func TestApplicationFormFollowsTheServerAdmissionWindow(t *testing.T) {
-	render := func(data map[string]interface{}) string {
+func TestParentSignupIsIndependentOfStudentAdmissionWindow(t *testing.T) {
+	for _, open := range []bool{false, true} {
 		w := httptest.NewRecorder()
-		renderPublicPage(w, httptest.NewRequest("GET", "/apply", nil), data)
-		return w.Body.String()
-	}
-	open := render(map[string]interface{}{"RegistrationOpen": true, "ActiveSession": "2026/2027", "Classes": []string{"Primary 1", `<img src=x>`}})
-	if !strings.Contains(open, `id="registration-form"`) || !strings.Contains(open, "<option>Primary 1</option>") {
-		t.Error("an open window must show the form and the server's classes")
-	}
-	if strings.Contains(open, "<img src=x>") {
-		t.Error("a class name was not escaped")
-	}
-	closed := render(map[string]interface{}{"RegistrationOpen": false, "ClosedMessage": "Applications open in June."})
-	if strings.Contains(closed, `id="registration-form"`) {
-		t.Error("a closed window must not send the form at all")
-	}
-	if !strings.Contains(closed, "Applications open in June.") || !strings.Contains(closed, "Registration closed") {
-		t.Error("a closed window must show the server's message")
+		renderPublicPage(w, httptest.NewRequest("GET", "/apply", nil), map[string]interface{}{"RegistrationOpen": open})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `id="parent-signup"`) || strings.Contains(w.Body.String(), `name="class"`) {
+			t.Fatalf("parent signup depends on admissions: %s", w.Body.String())
+		}
 	}
 }
 
@@ -212,14 +203,14 @@ func TestEveryPortalRouteRendersForItsRole(t *testing.T) {
 func TestSidebarMatchesTheRoleAndMarksTheCurrentPage(t *testing.T) {
 	render := func(path, role string) string {
 		w := httptest.NewRecorder()
-		renderPortalPage(w, middleware.WithIdentity(httptest.NewRequest("GET", path, nil), "7", role), map[string]interface{}{"Title": "x"})
+		renderPortalPage(w, middleware.WithIdentity(httptest.NewRequest("GET", path, nil), "7", role), map[string]interface{}{"Title": "x", "IsClassTeacher": true})
 		return w.Body.String()
 	}
 	staff := render("/admin-staff/dashboard", "staff")
 	if strings.Contains(staff, "/admin-staff/feedback") || strings.Contains(staff, "/admin/feedback") {
 		t.Error("admin staff must not be offered visitor feedback")
 	}
-	if !strings.Contains(staff, `<a href="/admin-staff/dashboard" aria-current="page">Dashboard`) {
+	if !strings.Contains(staff, `<a href="/admin-staff/dashboard" aria-current="page">Overview`) {
 		t.Error("current page is not marked")
 	}
 	// (The CA and Result Preparation sidebar entries were removed when those
@@ -227,7 +218,7 @@ func TestSidebarMatchesTheRoleAndMarksTheCurrentPage(t *testing.T) {
 	// old links -- see TestPortalViewsChooseTheirModules -- it is just no
 	// longer offered in the menu.)
 	teacher := render("/teacher/dashboard?view=attendance", "teacher")
-	if !strings.Contains(teacher, `aria-current="page">Attendance`) {
+	if !strings.Contains(teacher, `aria-current="page">Classroom`) {
 		t.Error("?view= must mark its sidebar entry")
 	}
 }
@@ -291,7 +282,7 @@ func TestDashboardsRenderTheServerData(t *testing.T) {
 		return w.Body.String()
 	}
 	admin := render("/admin/dashboard", "admin", map[string]interface{}{"Title": "x", "CurrentSession": "2026/2027", "CurrentTerm": "First Term", "TotalStudents": 42, "PendingApplications": 3})
-	for _, want := range []string{"2026/2027 · First Term", "<strong>42</strong>", "Review 3 applications", "<strong>Unavailable</strong>"} {
+	for _, want := range []string{"2026/2027 · First Term", "<strong>42</strong>", "<strong>Unavailable</strong>"} {
 		if !strings.Contains(admin, want) {
 			t.Errorf("admin dashboard is missing %q", want)
 		}
@@ -307,9 +298,10 @@ func TestDashboardsRenderTheServerData(t *testing.T) {
 		FullName, RegNumber, Class string
 	}
 	parent := render("/parent/dashboard", "parent", map[string]interface{}{"Title": "x", "Children": []child{{1, "First Child", "R1", "Primary 1"}, {2, "Second Child", "R2", "Primary 2"}}, "SelectedChildID": 2, "ChildName": "Second Child"})
-	if !strings.Contains(parent, `/parent/dashboard?child_id=1">Switch to student`) || strings.Contains(parent, `/parent/dashboard?child_id=2">Switch to student`) {
-		t.Error("only the children not being shown should offer a switch link")
+	if !strings.Contains(parent, `<option value="2" selected>`) || !strings.Contains(parent, `name="child_id"`) {
+		t.Error("child selector must show the selected child")
 	}
+
 	if !strings.Contains(parent, "/parent/result?child_id=2") {
 		t.Error("the quick action must follow the selected child")
 	}

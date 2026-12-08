@@ -153,12 +153,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if identifier == "" {
 		identifier = strings.TrimSpace(creds.ID)
 	}
-	// The password is trimmed exactly as it was before this change: passwords on
-	// this system are issued by the school office as generated one-time values
-	// and never contain surrounding whitespace. Trimming is kept rather than
-	// dropped because dropping it would change which stored passwords still
-	// match, which is not something a routing change has any business doing.
-	password := strings.TrimSpace(creds.Password)
+	// Passwords are parent-selected. Preserve them exactly, including whitespace.
+	password := creds.Password
 	if identifier == "" || password == "" {
 		writeJSONError(w, http.StatusBadRequest, "Enter your email, ID or username and your password.")
 		return
@@ -234,7 +230,6 @@ func (h *AuthHandler) detectIdentity(identifier, password string) (authenticated
 	for _, source := range []credentialSource{
 		h.matchConfiguredAdmin,
 		h.matchConfiguredAdminStaff,
-		h.matchStudentAccount,
 		h.matchTeacherAccount,
 		h.matchParentAccount,
 	} {
@@ -457,7 +452,8 @@ func (h *AuthHandler) matchStudentAccount(identifier, password string) (*authent
 	if strings.EqualFold(strings.TrimSpace(status), "inactive") {
 		return nil, &loginRejection{status: http.StatusForbidden, message: "This account is inactive. Please contact the school office."}
 	}
-	return &authenticatedIdentity{userID: strconv.Itoa(studentID), role: studentRole, name: fullName}, nil
+	// Student records no longer authenticate, including legacy sessions/accounts.
+	return nil, nil
 }
 
 // matchTeacherAccount checks the teachers table, which is also where admin
@@ -508,13 +504,16 @@ func (h *AuthHandler) matchTeacherAccount(identifier, password string) (*authent
 
 // matchParentAccount checks the parents table.
 func (h *AuthHandler) matchParentAccount(identifier, password string) (*authenticatedIdentity, *loginRejection) {
+	if phone, err := NormalizeParentPhone(identifier); err == nil {
+		identifier = phone
+	}
 	var parentID int
 	var fullName, passwordHash, role string
 
 	// Case-insensitive match on email and user_name, for the same reasons as
 	// the students and teachers lookups above.
 	err := h.DB.QueryRow(
-		"SELECT id, full_name, password_hashed, role FROM parents WHERE LOWER(email) = LOWER($1) OR LOWER(user_name) = LOWER($1)",
+		"SELECT id, full_name, password_hashed, role FROM parents WHERE (LOWER(email) = LOWER($1) OR LOWER(user_name) = LOWER($1) OR phone_login = $1) AND status = 'active' AND is_active = TRUE",
 		identifier,
 	).Scan(&parentID, &fullName, &passwordHash, &role)
 	if err != nil {
@@ -597,6 +596,12 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
 		return
+	}
+	if role, _ := middleware.RoleFromContext(r); role == "parent" {
+		if err := ValidateParentPassword(req.NewPassword); err != nil {
+			writeJSONError(w, 400, err.Error())
+			return
+		}
 	}
 	if strings.TrimSpace(req.OldPassword) == "" || strings.TrimSpace(req.NewPassword) == "" {
 		writeJSONError(w, http.StatusBadRequest, "Old and new passwords are required")

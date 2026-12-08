@@ -111,10 +111,10 @@ func TestParentDashboardIncludesCompactAttendanceOnlyForLinkedChildren(t *testin
 		if rec.Code != 200 {
 			t.Fatalf("%d: %s", rec.Code, rec.Body.String())
 		}
-		if strings.Contains(rec.Body.String(), "data-child-attendance") != hasChild {
+		if strings.Contains(rec.Body.String(), "data-parent-attendance-summary") != hasChild {
 			t.Fatalf("attendance mount present=%v for hasChild=%v", strings.Contains(rec.Body.String(), "data-child-attendance"), hasChild)
 		}
-		if hasChild && !strings.Contains(rec.Body.String(), "/parent/dashboard?child_id=42#child-attendance") {
+		if hasChild && !strings.Contains(rec.Body.String(), "#child-attendance") {
 			t.Fatal("per-child attendance action missing")
 		}
 	}

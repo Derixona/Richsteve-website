@@ -52,10 +52,10 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusBadRequest, "Name and email are required")
 		return
 	}
-	canonical := map[string]string{"class teacher": "Class Teacher", "subject teacher": "Subject Teacher", "admin staff": "Admin Staff"}
+	canonical := map[string]string{"class teacher": "Class Teacher", "subject teacher": "Subject Teacher"}
 	role, validRole := canonical[strings.ToLower(teacher.EmployeeRole)]
 	if !validRole {
-		writeJSONError(w, http.StatusBadRequest, "Employee role must be Class Teacher, Subject Teacher or Admin Staff")
+		writeJSONError(w, http.StatusBadRequest, "Teacher onboarding accepts Class Teacher or Subject Teacher only")
 		return
 	}
 	teacher.EmployeeRole = role
@@ -411,6 +411,11 @@ func (h *TeacherHandler) GetTeacherByID(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *TeacherHandler) MarkAttendance(w http.ResponseWriter, r *http.Request) {
+	if role, _ := middleware.RoleFromContext(r); role != "admin" && role != "staff" {
+		writeJSONError(w, 403, "Only the school office records staff attendance. Teachers can view their own attendance.")
+		return
+	}
+
 	teacherID := mux.Vars(r)["id"]
 	if teacherID == "" {
 		teacherID = r.URL.Query().Get("id")

@@ -62,7 +62,7 @@ func (h *ParentHandler) GetParentByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ParentHandler) GetAllParents(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, user_name, is_first_login, role, child_reg_number, created_at FROM parents ORDER BY full_name")
+	rows, err := h.DB.Query("SELECT id, full_name, phone_number, email, user_name, is_first_login, role, child_reg_number, created_at, status FROM parents ORDER BY full_name")
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Parents not found")
 		return
@@ -82,6 +82,7 @@ func (h *ParentHandler) GetAllParents(w http.ResponseWriter, r *http.Request) {
 			&parent.Role,
 			&parent.ChildRegNumber,
 			&parent.CreatedAt,
+			&parent.Status,
 		); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan parents")
 			return
@@ -349,10 +350,8 @@ func (h *ParentHandler) UpdateAvatar(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"avatar_path": avatarPath})
 }
 
-// NOTE: the parent's row is removed, and its parent_children links cascade
-// away with it (see migrations/003). Student records, results, and payments
-// are NOT touched -- those belong to the student, not the parent -- so no
-// historical academic data is destroyed by removing a parent account.
+// Deactivate rather than erase an identity that financial/audit history names.
+// Existing child records and family relationships remain available to the office.
 func (h *ParentHandler) DeleteParent(w http.ResponseWriter, r *http.Request) {
 	role, _ := middleware.RoleFromContext(r)
 	if role != "admin" {
@@ -385,7 +384,7 @@ func (h *ParentHandler) DeleteParent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(r.Context(), "DELETE FROM parents WHERE id = $1", parentID)
+	result, err := tx.ExecContext(r.Context(), "UPDATE parents SET status = 'inactive', is_active = FALSE WHERE id = $1", parentID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Unable to delete parent")
 		return
@@ -410,7 +409,7 @@ func (h *ParentHandler) DeleteParent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(struct {
 		Message string `json:"message"`
-	}{Message: "Parent deleted successfully"})
+	}{Message: "Parent account deactivated. Family links and audit history are preserved."})
 }
 
 // GetParentChildren retrieves all children linked to a parent

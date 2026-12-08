@@ -10,9 +10,9 @@ const withFetch = async (fake, run) => {
     try { await run(); } finally { globalThis.fetch = previous; }
 };
 
-test('login redirects only to the five known portals', () => {
-    for (const role of ['admin', 'admin-staff', 'teacher', 'student', 'parent']) assert.equal(portalDestination(`/${role}/dashboard`), `/${role}/dashboard`);
-    for (const value of ['https://evil.test', '//evil.test/admin/dashboard', '/admin', '', 'javascript:alert(1)']) assert.throws(() => portalDestination(value));
+test('login redirects only to the four active portals', () => {
+    for (const role of ['admin', 'admin-staff', 'teacher', 'parent']) assert.equal(portalDestination(`/${role}/dashboard`), `/${role}/dashboard`);
+    for (const value of ['/student/dashboard', 'https://evil.test', '//evil.test/admin/dashboard', '/admin', '', 'javascript:alert(1)']) assert.throws(() => portalDestination(value));
 });
 
 test('safeReturnPath resolves valid role-scoped local paths and blocks open redirects', () => {

@@ -784,22 +784,12 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 		writeJSONError(w, http.StatusInternalServerError, "Failed to load the pending registration")
 		return
 	}
-	// Guardian fields are compulsory. Older registrations submitted before this
-	// feature was deployed will have empty strings; reject them so the office
-	// must collect the information before approving.
-	if guardianName == "" || guardianEmail == "" || guardianPhone == "" {
-		writeJSONError(w, http.StatusBadRequest,
-			"This registration is missing parent/guardian information. "+
-				"Ask the applicant to re-submit with guardian name, email, and phone.")
-		return
-	}
-
 	// is_first_login is what activation requires, and the first-login setup is driven
 	// from it. A reviewer approving the application has also ruled on any exception
 	// it asked for.
 	if _, err := tx.Exec(`
 		UPDATE students
-		SET status = 'active', is_first_login = TRUE, approved_by = $1, approved_at = NOW(),
+		SET status = 'active', is_active = TRUE, is_first_login = FALSE, approved_by = $1, approved_at = NOW(),
 		    uniform_exception_status = CASE WHEN uniform_exception_status = 'pending_review' THEN 'approved' ELSE uniform_exception_status END,
 		    academic_result_exception_status = CASE WHEN academic_result_exception_status = 'pending_review' THEN 'approved' ELSE academic_result_exception_status END
 		WHERE id = $2 AND status = 'pending'
@@ -822,21 +812,8 @@ func (h *StudentRegistrationHandler) ApproveStudent(w http.ResponseWriter, r *ht
 	}
 	log.Printf("admission: student %d approved by %q", studentID, adminID)
 
-	// Queued, and delivered by the worker. Failure never affects the committed
-	// approval. It does NOT create or link a parent account (Phase 23.1 §3).
-	queueGuardianNotificationTx(h.DB, student, guardianName, guardianEmail, guardianPhone)
+	response := map[string]string{"message": "Student record admitted. No student login is issued. Ask the parent to register, then verify and link their account separately."}
 
-	outcome, deliveryErr := deliverAdmissionCredentials(r.Context(), h.DB, studentID)
-	response := map[string]string{
-		"notification_status": "sent",
-		"message":             "Student approved. An activation link has been emailed to them, and a notice to the guardian has been queued.",
-	}
-	if outcome != deliverySent {
-		log.Printf("admission: student %d is approved but login details are undelivered: %v", studentID, deliveryErr)
-		response["notification_status"] = "failed"
-		response["message"] = "Student approved, but the login email could NOT be delivered, so they cannot sign in yet. " +
-			"It will be retried automatically, and you can resend it from the list below."
-	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(response)

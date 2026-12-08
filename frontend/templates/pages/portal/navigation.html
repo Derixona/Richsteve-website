@@ -1,0 +1,6 @@
+{{define "content"}}
+<section class="business-hub" aria-label="{{.Portal.GroupTitle}} workspace">
+  <div class="business-hub-intro"><p class="eyebrow">WORKSPACE</p><h2>Everything for {{.Portal.GroupTitle}}</h2><p>Choose a task below. Related tools stay together as you work.</p></div>
+  <div class="business-tool-grid">{{range .Portal.Tools}}<a class="business-tool-card" href="{{.Href}}"><span class="business-tool-icon" aria-hidden="true">↗</span><strong>{{.Label}}</strong><span>Open workspace <span aria-hidden="true">→</span></span></a>{{end}}</div>
+</section>
+{{end}}

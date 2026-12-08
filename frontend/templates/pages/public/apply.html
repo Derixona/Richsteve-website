@@ -1,169 +1,32 @@
 {{define "content"}}
-<div class="container public-page">
-    <div class="reveal-wrap reveal-fade-up">
-        <header class="page-title">
-            <p class="eyebrow">Online Application</p>
-            <h1>Apply to Richsteve Academy</h1>
-            <p>Complete your student admission application. Please ensure all guardian and student information is accurate.</p>
-        </header>
-    </div>
-    <div class="reveal-wrap reveal-fade-up">
-        <div class="notice public-apply-banner">
-            <strong>Admission Session: {{if .Page.ActiveSession}}{{.Page.ActiveSession}}{{else}}Current Academic Session{{end}}</strong>
-            <p>Available classes: Primary 1–6, JSS 1–3, and SS 1–3. Nursery admission is processed directly through the school office. A clear student passport photo and previous term academic result are required for admission verification.</p>
-        </div>
-    </div>
-    <div id="apply" class="particle-boundary-wrap apply-section">
-        <div class="register-page-wrap">
-            <div class="apply-heading-wrapper">
-                <p class="eyebrow apply-eyebrow">Apply</p>
-            </div>
-            <div class="auth-portal-page" data-registration>
-                <svg class="auth-corner-tr" viewBox="0 0 500 350" fill="none" aria-hidden="true">
-                    <path d="M120 0C280 80 420 180 500 350V0H120Z" fill="#002045"></path>
-                    <path d="M100 0C260 85 410 195 500 375" stroke="#FED65B" stroke-width="16" stroke-linecap="round"></path>
-                </svg>
-                <svg class="auth-corner-bl" viewBox="0 0 450 320" fill="none" aria-hidden="true">
-                    <path d="M0 320V120C120 160 260 220 380 320H0Z" fill="#002045"></path>
-                    <path d="M0 100C130 145 280 210 410 320" stroke="#FED65B" stroke-width="10" opacity="0.75" stroke-linecap="round"></path>
-                </svg>
-                <header class="auth-brand-bar">
-                    <div class="auth-brand-container">
-                        <a href="/" class="auth-brand-link"><img src="/static/assets/img/Rcculogo.png" alt="Richsteve Academy Shield" class="auth-brand-logo">
-                        <div class="auth-brand-text">
-                            <strong class="auth-brand-name">RICHSTEVE ACADEMY</strong><span class="auth-brand-divider" aria-hidden="true">|</span><span class="auth-brand-levels">Nursery • Primary • Comprehensive College</span>
-                        </div>
-                        </a>
-                    </div>
-                </header>
-                <div class="registration-portal-wrap">
-                    <div class="registration-portal-header">
-                        <h1 class="registration-portal-title">Apply to Richsteve Academy</h1>
-                        <p class="registration-portal-subtitle">Begin your child's educational journey with Richsteve Academy.</p>
-                        {{if .Page.RegistrationOpen}}<span class="badge success">✓ Registration open</span>{{else if .Page.RegistrationUnavailable}}<span class="badge">Registration unavailable</span>{{else}}<span class="badge">Registration closed</span>{{end}}
-                        {{if .Page.ActiveSession}}<p class="registration-session-line">Academic session: <strong>{{.Page.ActiveSession}}</strong></p>{{end}}
-                    </div>
-                    {{if .Page.RegistrationOpen}}
-<section class="registration-portal-card">
-                        <div class="registration-progress-card" role="region" aria-label="Registration Progress">
-                            <div class="progress-header">
-                                <h3>Registration Progress</h3>
-                                <span class="progress-stats">0 of 11 required fields completed</span>
-                            </div>
-                            <div class="progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="Registration completion percentage">
-                                <div class="progress-fill" style="width:0%"></div>
-                            </div>
-                            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
-                                <p class="progress-status-msg">Progress: 0%</p>
-                                <strong class="progress-percent-value">0%</strong>
-                            </div>
-                        </div>
-                        <form method="post" action="/apply" enctype="multipart/form-data" aria-busy="false" id="registration-form">
-                            <div data-form-error></div>
-                            <fieldset>
-                                <legend class="sr-only">Applicant details</legend>
-                                <div class="form-grid">
-                                    <label class="field"><span id="field-1-label">Full name *</span><input required autocomplete="name" placeholder="Enter applicant’s full name" aria-labelledby="field-1-label" name="full_name" value=""></label>
-                                    <label class="field"><span id="field-2-label">Email address *</span><input type="email" required autocomplete="email" placeholder="applicant@example.com" aria-labelledby="field-2-label" aria-describedby="field-2-hint" name="email" value="">
-                                    <small id="field-2-hint">Use an email you can access.</small>
-                                    </label>
-                                    <label class="field"><span id="field-3-label">Student Phone Number (Optional)</span><input type="tel" autocomplete="tel" placeholder="Enter student phone number (optional)" aria-labelledby="field-3-label" name="phone_number" value=""></label>
-                                    <label class="field"><span id="field-4-label">Admission Type *</span>
-                                    <select name="admission_type" aria-labelledby="field-4-label">
-                                        <option value="standard" selected>Standard Admission</option><option value="transfer">Transfer from Another School</option>
-                                    </select>
-                                    </label>
-                                    <label class="field"><span id="field-5-label">Class *</span>
-                                    <select name="class" required aria-labelledby="field-5-label" aria-describedby="field-5-hint">
-                                        <option value="" disabled selected>Select a class</option>{{range .Page.Classes}}<option>{{.}}</option>{{end}}
-                                    </select>
-                                    <small id="field-5-hint">Choose an official school class.</small>
-                                    </label>
-                                    <label class="field" data-previous-school hidden><span id="field-prev-label">Previous School Name *</span><input name="previous_school" required disabled placeholder="Enter previous school name" aria-labelledby="field-prev-label" aria-describedby="field-prev-hint"><small id="field-prev-hint">Name of school previously attended.</small></label>
-                                    <label class="field"><span id="field-6-label">Gender *</span>
-                                    <select name="gender" required aria-labelledby="field-6-label">
-                                        <option value="" selected>Select Gender</option><option value="male">Male</option><option value="female">Female</option>
-                                    </select>
-                                    </label>
-                                    <label class="field"><span id="field-7-label">Date of Birth *</span><input type="date" required autocomplete="bday" aria-labelledby="field-7-label" aria-describedby="field-7-hint" name="date_of_birth" value="">
-                                    <small id="field-7-hint">Must be a date before today.</small>
-                                    </label>
-                                </div>
-                                <fieldset class="passport-upload-section">
-                                    <legend class="apply-field-legend">Student Passport Photograph *</legend>
-                                    <div class="passport-requirements-card">
-                                        <h4>Passport Photograph Requirements</h4>
-                                        <ul>
-                                            <li><span class="check-icon">✓</span> Plain white background</li>
-                                            <li><span class="check-icon">✓</span> Official Richsteve Academy school uniform</li>
-                                            <li><span class="check-icon">✓</span> Clear, front-facing photograph</li>
-                                            <li><span class="check-icon">✓</span> Student's face must be fully visible</li>
-                                            <li><span class="check-icon">✓</span> Recent photograph with good lighting</li>
-                                            <li><span class="check-icon">✓</span> Only the student should appear in the photograph</li>
-                                            <li><span class="check-icon">✓</span> No heavy filters or distracting accessories</li>
-                                        </ul>
-                                    </div>
-                                    <p class="apply-field-hint">Upload a recent, clear passport photograph with a plain white background while wearing the official Richsteve Academy school uniform. (JPEG, PNG or GIF · maximum 5 MB)</p>
-                                    <div data-upload="avatar"></div>
-                                    <div class="passport-confirmation-section">
-                                        <h4 class="passport-confirmation-title">PASSPORT PHOTOGRAPH CONFIRMATION *</h4>
-                                        <div class="passport-radio-group" role="radiogroup" aria-required="true" aria-label="Passport photograph confirmation">
-                                            <label class="passport-radio-option"><input type="radio" name="passport_confirmation_type" value="compliant"><span class="passport-radio-text">My uploaded passport photograph meets the school's requirements, including a plain white background and the official Richsteve Academy school uniform.</span></label>
-                                            <label class="passport-radio-option"><input type="radio" name="passport_confirmation_type" value="uniform_exception"><span class="passport-radio-text">The student does not yet have the official Richsteve Academy school uniform, and I am requesting a uniform exception.</span></label>
-                                        </div>
-                                        <div class="exception-reason-box" data-uniform-reason hidden>
-                                            <label for="uniform-exception-reason">Reason for Uniform Exception *</label>
-                                            <textarea id="uniform-exception-reason" name="uniform_exception_reason" class="exception-textarea" required disabled placeholder="Explain why the student cannot currently provide a photograph wearing the official Richsteve Academy school uniform." rows="3"></textarea>
-                                            <div class="exception-pending-badge"><span aria-hidden="true">ℹ</span> Exception Requested — Pending Review</div>
-                                        </div>
-                                    </div>
-                                    <input type="hidden" name="passport_confirmed" value="false"><input type="hidden" name="uniform_exception" value="false">
-                                </fieldset>
-                                <fieldset class="result-upload-section" >
-                                    <legend class="apply-field-legend">PREVIOUS ACADEMIC RESULT *</legend>
-                                    <p data-result-rule class="apply-field-hint">Most recent academic report card is compulsory for admission into this class. If unavailable, request an exception below.</p>
-                                    <div data-upload="academic_result"></div>
-                                    <div class="academic-exception-section">
-                                        <label class="academic-exception-label"><input type="checkbox" name="academic_exception"><span>I cannot provide the required previous academic result and would like to request an exception.</span></label>
-                                        <div class="exception-reason-box" data-academic-reason hidden>
-                                            <label for="academic-exception-reason">Reason for Academic Result Exception *</label>
-                                            <textarea id="academic-exception-reason" name="academic_exception_reason" class="exception-textarea" required disabled placeholder="Explain why the student's previous academic result is unavailable." rows="3"></textarea>
-                                            <div class="exception-pending-badge"><span aria-hidden="true">ℹ</span> Exception Requested — Pending Review</div>
-                                        </div>
-                                    </div>
-                                </fieldset>
-                                <fieldset class="guardian-section">
-                                    <legend>Parent / Guardian Information</legend>
-                                    <p class="guardian-intro">All three fields below are required. The school will contact the parent or guardian when this application is reviewed.</p>
-                                    <div class="form-grid">
-                                        <label class="field"><span id="field-8-label">Parent/Guardian Full Name *</span><input required autocomplete="name" placeholder="Enter parent or guardian's full name" aria-labelledby="field-8-label" name="guardian_name" value=""></label>
-                                        <label class="field"><span id="field-9-label">Parent/Guardian Email Address *</span><input type="email" required autocomplete="email" placeholder="guardian@example.com" aria-labelledby="field-9-label" aria-describedby="field-9-hint" name="guardian_email" value="">
-                                        <small id="field-9-hint">Approval notification will be sent here.</small>
-                                        </label>
-                                        <label class="field"><span id="field-10-label">Parent/Guardian Phone Number *</span><input type="tel" required autocomplete="tel" placeholder="e.g. 08012345678" aria-labelledby="field-10-label" aria-describedby="field-10-hint" name="guardian_phone" value="">
-                                        <small id="field-10-hint">Nigerian or international number (e.g. 08012345678).</small>
-                                        </label>
-                                    </div>
-                                </fieldset>
-                                <label class="check"><input type="checkbox" name="sms_consent" value="true"> Send SMS updates about this application</label>
-                                <button type="submit" disabled aria-label="Submit registration" class="liquid-gold-btn wide"><span class="liquid-gold-content"><span class="staggered-text-wrap" aria-hidden="true"><span class="animated-letter" style="animation-delay:0ms;transition-delay:0ms">S</span><span class="animated-letter" style="animation-delay:22ms;transition-delay:16ms">u</span><span class="animated-letter" style="animation-delay:44ms;transition-delay:32ms">b</span><span class="animated-letter" style="animation-delay:66ms;transition-delay:48ms">m</span><span class="animated-letter" style="animation-delay:88ms;transition-delay:64ms">i</span><span class="animated-letter" style="animation-delay:110ms;transition-delay:80ms">t</span><span class="animated-letter" style="animation-delay:132ms;transition-delay:96ms"> </span><span class="animated-letter" style="animation-delay:154ms;transition-delay:112ms">r</span><span class="animated-letter" style="animation-delay:176ms;transition-delay:128ms">e</span><span class="animated-letter" style="animation-delay:198ms;transition-delay:144ms">g</span><span class="animated-letter" style="animation-delay:220ms;transition-delay:160ms">i</span><span class="animated-letter" style="animation-delay:242ms;transition-delay:176ms">s</span><span class="animated-letter" style="animation-delay:264ms;transition-delay:192ms">t</span><span class="animated-letter" style="animation-delay:286ms;transition-delay:208ms">r</span><span class="animated-letter" style="animation-delay:308ms;transition-delay:224ms">a</span><span class="animated-letter" style="animation-delay:330ms;transition-delay:240ms">t</span><span class="animated-letter" style="animation-delay:352ms;transition-delay:256ms">i</span><span class="animated-letter" style="animation-delay:374ms;transition-delay:272ms">o</span><span class="animated-letter" style="animation-delay:396ms;transition-delay:288ms">n</span></span></span></button>
-                                <div data-upload-status></div>
-<small>No password is needed to apply. Credentials will be issued following administrative review and verification.</small>
-                            </fieldset>
-                        </form>
-                    </section>
-{{else}}
-<section class="registration-portal-card">{{template "notice" (or .Page.ClosedMessage "Registration is unavailable. Please contact the school office.")}}</section>
-{{end}}
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="reveal-wrap reveal-fade-up">
-        <section class="notice" style="margin-top:32px">
-            <strong>Privacy &amp; Data Protection:</strong>
-            <p>All applicant and guardian information submitted through this portal is securely handled in accordance with educational record safety protocols. Your contact details will only be used for official school communications, portal account creation, and emergency notifications.</p>
-        </section>
-    </div>
+<div class="container public-page parent-signup-page">
+  <section class="card parent-signup-card" aria-labelledby="parent-signup-title">
+    <p class="eyebrow">PARENT PORTAL</p>
+    <h1 id="parent-signup-title">Your family. One account.</h1>
+    <p>Create your parent or guardian account. The school office will verify your relationship and link your children. Students do not need accounts.</p>
+    <div data-form-error role="status" aria-live="polite"></div>
+    <form id="parent-signup" method="post" action="/register">
+      <fieldset>
+        <legend class="sr-only">Parent registration details</legend>
+        <label class="field">Full name <input name="full_name" required minlength="2" maxlength="150" autocomplete="name"></label>
+        <label class="field">Phone number <input name="phone_number" type="tel" required maxlength="30" autocomplete="tel" placeholder="08012345678"></label>
+        <label class="field">Email address <span class="muted">(optional)</span><input name="email" type="email" maxlength="150" autocomplete="email"></label>
+        <small>Email is optional. You can sign in with your phone number immediately after creating your account. Only the school office can link children to your account.</small>
+        <label class="field">Password <input name="password" id="parent-password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="parent-password-rules"></label>
+        <ul id="parent-password-rules" class="password-checklist" aria-label="Password requirements">
+          <li data-rule="length">○ At least 8 characters</li>
+          <li data-rule="upper">○ One uppercase letter</li>
+          <li data-rule="lower">○ One lowercase letter</li>
+          <li data-rule="number">○ One number</li>
+          <li data-rule="special">○ One special character</li>
+        </ul>
+        <label class="field">Confirm password <input name="confirm_password" type="password" required minlength="8" autocomplete="new-password"></label>
+        <p data-password-match class="muted" aria-live="polite">Enter your password again to confirm.</p>
+        <button type="submit" disabled class="button wide">Create parent account</button>
+      </fieldset>
+    </form>
+    <p>Already registered? <a href="/login">Sign in</a> · <a href="/forgot-password">Account help</a></p>
+    <p class="muted">Registering does not grant access to a child. Only authorised school staff can create student records and approve family links.</p>
+  </section>
 </div>
 {{end}}

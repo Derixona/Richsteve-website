@@ -216,11 +216,6 @@ func TestRegisterPageRefusesToServeARememberedPanel(t *testing.T) {
 		db.Close()
 	})
 
-	mock.ExpectQuery(regexp.QuoteMeta(panelClassesSQL)).
-		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Primary 1"))
-	mock.ExpectQuery(regexp.QuoteMeta(panelWindowSQL)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "registration_open"}).AddRow(2, "2026/2027", true))
-
 	rec := httptest.NewRecorder()
 	(&PageHandler{DB: db}).RegisterPage(rec, httptest.NewRequest(http.MethodGet, "/register", nil))
 

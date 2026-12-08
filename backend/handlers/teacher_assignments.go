@@ -808,10 +808,16 @@ func (h *ResultHandler) GetTeacherRoleStatus(w http.ResponseWriter, r *http.Requ
 	`, teacherID).Scan(&classID, &className)
 	if err == nil {
 		isClassTeacher = true
+	} else if err != sql.ErrNoRows {
+		writeJSONError(w, 500, "Assignments unavailable")
+		return
 	}
 
 	var subjectCount int
-	_ = h.DB.QueryRow("SELECT COUNT(*) FROM teacher_assignments WHERE teacher_id = $1", teacherID).Scan(&subjectCount)
+	if err := h.DB.QueryRow("SELECT COUNT(*) FROM teacher_assignments WHERE teacher_id = $1", teacherID).Scan(&subjectCount); err != nil {
+		writeJSONError(w, 500, "Assignments unavailable")
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -822,8 +828,8 @@ func (h *ResultHandler) GetTeacherRoleStatus(w http.ResponseWriter, r *http.Requ
 		"class_teacher_class_name": className,
 		"is_subject_teacher":       subjectCount > 0,
 		"subject_assignment_count": subjectCount,
-		"can_publish_results":      isClassTeacher,
+		"can_publish_results":      false,
 		"can_record_attendance":    isClassTeacher,
-		"can_review_ca":            isClassTeacher,
+		"can_prepare_results":      isClassTeacher,
 	})
 }

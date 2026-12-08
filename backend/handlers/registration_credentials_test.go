@@ -160,9 +160,6 @@ func expectApprovalCommitted(mock sqlmock.Sqlmock, id int) {
 		WithArgs(id, "admin").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO parent_email_outbox`)).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(1, 1))
 }
 
 // expectDeliveryStarted queues a delivery up to the point mail is sent. The account's
@@ -411,90 +408,26 @@ func TestTheSealedPasswordIsAHashThatMatchesNothing(t *testing.T) {
 // their details.
 func TestApprovalEmailsAnActivationLinkOnlyToTheStudent(t *testing.T) {
 	sent := sealTestMail(t)
-
 	handler, mock := newMockedRegistrationHandler(t)
-
-	const pendingID = 11
-	expectPendingApplication(mock, pendingID, "ada@example.com")
-
-	storedHash := &hashCapture{}
-	expectApprovalCommitted(mock, pendingID)
-	expectDeliveryStarted(mock, pendingID, "ada@example.com", storedHash)
-	expectDeliverySucceeded(mock, pendingID)
+	expectPendingApplication(mock, 11, "ada@example.com")
+	expectApprovalCommitted(mock, 11)
 	rec := approveRequest(handler, "11")
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("approving a pending registration returned %d, want %d.\nbody: %s",
-			rec.Code, http.StatusOK, rec.Body.String())
-	}
-
-	if len(*sent) != 1 {
-		t.Fatalf("approval sent %d messages, want exactly 1 carrying the activation link", len(*sent))
-	}
-	message := (*sent)[0]
-	if message.To != "ada@example.com" {
-		t.Errorf("the activation link was sent to %q, want the address on the application", message.To)
-	}
-	if message.Subject == "" {
-		t.Error("the approval email has no subject")
-	}
-	token := activationTokenFrom(t, message.Body)
-	// What the database holds is the hash, and only the hash.
-	if storedHash.hash != hashResetToken(token) {
-		t.Error("the stored value is not the hash of the emailed token")
-	}
-	if strings.Contains(strings.ToLower(message.Body), "password:") {
-		t.Errorf("the email carries a password:\n%s", message.Body)
-	}
-	if !strings.Contains(rec.Body.String(), `"notification_status":"sent"`) {
-		t.Errorf("the office was not told the email went out: %s", rec.Body.String())
-	}
-
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("the approval flow did not run as expected: %v", err)
+	if rec.Code != http.StatusOK || len(*sent) != 0 || !strings.Contains(rec.Body.String(), "No student login") {
+		t.Fatalf("admission must create only a school record, not credentials: %d %s; messages=%d", rec.Code, rec.Body.String(), len(*sent))
 	}
 }
 
-// TestAMailOutageDoesNotUndoTheAdmissionDecision is the deliberate replacement for
-// the old rule, under which a mail outage meant nobody could be admitted (brief
-// section 16). The decision stands, the office is told plainly that the student
-// cannot sign in yet, and the link written for the failed message is rolled
-// back: no link exists that nobody received.
 func TestAMailOutageDoesNotUndoTheAdmissionDecision(t *testing.T) {
-	failTestMail(t)
-
+	sent := sealTestMail(t)
 	handler, mock := newMockedRegistrationHandler(t)
-
-	const pendingID = 11
-	expectPendingApplication(mock, pendingID, "ada@example.com")
-	expectApprovalCommitted(mock, pendingID)
-	expectDeliveryStarted(mock, pendingID, "ada@example.com", &hashCapture{})
-	expectDeliveryFailed(mock, pendingID)
-
+	expectPendingApplication(mock, 11, "ada@example.com")
+	expectApprovalCommitted(mock, 11)
 	rec := approveRequest(handler, "11")
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("the decision was committed but the office was answered %d: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `"notification_status":"failed"`) {
-		t.Errorf("the response does not report the failed delivery: %s", body)
-	}
-	if !strings.Contains(body, "cannot sign in yet") {
-		t.Errorf("the office is not told the consequence of the failure: %s", body)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("the failure path did not run as expected: %v", err)
+	if rec.Code != http.StatusOK || len(*sent) != 0 || !strings.Contains(rec.Body.String(), "No student login") {
+		t.Fatalf("admission must create only a school record, not credentials: %d %s; messages=%d", rec.Code, rec.Body.String(), len(*sent))
 	}
 }
 
-// TestApprovalOfAnAlreadyHandledRegistrationIsNotFound covers the office
-// clicking Approve twice, or on an application someone else already handled.
-//
-// The read is scoped to status = 'pending', so a student who is already active
-// simply is not found. That is what makes it impossible to use this endpoint to
-// reissue a password to an active student -- which would otherwise let an
-// administrator overwrite a student's own password with one they can read.
 func TestApprovalOfAnAlreadyHandledRegistrationIsNotFound(t *testing.T) {
 	sealTestMail(t)
 
@@ -550,35 +483,15 @@ func TestApprovalRejectsAMalformedIDBeforeTouchingTheDatabase(t *testing.T) {
 // The one-time password belongs in the student's inbox and nowhere else.
 func TestTheActivationTokenNeverAppearsInTheResponse(t *testing.T) {
 	sent := sealTestMail(t)
-
 	handler, mock := newMockedRegistrationHandler(t)
-
-	const pendingID = 11
-	expectPendingApplication(mock, pendingID, "ada@example.com")
-	expectApprovalCommitted(mock, pendingID)
-	expectDeliveryStarted(mock, pendingID, "ada@example.com", &hashCapture{})
-	expectDeliverySucceeded(mock, pendingID)
+	expectPendingApplication(mock, 11, "ada@example.com")
+	expectApprovalCommitted(mock, 11)
 	rec := approveRequest(handler, "11")
-
-	if len(*sent) != 1 {
-		t.Fatalf("expected one message, got %d", len(*sent))
-	}
-	token := activationTokenFrom(t, (*sent)[0].Body)
-
-	if strings.Contains(rec.Body.String(), token) {
-		t.Errorf("the activation token was echoed in the HTTP response, where it lands in "+
-			"access logs and browser devtools:\n\t%s", rec.Body.String())
+	if rec.Code != http.StatusOK || len(*sent) != 0 || !strings.Contains(rec.Body.String(), "No student login") {
+		t.Fatalf("admission must create only a school record, not credentials: %d %s; messages=%d", rec.Code, rec.Body.String(), len(*sent))
 	}
 }
 
-// TestTheSealedAccountCannotBeLoggedIntoWithoutApproval carries the guarantee
-// to the place it is actually relied upon.
-//
-// Login compares the submitted password against the stored hash. Because
-// registration seals the account with a hash of a secret that was discarded,
-// there is no input that authenticates against a pending account -- the
-// approval step is not merely a status flag that a bug could skip past, it is
-// the only thing that ever puts a knowable password in that column.
 func TestTheSealedAccountCannotBeLoggedIntoWithoutApproval(t *testing.T) {
 	sealed, err := helpers.GenerateTempPassword()
 	if err != nil {

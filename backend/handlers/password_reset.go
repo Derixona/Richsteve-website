@@ -118,7 +118,7 @@ type resetAccount struct {
 // an account in more than one of them. Each gets its own link.
 func (h *PasswordResetHandler) findResetAccounts(ctx context.Context, address string) ([]resetAccount, error) {
 	rows, err := h.DB.QueryContext(ctx, `
-		SELECT id::text, 'student', full_name FROM students WHERE LOWER(email) = LOWER($1) AND status = 'active'
+		SELECT id::text, 'student', full_name FROM students WHERE FALSE
 		UNION ALL
 		SELECT id::text, 'teacher', full_name FROM teachers WHERE LOWER(email) = LOWER($1)
 		UNION ALL
@@ -230,7 +230,7 @@ func (h *PasswordResetHandler) CompleteReset(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	token := strings.TrimSpace(req.Token)
-	newPassword := strings.TrimSpace(req.NewPassword)
+	newPassword := req.NewPassword
 	if len(newPassword) < helpers.MinPasswordLength {
 		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("Your new password must be at least %d characters.", helpers.MinPasswordLength))
 		return
@@ -271,6 +271,16 @@ func (h *PasswordResetHandler) CompleteReset(w http.ResponseWriter, r *http.Requ
 		writeJSONError(w, http.StatusInternalServerError, "Your password could not be changed. Please try again.")
 		return
 	}
+	if role == "student" {
+		writeJSONError(w, 410, "Student accounts are no longer used")
+		return
+	}
+	if role == "parent" {
+		if err := ValidateParentPassword(newPassword); err != nil {
+			writeJSONError(w, 400, err.Error())
+			return
+		}
+	}
 	table, ok := resetRoleTables[role]
 	if !ok {
 		log.Printf("password reset: token carries unknown role %q", role)
@@ -291,7 +301,7 @@ func (h *PasswordResetHandler) CompleteReset(w http.ResponseWriter, r *http.Requ
 	// Reaching this link proves ownership of the address, exactly as activation does,
 	// so a parent whose activation link expired recovers through here.
 	if role == helpers.RoleParent {
-		if _, err := tx.ExecContext(r.Context(), `UPDATE parents SET status = 'active', activated_at = NOW() WHERE id = $1 AND status = 'pending_activation'`, userID); err != nil {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE parents SET status = 'active', is_active = TRUE, activated_at = NOW() WHERE id = $1 AND status = 'pending_activation'`, userID); err != nil {
 			log.Printf("password reset: activating parent %s failed: %v", userID, err)
 			writeJSONError(w, http.StatusInternalServerError, "Your password could not be changed. Please try again.")
 			return

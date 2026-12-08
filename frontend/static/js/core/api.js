@@ -42,7 +42,7 @@ export function submitWithProgress(path, body, onProgress) {
     });
 }
 
-const PORTALS = ['/admin/dashboard', '/admin-staff/dashboard', '/teacher/dashboard', '/student/dashboard', '/parent/dashboard'];
+const PORTALS = ['/admin/dashboard', '/admin-staff/dashboard', '/teacher/dashboard', '/parent/dashboard'];
 
 /** Only ever navigates to a known portal, whatever the response says. */
 export function portalDestination(value) {

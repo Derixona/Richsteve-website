@@ -309,6 +309,17 @@ func AuthMiddleWare(db *sql.DB) mux.MiddlewareFunc {
 				return
 			}
 
+			if role == "student" && r.URL.Path != "/logout" {
+				writeAuthError(w, http.StatusForbidden, "Forbidden: student access has been retired. Please use a verified parent account.")
+				return
+			}
+			if role == "parent" && db != nil && r.URL.Path != "/logout" {
+				var active bool
+				if err := db.QueryRowContext(r.Context(), "SELECT is_active AND status = 'active' FROM parents WHERE id = $1", userID).Scan(&active); err != nil || !active {
+					handleUnauthorized(w, r)
+					return
+				}
+			}
 			ctx := context.WithValue(r.Context(), userIDContextKey, userID)
 			ctx = context.WithValue(ctx, roleContextKey, role)
 			next.ServeHTTP(w, r.WithContext(ctx))

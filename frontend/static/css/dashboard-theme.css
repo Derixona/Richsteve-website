@@ -1,0 +1,225 @@
+/* Shared dashboard presentation. Loaded after legacy styles and parent calendar.
+   Scope all screen changes to .portal; leave public pages and printed paper alone.
+   No CSS zoom, scaling, or browser-font-size override: respect user zoom settings. */
+@media screen {
+  .portal {
+    --ui-text:#17334f;
+    --ui-muted:#526780;
+    --ui-panel:#fff;
+    --ui-raised:#f2f5fa;
+    --ui-border:#d7e1ee;
+    --ui-input-border:#8194ad;
+    --ui-link:#174d80;
+    --ui-focus:#956b0a;
+    --ui-success:#176044;
+    --ui-danger:#a12534;
+    --ui-warning:#75510b;
+    line-height:1.55;
+  }
+  :root[data-theme="dark"] .portal {
+    color-scheme:dark;
+    --ui-text:#e7eef8;
+    --ui-muted:#b8c7d9;
+    --ui-panel:#16263b;
+    --ui-raised:#1e324b;
+    --ui-border:#3e536d;
+    --ui-input-border:#7187a3;
+    --ui-link:#a8d2ff;
+    --ui-focus:#f5d27a;
+    --ui-success:#8ae5b5;
+    --ui-danger:#ffb0bb;
+    --ui-warning:#ffdc8c;
+    --dashboard-bg:#0c1524;
+    --dashboard-card-bg:var(--ui-panel);
+    --dashboard-surface-elevated:var(--ui-raised);
+    --dashboard-text-primary:var(--ui-text);
+    --dashboard-text-secondary:var(--ui-muted);
+    --dashboard-text-muted:var(--ui-muted);
+    --dashboard-border:var(--ui-border);
+    --dashboard-input-bg:#14243a;
+    --dashboard-input-border:var(--ui-input-border);
+    --dashboard-input-text:var(--ui-text);
+    --dashboard-dialog-bg:var(--ui-panel);
+    --dashboard-dialog-text:var(--ui-text);
+    --dashboard-table-header-bg:#203750;
+    --dashboard-notice-bg:#203750;
+    --dashboard-notice-text:#e1ecfa;
+    --business-surface:var(--ui-panel);
+    --business-ink:var(--ui-text);
+    --business-muted:var(--ui-muted);
+    --business-line:var(--ui-border);
+  }
+  .portal .workspace { width:100%; max-width:1600px; padding:32px clamp(16px,2.5vw,40px); }
+  .portal .workspace > :is(.stack,.parent-workspace,.business-hub) { width:100%; min-width:0; }
+  .portal .parent-workspace { max-width:none; --business-muted:var(--ui-muted); }
+  .portal .workspace h1 { font-size:clamp(1.65rem,2.2vw,2.1rem); line-height:1.25; margin-bottom:26px; }
+  .portal .portal-topbar { min-height:76px; height:auto; }
+  .portal .portal-topbar-actions > .avatar { width:44px; height:44px; object-fit:cover; }
+  .portal .portal-topbar-actions { gap:14px; }
+  .portal :is(button,input,select,textarea,a.button) { max-width:100%; }
+  .portal :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { border-color:var(--ui-input-border); }
+  .portal :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid var(--ui-focus); outline-offset:3px; }
+  .portal button:disabled { cursor:not-allowed; }
+  .portal .table-scroll { max-width:100%; overflow:auto; }
+  .portal .parent-workspace .parent-fine-print,
+  .portal .parent-workspace .parent-action-row small { font-size:.8rem; }
+  .portal .parent-workspace :is(.parent-child-identity p:last-child,.family-child-form label,.parent-fee-status,.parent-attendance-metrics span) { font-size:.8rem; }
+  .portal .result-experience :is(.result-caption,.result-toolbar-note,.result-score-caption,.result-chart-legend,.result-chart-scale) { font-size:.78rem; }
+  .portal .result-experience :is(.result-subject-name,.result-subject-total,.result-details-table) { font-size:.86rem; }
+  .portal .result-experience .result-details-table thead th { font-size:.75rem; }
+  .portal .result-experience :is(.result-stat small,.result-stat p) { font-size:.78rem; }
+  .portal .workspace-tools a { min-height:42px; display:inline-flex; align-items:center; font-size:.82rem; }
+  .portal .business-tool-card > span:last-child { font-size:.84rem; }
+
+  .portal :is(.calendar-month-subtext,.calendar-weekday-cell) { color:var(--ui-muted); }
+  .portal .cal-day-cell.outside-month .cal-day-number { color:#586c84; opacity:1; }
+  .portal .notice-sticky-card .notice-category-badge { color:#17334f !important; }
+  .portal .notice-sticky-card .notice-card-footer { background:transparent; color:inherit; margin:0; padding:14px 0 0; border-radius:0; }
+
+  /* Dark surfaces use neutral text, not gold for every heading and number. */
+  :root[data-theme="dark"] .portal .workspace :is(h1,h2,h3,h4,h5,h6) { color:var(--ui-text) !important; }
+  :root[data-theme="dark"] .portal .workspace :is(.metric-grid strong,.stat-value,.attendance-heading,.calendar-month-heading,.column-chart strong) { color:var(--ui-text) !important; }
+  :root[data-theme="dark"] .portal .workspace a:not(.button):not(.business-tool-card):not(.parent-action-row):not(.pay-fees-btn):not(.notice-read-more) { color:var(--ui-link); }
+  :root[data-theme="dark"] .portal .sidebar .brand strong { color:#f2f6fc; }
+  :root[data-theme="dark"] .portal .workspace .eyebrow { color:#f0d48d !important; }
+  :root[data-theme="dark"] .portal .workspace .card { box-shadow:none; }
+  :root[data-theme="dark"] .portal :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { background:#14243a !important; color:var(--ui-text) !important; border-color:var(--ui-input-border) !important; }
+  :root[data-theme="dark"] .portal :is(input,textarea)::placeholder { color:#a8bad0; opacity:1; }
+  :root[data-theme="dark"] .portal input[type="file"]::file-selector-button { background:#29435f; color:#f1f6ff; border:0; border-right:1px solid #7187a3; padding:9px 12px; margin-right:12px; border-radius:4px; cursor:pointer; }
+  :root[data-theme="dark"] .portal fieldset { border-color:var(--ui-border); }
+  :root[data-theme="dark"] .portal .appearance-toggle-btn { background:#203750; border-color:#7187a3; color:#ffe29c; -webkit-text-fill-color:currentColor; width:44px; height:44px; min-height:44px; }
+  :root[data-theme="dark"] .portal .appearance-toggle-btn svg { color:inherit; stroke:currentColor; }
+  :root[data-theme="dark"] .portal .workspace-tools { background:#16263b; border-color:var(--ui-border); }
+  :root[data-theme="dark"] .portal .workspace-tools a[aria-current] { background:#2c4563; color:#ffe3a1 !important; }
+  :root[data-theme="dark"] .portal .workspace :is(th,td) { border-bottom-color:var(--ui-border) !important; }
+  :root[data-theme="dark"] .portal .workspace thead th { background:#203750 !important; color:#e7eef8 !important; }
+  :root[data-theme="dark"] .portal .workspace tbody th { background:transparent !important; color:#e7eef8 !important; }
+  :root[data-theme="dark"] .portal .workspace tbody td { color:#dce6f4 !important; }
+  :root[data-theme="dark"] .portal .workspace td strong { color:#e7eef8 !important; }
+  :root[data-theme="dark"] .portal .workspace tr:hover :is(td,th) { background-color:#20344c !important; }
+  :root[data-theme="dark"] .portal .notice.error { background:#3d202c; border-color:#a25c70; color:#ffc0cc; }
+  :root[data-theme="dark"] .portal .notice.error :is(p,li) { color:#ffc0cc; }
+  :root[data-theme="dark"] .portal .parent-info-note { background:#393322; color:#f5dfaa; border-color:#c5a455; }
+  :root[data-theme="dark"] .portal .parent-action-icon { color:#cfdef3; }
+  :root[data-theme="dark"] .portal .parent-workspace .parent-fee-card h2 { color:#d8e5f5 !important; }
+
+  /* Attendance controls are NOT gold primary buttons. Status has text + icon. */
+  .portal .attendance-calendar-panel { border:1px solid var(--ui-border); }
+  :root[data-theme="dark"] .portal :is(.attendance-stat-card,.attendance-calendar-panel,.attendance-day-modal) { background:var(--ui-panel); border-color:var(--ui-border); color:var(--ui-text); }
+  :root[data-theme="dark"] .portal .calendar-grid-wrapper { background:#122136; }
+  :root[data-theme="dark"] .portal .calendar-weekday-cell { color:#b8cce3; }
+  :root[data-theme="dark"] .portal .cal-day-cell { background:#182b43; border-color:#3e536d; color:#e7eef8; }
+  :root[data-theme="dark"] .portal .cal-day-cell .cal-day-number { color:#e7eef8 !important; -webkit-text-fill-color:currentColor; }
+  :root[data-theme="dark"] .portal .cal-day-cell.outside-month { background:#122136; border-color:transparent; }
+  :root[data-theme="dark"] .portal .cal-day-cell.outside-month .cal-day-number { color:#a1b4cc !important; opacity:1; }
+  :root[data-theme="dark"] .portal .cal-day-cell.day-present { background:#173d33; border-color:#4c9f7d; }
+  :root[data-theme="dark"] .portal .cal-day-cell.day-present :is(.cal-day-number,.check-icon) { color:#a1efc6 !important; }
+  :root[data-theme="dark"] .portal .cal-day-cell.day-absent { background:#452330; border-color:#b56c83; }
+  :root[data-theme="dark"] .portal .cal-day-cell.day-absent :is(.cal-day-number,.cross-icon) { color:#ffbac8 !important; }
+  :root[data-theme="dark"] .portal .cal-day-cell.day-partial { background:#46391f; border-color:#ae8b3f; }
+  :root[data-theme="dark"] .portal .cal-day-cell.day-partial :is(.cal-day-number,.partial-icon) { color:#ffe0a0 !important; }
+  :root[data-theme="dark"] .portal .cal-day-cell:hover { border-color:#f5d27a; }
+  :root[data-theme="dark"] .portal :is(.cal-nav-btn,.day-modal-close) { background:#243e5a; color:#f2f7ff; border-color:#7187a3; -webkit-text-fill-color:currentColor; }
+  :root[data-theme="dark"] .portal .attendance-day-modal :is(.session-name,.day-modal-date,.day-modal-date strong) { color:#e1ebf8; }
+  :root[data-theme="dark"] .portal .status-pill { color:#d8e6f7; background:#2c425d; }
+  :root[data-theme="dark"] .portal .status-pill.status-present { color:#a1efc6; background:#173d33; }
+  :root[data-theme="dark"] .portal .status-pill.status-absent { color:#ffbac8; background:#452330; }
+  :root[data-theme="dark"] .portal .status-pill.status-partial { color:#ffe0a0; background:#46391f; }
+  :root[data-theme="dark"] .portal .present-badge { color:#a1efc6; }
+  :root[data-theme="dark"] .portal .absent-badge { color:#ffbac8; }
+  :root[data-theme="dark"] .portal .summary-badges-right .streak-badge { color:#ffe0a0; }
+
+  /* Paper notices stay pastel in either theme, with dark, readable ink. */
+  :root[data-theme="dark"] .portal .notice-sticky-card { background:var(--paper-bg,#fff9db); color:#18324e; border-color:var(--paper-border,#e3d79e); }
+  :root[data-theme="dark"] .portal .notice-sticky-card :is(h2.notice-card-title,.notice-author-name,.notice-read-more,.notice-icon-btn) { color:#17334f !important; -webkit-text-fill-color:currentColor; }
+  :root[data-theme="dark"] .portal .notice-sticky-card .notice-card-snippet { color:#2f435a; }
+  :root[data-theme="dark"] .portal .notice-sticky-card :is(.notice-date,.notice-author-role) { color:#485d72; }
+  :root[data-theme="dark"] .portal .notice-sticky-card .notice-icon-btn { background:#ffffffb8; }
+  :root[data-theme="dark"] .portal .notice-sticky-card .notice-card-footer { background:transparent; border-top:1px solid #c7c7b6; }
+  :root[data-theme="dark"] .portal .notice-page-btn { background:#203750; color:#e7eef8; border-color:#7187a3; -webkit-text-fill-color:currentColor; }
+  :root[data-theme="dark"] .portal .notice-page-btn.active { background:#f5d27a; color:#132b46; }
+  :root[data-theme="dark"] .portal :is(.notice-detail-date,.notice-detail-content,.signature-info span,.signature-info small) { color:var(--ui-muted); }
+  :root[data-theme="dark"] .portal .notice-detail-content p { color:var(--ui-text); }
+  :root[data-theme="dark"] .portal .business-tool-card { color:var(--ui-text); }
+
+  /* White official documents are deliberate exceptions to the app theme. */
+  :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) { color-scheme:light; background:#fff !important; color:#17334f !important; }
+  :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) :is(h1,h2,h3,h4,p,small,td,th,strong,label) { color:#263e58 !important; }
+  :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) :is(td,th) { border-color:#dbe3ed !important; }
+  :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) thead th { background:#eef3f8 !important; }
+  :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) tr:hover :is(td,th) { background:transparent !important; }
+  :root[data-theme="dark"] .portal .workspace .official-result-sheet .sheet-title-ribbon h2 { color:#fff !important; }
+  :root[data-theme="dark"] .portal .workspace .official-payment-receipt .receipt-title-bar h2 { color:#fff !important; }
+  :root[data-theme="dark"] .portal .workspace .official-payment-receipt .receipt-amount-highlight-card :is(p,strong,span,div) { color:#17334f !important; }
+  :root[data-theme="dark"] .portal .workspace :is(.result-sheet-screen-toolbar,.receipt-screen-toolbar) { color-scheme:dark; background:#16263b; border-color:#3e536d; }
+  :root[data-theme="dark"] .portal .workspace .official-payment-receipt .receipt-footer-section { background:#fff; color:#17334f; }
+  @media(max-width:700px) {
+    .portal .workspace { padding:22px 16px; }
+    .portal .portal-topbar { padding:14px 16px; gap:12px; }
+    .portal .portal-topbar strong { font-size:.85rem; }
+    .portal .portal-topbar p { font-size:.75rem; }
+    .portal .portal-topbar-actions { gap:10px; }
+    .portal .portal-topbar-actions > .avatar { width:36px; height:36px; }
+    .portal .result-experience .result-score-caption { flex-wrap:wrap; gap:6px; }
+    .portal .result-experience .result-toolbar-actions { grid-template-columns:1fr; }
+    .portal .result-experience .result-toolbar-actions button { min-height:44px; font-size:.82rem; }
+    .portal .workspace-tools a { font-size:.8rem; }
+    .portal .parent-panel-heading a { font-size:.8rem; }
+    .portal .parent-attendance-compact .cal-day-cell { min-height:38px; }
+  }
+}
+/* Document toolbar actions use explicit surfaces, never a guessed button type. */
+@media screen {
+ :root[data-theme="dark"] .portal .workspace :is(.result-sheet-screen-toolbar,.receipt-screen-toolbar) button:not(.secondary) { background:#f5d27a !important; color:#132b46 !important; -webkit-text-fill-color:#132b46; }
+}
+/* Printing a white document must not inherit the app's dark table rules.
+   These colour-only rules deliberately leave A4 sizing/pagination untouched. */
+@media print {
+ :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) { color-scheme:light; background:#fff !important; color:#17334f !important; }
+ :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) :is(h1,h2,h3,h4,p,small,td,th,strong,label) { color:#263e58 !important; -webkit-text-fill-color:currentColor !important; }
+ :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) :is(td,th) { border-color:#dbe3ed !important; background:transparent !important; }
+ :root[data-theme="dark"] .portal .workspace :is(.official-result-sheet,.official-payment-receipt) thead th { background:#eef3f8 !important; }
+ :root[data-theme="dark"] .portal .workspace .official-result-sheet .sheet-title-ribbon h2,
+ :root[data-theme="dark"] .portal .workspace .official-payment-receipt .receipt-title-bar h2 { color:#fff !important; }
+ :root[data-theme="dark"] .portal .workspace .official-payment-receipt .receipt-footer-section { background:#fff; color:#17334f; }
+}
+
+/* Student-first result preparation: uses the same navy/gold theme in both modes. */
+.portal .result-workflow { min-width:0; }
+.portal .workflow-hero { border-radius:20px; padding:clamp(20px,3vw,36px); background:linear-gradient(125deg,#10284c,#183d68); color:#f8fafc; border:1px solid #56708f; }
+.portal .workflow-hero h2 { color:#fff; font-size:clamp(1.5rem,3vw,2.2rem); margin:.25em 0; }
+.portal .workflow-hero p { color:#e2e8f0; max-width:80ch; }
+.portal .workflow-hero .eyebrow { color:#f7d57b; letter-spacing:.12em; font-size:.75rem; }
+.portal .workflow-filters { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;border:0;padding:0;margin:0;min-width:0; }
+.portal .workflow-filters select { width:100%; }
+.portal .workflow-layout { display:grid;grid-template-columns:minmax(240px,.8fr) minmax(0,2fr);gap:22px;align-items:start; }
+.portal .workflow-layout > * { min-width:0; }
+.portal .workflow-roster { padding:18px; }
+.portal .workflow-roster > input { width:100%;margin:8px 0 16px; }
+.portal .workflow-students { list-style:none;padding:0;margin:0;display:grid;gap:8px;max-height:720px;overflow:auto; }
+.portal button.workflow-student { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:14px 12px;border-radius:12px;white-space:normal;min-height:65px; }
+.portal .workflow-student strong,.portal .workflow-student small { display:block; }
+.portal .workflow-student small { font-size:.75rem;font-weight:400;margin-top:4px; }
+.portal .workflow-student.is-selected { border:2px solid #a77916;box-shadow:inset 4px 0 #a77916; }
+.portal .workflow-progress { text-align:right;white-space:nowrap; }
+.portal .workflow-summary { display:grid;gap:16px; }
+.portal .workflow-counts { display:flex;flex-wrap:wrap;gap:20px; }
+.portal .workflow-counts strong { font-size:1.4rem;margin-right:4px; }
+.portal .workflow-state { justify-self:start;padding:7px 12px;border:1px solid #967021;border-radius:24px;font-size:.8rem;font-weight:700; }
+.portal .workflow-input-error { display:block;min-height:1.2em;font-size:.75rem;color:#a82626; }
+.portal .workflow-marks { width:100%;min-width:410px; }
+.portal .workflow-marks input { width:100%;min-width:64px;max-width:110px;padding:10px; }
+.portal .workflow-marks th:first-child { min-width:130px; }
+.portal .workflow-editor { padding:clamp(16px,2.5vw,28px); }
+.portal .workflow-editor h3 { font-size:1.45rem;margin:.3em 0; }
+.portal .workflow-editor fieldset { border:0;padding:0;min-width:0; }
+.portal .workflow-editor textarea { width:100%; }
+.portal .workflow-editor .field { margin:20px 0; }
+.portal .workflow-save-status { font-size:.85rem;padding:10px 0; }
+.portal .workflow-empty { min-height:250px;display:flex;flex-direction:column;justify-content:center;text-align:center; }
+.portal .workflow-actions { display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between; }
+.portal .workflow-actions p { flex:1 1 360px;margin:0; }
+html[data-theme="dark"] .portal .workflow-input-error { color:#ffb4b4; }
+html[data-theme="dark"] .portal .workflow-student.is-selected { border-color:#f0c766;box-shadow:inset 4px 0 #f0c766; }
+@media(max-width:850px) { .portal .workflow-layout { grid-template-columns:1fr; } .portal .workflow-students { max-height:300px; } }
+@media(max-width:520px) { .portal .workflow-filters { grid-template-columns:1fr;gap:10px; } .portal .workflow-counts { gap:12px; } }

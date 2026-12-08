@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="auth-portal-page">
+<div class="auth-portal-page auth-login-centered">
     <svg class="auth-corner-tr" viewBox="0 0 500 350" fill="none" aria-hidden="true">
         <path d="M120 0C280 80 420 180 500 350V0H120Z" fill="#002045"></path>
         <path d="M100 0C260 85 410 195 500 375" stroke="#FED65B" stroke-width="16" stroke-linecap="round"></path>
@@ -8,64 +8,8 @@
         <path d="M0 320V120C120 160 260 220 380 320H0Z" fill="#002045"></path>
         <path d="M0 100C130 145 280 210 410 320" stroke="#FED65B" stroke-width="10" opacity="0.75" stroke-linecap="round"></path>
     </svg>
-    <header class="auth-brand-bar">
-        <div class="auth-brand-container">
-            <a href="/" class="auth-brand-link"><img src="/static/assets/img/Rcculogo.png" alt="Richsteve Academy Shield" class="auth-brand-logo">
-            <div class="auth-brand-text">
-                <strong class="auth-brand-name">RICHSTEVE ACADEMY</strong><span class="auth-brand-divider" aria-hidden="true">|</span><span class="auth-brand-levels">Nursery • Primary • Comprehensive College</span>
-            </div>
-            </a>
-        </div>
-    </header>
     <main class="auth-main-container">
         <div class="auth-grid">
-            <div class="auth-left-col">
-                <div class="auth-pill-badge">Welcome to Richsteve Academy (RCCU)</div>
-                <h1 class="auth-hero-heading">Small beginnings.<br>Extraordinary futures.</h1>
-                <p class="auth-hero-desc">A caring community where curiosity grows, character matters and every learner has room to thrive.</p>
-                <div class="auth-slideshow-container">
-                    <div class="rccu-slideshow-container login-slideshow-wrap" role="region" aria-roledescription="carousel" aria-label="Richsteve Academy learning materials and student achievement slideshow">
-                        <div class="rccu-slideshow-track">
-                            <div class="rccu-slideshow-slide is-active" style="opacity:1;transform:none;transition:opacity 1.00s ease-in-out;pointer-events:auto;z-index:2" aria-hidden="false" aria-label="Slide 1 of 5: Open Books &amp; Learning Materials">
-                                <img src="/static/assets/img/curriculum.jpg" alt="Open books, academic curriculum, and learning materials fostering literacy and curiosity" class="rccu-slideshow-img" loading="eager" style="transform:none">
-                            </div>
-                            <div class="rccu-slideshow-slide" style="opacity:0;transform:none;transition:opacity 1.00s ease-in-out;pointer-events:none;z-index:1" aria-hidden="true" aria-label="Slide 2 of 5: Pens, Pencils &amp; Notebooks">
-                                <img src="/static/assets/img/sudent_Pratical5.jpeg" alt="Students working with notebooks, pens, and pencils in focused academic study" class="rccu-slideshow-img" loading="lazy" style="transform:none">
-                            </div>
-                            <div class="rccu-slideshow-slide" style="opacity:0;transform:none;transition:opacity 1.00s ease-in-out;pointer-events:none;z-index:1" aria-hidden="true" aria-label="Slide 3 of 5: Educational Learning Tools">
-                                <img src="/static/assets/img/sudent_Pratical.jpeg" alt="Students interacting with science apparatus, learning blocks, and practical equipment" class="rccu-slideshow-img" loading="lazy" style="transform:none">
-                            </div>
-                            <div class="rccu-slideshow-slide" style="opacity:0;transform:none;transition:opacity 1.00s ease-in-out;pointer-events:none;z-index:1" aria-hidden="true" aria-label="Slide 4 of 5: Classroom &amp; Study Environment">
-                                <img src="/static/assets/img/student_in_class.jpg" alt="Supportive classroom and disciplined study environment at Richsteve Academy" class="rccu-slideshow-img" loading="lazy" style="transform:none">
-                            </div>
-                            <div class="rccu-slideshow-slide" style="opacity:0;transform:none;transition:opacity 1.00s ease-in-out;pointer-events:none;z-index:1" aria-hidden="true" aria-label="Slide 5 of 5: Academic Achievement &amp; Community">
-                                <img src="/static/assets/img/student_background.jpg" alt="Students celebrating academic achievement and community milestones in Utonkon" class="rccu-slideshow-img" loading="lazy" style="transform:none">
-                            </div>
-                        </div>
-                        <div class="rccu-slideshow-indicators" role="tablist" aria-label="Slideshow slide selectors">
-                            <button type="button" role="tab" aria-selected="true" aria-label="Go to slide 1: Open Books &amp; Learning Materials" class="rccu-slideshow-dot is-active"></button>
-                            <button type="button" role="tab" aria-selected="false" aria-label="Go to slide 2: Pens, Pencils &amp; Notebooks" class="rccu-slideshow-dot"></button>
-                            <button type="button" role="tab" aria-selected="false" aria-label="Go to slide 3: Educational Learning Tools" class="rccu-slideshow-dot"></button>
-                            <button type="button" role="tab" aria-selected="false" aria-label="Go to slide 4: Classroom &amp; Study Environment" class="rccu-slideshow-dot"></button>
-                            <button type="button" role="tab" aria-selected="false" aria-label="Go to slide 5: Academic Achievement &amp; Community" class="rccu-slideshow-dot"></button>
-                        </div>
-                    </div>
-                </div>
-                <div class="auth-mottos-row">
-                    <div class="auth-motto-card">
-                        <span class="motto-badge-icon" aria-hidden="true">🌱</span>
-                        <div class="motto-text-wrap">
-                            <span class="motto-level">Nursery &amp; Primary</span><strong class="motto-text">&quot;Train Up a Child&quot;</strong>
-                        </div>
-                    </div>
-                    <div class="auth-motto-card">
-                        <span class="motto-badge-icon" aria-hidden="true">🎓</span>
-                        <div class="motto-text-wrap">
-                            <span class="motto-level">Comprehensive College</span><strong class="motto-text">&quot;Enhancing Human Dignity&quot;</strong>
-                        </div>
-                    </div>
-                </div>
-            </div>
             <div class="auth-right-col">
                 <section class="auth-card">
                     <div class="auth-card-header">
@@ -77,14 +21,14 @@
                         <fieldset class="auth-fieldset">
                             <legend class="sr-only">Sign in credentials</legend>
                             <div class="auth-input-group">
-                                <label for="identifier" class="sr-only">Username or Email Address</label>
+                                <label for="identifier" class="sr-only">Phone number, email or staff ID</label>
                                 <div class="auth-input-wrap">
                                     <span class="auth-input-icon" aria-hidden="true">
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                                         <circle cx="12" cy="7" r="4"></circle>
                                     </svg>
-                                    </span><input id="identifier" required autocomplete="username" placeholder="Username or Email Address" class="auth-input-field" name="identifier">
+                                    </span><input id="identifier" required autocomplete="username" placeholder="Phone number, email or staff ID" class="auth-input-field" name="identifier">
                                 </div>
                             </div>
                             <div class="auth-input-group">
@@ -114,7 +58,7 @@
                     <div class="auth-or-divider">
                         <span>OR</span>
                     </div>
-                    <p class="auth-switch-text">Don't have an account? <a href="/register" class="auth-register-link">Register now</a></p>
+                    <p class="auth-switch-text">Parent or guardian without an account? <a href="/register" class="auth-register-link">Create parent account</a></p>
                 </section>
             </div>
         </div>

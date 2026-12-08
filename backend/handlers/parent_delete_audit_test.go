@@ -17,7 +17,7 @@ func TestParentDeletionRollsBackWhenSessionRevocationFails(t *testing.T) {
 	}
 	defer db.Close()
 	mock.ExpectBegin()
-	mock.ExpectExec("DELETE FROM parents WHERE id").WithArgs("7").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE parents SET status").WithArgs("7").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("DELETE FROM sessions WHERE user_id = \\$1 AND role = 'parent'").WithArgs("7").WillReturnError(errors.New("database unavailable"))
 	mock.ExpectRollback()
 	r := mux.SetURLVars(httptest.NewRequest("DELETE", "/parent/7", nil), map[string]string{"id": "7"})

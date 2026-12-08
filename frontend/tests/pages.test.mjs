@@ -1,3 +1,4 @@
+import { passwordRules } from '../static/js/public/parent-registration.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { firstValidationError, isBeforeToday, isValidEmail, requiredChecks } from '../static/js/public/registration.js';
@@ -93,4 +94,28 @@ test('subject positions format competition ranks and ordinal exceptions', () => 
         assert.equal(subjectPositionLabel(rank, count), '—');
     }
     assert.equal(subjectPositionLabel(1, 1), '1st out of 1');
+});
+
+
+test('parent signup live checklist matches the Unicode server policy', () => {
+    for (const password of ['Parent!2026Aa', 'UnicodeÉé9!', ' Upper!9case ']) assert.ok(Object.values(passwordRules(password)).every(Boolean));
+    for (const password of ['', 'Ab1!', 'lowercase1!', 'UPPERCASE1!', 'NoNumbers!', 'NoSpecial1', 'Ab1!'.repeat(19)]) assert.ok(!Object.values(passwordRules(password)).every(Boolean), password);
+});
+
+test('result overview summarises only the supplied term and handles numeric API strings', async () => {
+    const { resultOverview } = await import('../static/js/portal/results.js');
+    const records = [{ subject: 'Maths', total_score: '80', grade: 'A' }, { subject: 'Science', total_score: 60, grade: 'C' }];
+    assert.deepEqual(resultOverview(records), { total: 140, average: 70, count: 2, best: records[0] });
+    assert.deepEqual(resultOverview([]), { total: 0, average: null, count: 0, best: null });
+});
+
+
+test('score inputs reject rather than retain out-of-range typing and paste', async () => {
+    const { boundedScoreValue } = await import('../static/js/portal/class-results.js');
+    for (const [raw, previous, max, expected] of [
+        ['31', '3', 30, '3'], ['31', '', 30, ''], ['30', '3', 30, '30'],
+        ['71', '7', 70, '7'], ['70', '', 70, '70'], ['-1', '20', 30, '20'],
+        ['abc', '10', 30, '10'], ['', '30', 30, ''], ['0', '', 30, '0'],
+        ['29.25', '29', 30, '29.25'], ['1.999', '1.99', 30, '1.99'], ['1e2', '', 30, ''],
+    ]) assert.equal(boundedScoreValue(raw, previous, max), expected);
 });

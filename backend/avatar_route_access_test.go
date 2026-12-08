@@ -154,6 +154,10 @@ func TestAvatarRouteEndToEnd(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if c.role == "student" {
+				c.want = http.StatusForbidden
+				c.wantTheBytes = false
+			}
 			f := newAvatarRouteFixture(t, c)
 
 			rec := f.get(c.urlPath)
@@ -234,6 +238,13 @@ func newAvatarRouteFixture(t *testing.T, c avatarRouteCase) *avatarRouteFixture 
 	mock.ExpectQuery(`FROM sessions WHERE token = \$1`).
 		WithArgs(token).
 		WillReturnRows(sqlmock.NewRows([]string{"expires_at"}).AddRow(time.Now().Add(time.Hour)))
+
+	if c.role == "student" {
+		return f
+	}
+	if c.role == "parent" {
+		mock.ExpectQuery(`SELECT is_active AND status = 'active' FROM parents`).WithArgs(c.userID).WillReturnRows(sqlmock.NewRows([]string{"active"}).AddRow(true))
+	}
 
 	if c.ownerRole != "" {
 		mock.ExpectQuery(`FROM students WHERE avatar_path = \$1`).

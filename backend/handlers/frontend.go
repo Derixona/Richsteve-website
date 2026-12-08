@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +35,7 @@ import (
 // publicPageFields and portalPageFields are the allowlists of what a page may show.
 var publicPageFields = []string{"Title", "Classes", "ActiveSession", "RegistrationOpen", "RegistrationUnavailable", "ClosedMessage", "TotalStudents", "TotalTeachers", "TotalParents", "StatisticsAvailable", "Categories", "FormStarted", "NoticeMessage", "NoticeKind", "Submitted", "FormVisible"}
 
-var portalPageFields = []string{"Title", "ProfileName", "ProfileRoleLabel", "ProfileAvatar", "NeedsSetup", "NeedsPassword", "NeedsPhoto", "PassportExists", "SetupScenario", "NewFeedbackCount", "UserName", "Class", "Children", "StudentName", "RegNumber", "CurrentSession", "CurrentTerm", "Session", "Term", "TotalStudents", "TotalTeachers", "TotalParents", "TeachersPresent", "NewRegistrations", "PendingPayments", "TotalAmountPaid", "RecentStudents", "Teachers", "PendingApplications", "TeachersNotMarked", "CollectionThisMonth", "AwaitingApprovalAmt", "ReceiptsAvailable", "FeeCollectionMonths", "FeeCollectionPeak", "FeeCollectionPeakMonth", "CollectedLast12", "ClassPopulation", "ReadyResults", "PendingReview", "DaysPresent", "SubjectsTeaching", "AttendanceDates", "RecentResults", "PublishedCount", "AverageScore", "PaymentStatus", "FeeTotalDue", "FeeTotalPaid", "FeeOutstanding", "FeeStatus", "FeesAvailable", "FeeOutstandingCard", "SubjectScores", "SubjectCount", "ScoreTermLabel", "CAAverage", "ExamAverage", "HasTermAverage", "TermAverage", "ChildName", "ChildClass", "SelectedChildID", "View"}
+var portalPageFields = []string{"IsClassTeacher", "Title", "ProfileName", "ProfileRoleLabel", "ProfileAvatar", "NeedsSetup", "NeedsPassword", "NeedsPhoto", "PassportExists", "SetupScenario", "NewFeedbackCount", "UserName", "Class", "Children", "StudentName", "RegNumber", "CurrentSession", "CurrentTerm", "Session", "Term", "TotalStudents", "TotalTeachers", "TotalParents", "TeachersPresent", "NewRegistrations", "PendingPayments", "TotalAmountPaid", "RecentStudents", "Teachers", "PendingApplications", "TeachersNotMarked", "CollectionThisMonth", "AwaitingApprovalAmt", "ReceiptsAvailable", "FeeCollectionMonths", "FeeCollectionPeak", "FeeCollectionPeakMonth", "CollectedLast12", "ClassPopulation", "ReadyResults", "PendingReview", "DaysPresent", "SubjectsTeaching", "AttendanceDates", "RecentResults", "PublishedCount", "AverageScore", "PaymentStatus", "FeeTotalDue", "FeeTotalPaid", "FeeOutstanding", "FeeStatus", "FeesAvailable", "FeeOutstandingCard", "SubjectScores", "SubjectCount", "ScoreTermLabel", "CAAverage", "ExamAverage", "HasTermAverage", "TermAverage", "ChildName", "ChildClass", "SelectedChildID", "View"}
 
 // pageMeta is what a page puts in <head>.
 type pageMeta struct {
@@ -51,9 +50,12 @@ type portalMenuItem struct {
 }
 
 type portalShell struct {
-	Prefix string
-	Avatar string
-	Menu   []portalMenuItem
+	Prefix     string
+	Avatar     string
+	Menu       []portalMenuItem
+	Tools      []portalMenuItem
+	GroupTitle string
+	Hub        bool
 }
 
 // frontendView is the whole of what a template can read.
@@ -85,8 +87,8 @@ var publicPages = map[string]struct{ File, Title, Description string }{
 	"/academics/junior-secondary": {"academics-junior-secondary", "Junior Secondary (JSS 1–3)", "Junior Secondary School education, subjects, and academic foundation at Richsteve Academy."},
 	"/academics/senior-secondary": {"academics-senior-secondary", "Senior Secondary (SS 1–3)", "Senior Secondary School education, academic tracks, and WAEC/NECO preparation at Richsteve Academy."},
 	"/admissions":                 {"admissions", "Admissions", "Official admissions requirements, application guidelines, and available classes at Richsteve Academy."},
-	"/apply":                      {"apply", "Apply to Richsteve Academy", "Official online student application form for Richsteve Academy Nursery, Primary, and Comprehensive College."},
-	"/register":                   {"apply", "Apply to Richsteve Academy", "Official online student application form for Richsteve Academy Nursery, Primary, and Comprehensive College."},
+	"/apply":                      {"apply", "Register as a parent", "Create your parent account to access linked children’s fees, results and attendance."},
+	"/register":                   {"apply", "Register as a parent", "Create your parent account to access linked children’s fees, results and attendance."},
 	"/contact":                    {"contact", "Contact Us", "Get in touch with Richsteve Academy in Utonkon, Benue State. School address, telephone numbers, and email."},
 	"/gallery":                    {"gallery", "Life at Richsteve Academy", "Moments that define our learning journey at Richsteve Academy in Utonkon, Benue State."},
 	"/login":                      {"login", "", ""},
@@ -104,23 +106,14 @@ var portalRoutes = map[string]string{
 	"/admin/fees": "admin", "/admin/payments": "admin", "/admin/results": "admin", "/admin/attendance-history": "admin", "/admin/promotion": "admin",
 	"/admin/graduated-students": "admin", "/admin/emails": "admin", "/admin/feedback": "admin", "/admin/royalty": "admin", "/admin/gallery": "admin",
 	"/admin/notification-queue": "admin", "/admin/noticeboard": "admin", "/admin/settings": "admin",
-	"/admin-staff/dashboard": "staff", "/admin-staff/pending-students": "staff", "/admin-staff/add-parent": "staff", "/admin-staff/result-entry": "staff",
+	"/admin-staff/students": "staff", "/admin-staff/parents": "staff", "/admin-staff/dashboard": "staff", "/admin-staff/pending-students": "staff", "/admin-staff/add-parent": "staff", "/admin-staff/result-entry": "staff",
 	"/admin-staff/attendance-history": "staff", "/admin-staff/classes": "staff", "/admin-staff/promotion": "staff", "/admin-staff/graduated-students": "staff",
 	"/admin-staff/royalty": "staff", "/admin-staff/gallery": "staff", "/admin-staff/noticeboard": "staff", "/admin-staff/settings": "staff",
 	"/teacher/dashboard": "teacher", "/teacher/my-class": "teacher", "/teacher/attendance": "teacher", "/teacher/ca": "teacher", "/teacher/ca-review": "teacher",
 	"/teacher/result-prep": "teacher", "/teacher/publish-results": "teacher", "/teacher/score-entry": "teacher", "/teacher/noticeboard": "teacher", "/teacher/settings": "teacher",
 	"/student/dashboard": "student", "/student/attendance": "student", "/student/result": "student", "/student/payment": "student", "/student/payment-history": "student",
 	"/student/timetable": "student", "/student/noticeboard": "student", "/student/settings": "student",
-	"/parent/dashboard": "parent", "/parent/children": "parent", "/parent/result": "parent", "/parent/news": "parent", "/parent/noticeboard": "parent",
-}
-
-// portalMenus is the sidebar for each role.
-var portalMenus = map[string][][2]string{
-	"admin":   {{"Dashboard", "dashboard"}, {"Onboard", "onboard"}, {"Students", "students"}, {"Pending Registrations", "pending-students"}, {"Parents", "parents"}, {"Teachers", "teachers"}, {"Classes", "classes"}, {"Academic Sessions", "academic-sessions"}, {"Fee Structures", "fees"}, {"Payments", "payments"}, {"Attendance History", "attendance-history"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Emails", "emails"}, {"Visitor Feedback", "feedback"}, {"Royalty Showcase", "royalty"}, {"School Gallery", "gallery"}, {"Notification Queue", "notification-queue"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
-	"staff":   {{"Dashboard", "dashboard"}, {"Pending Registrations", "pending-students"}, {"Attendance History", "attendance-history"}, {"Classes", "classes"}, {"Promotion", "promotion"}, {"Archived Students", "graduated-students"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
-	"teacher": {{"Dashboard", "dashboard"}, {"My Class", "dashboard?view=my-class"}, {"Attendance", "dashboard?view=attendance"}, {"Class CA Review", "dashboard?view=ca-review"}, {"Publish Results", "dashboard?view=publish-results"}, {"Score Entry", "score-entry"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
-	"student": {{"Dashboard", "dashboard"}, {"My Attendance", "dashboard?view=attendance"}, {"My Results", "result"}, {"Make Payment", "payment"}, {"Payment History", "payment-history"}, {"Timetable", "timetable"}, {"Noticeboard", "noticeboard"}, {"Settings", "settings"}},
-	"parent":  {{"Dashboard", "dashboard"}, {"My Children", "children"}, {"Child Results", "result"}, {"Noticeboard", "noticeboard"}},
+	"/parent/settings": "parent", "/parent/dashboard": "parent", "/parent/children": "parent", "/parent/result": "parent", "/parent/news": "parent", "/parent/noticeboard": "parent",
 }
 
 // portalPageFor decides what a portal request shows: a server-rendered template, or the
@@ -128,6 +121,9 @@ var portalMenus = map[string][][2]string{
 // parameter the sidebar uses for pages that share /dashboard.
 func portalPageFor(path, view, role string) (file, module string) {
 	onDashboard := strings.HasSuffix(path, "/dashboard")
+	if onDashboard && navigationHub(role, view) {
+		return "navigation", ""
+	}
 	onSettings := strings.HasSuffix(path, "/settings")
 	switch {
 	case path == "/student/attendance", role == "student" && onDashboard && view == "attendance":
@@ -168,9 +164,9 @@ func portalPageFor(path, view, role string) (file, module string) {
 		return "workspace", "payment-history"
 	case path == "/admin/onboard", path == "/admin/registration":
 		return "workspace", "account-registration"
-	case path == "/admin/students":
+	case path == "/admin/students", path == "/admin-staff/students":
 		return "workspace", "directory-student"
-	case path == "/admin/parents":
+	case path == "/admin/parents", path == "/admin-staff/parents":
 		return "workspace", "directory-parent"
 	case path == "/admin/teachers", path == "/admin/attendance":
 		return "workspace", "directory-teacher"
@@ -196,47 +192,6 @@ func portalPageFor(path, view, role string) (file, module string) {
 		return "timetable", ""
 	}
 	return "workspace", "news"
-}
-
-// buildPortalMenu resolves the sidebar links and which of them is current.
-func buildPortalMenu(role, prefix, path, view, userID string, badge interface{}) []portalMenuItem {
-	entries := portalMenus[role]
-	if role == "staff" {
-		// Admin-staff accounts also manage the public media pages. Both kinds
-		// (the env office account and Admin Staff employees) carry role
-		// "staff"; teachers never do, so the role alone decides.
-		entries = make([][2]string, 0, len(portalMenus[role])+2)
-		for _, entry := range portalMenus[role] {
-			if entry[1] == "noticeboard" {
-				entries = append(entries, [2]string{"Royalty Showcase", "royalty"}, [2]string{"School Gallery", "gallery"})
-			}
-			entries = append(entries, entry)
-		}
-	}
-	items := make([]portalMenuItem, 0, len(entries))
-	for _, entry := range entries {
-		label, target := entry[0], entry[1]
-		item := portalMenuItem{Label: label, Href: "/" + prefix + "/" + target}
-		if base, query, hasQuery := strings.Cut(target, "?"); hasQuery {
-			values, _ := url.ParseQuery(query)
-			item.Current = strings.HasSuffix(path, "/"+base) && view == values.Get("view")
-		} else {
-			item.Current = path == "/"+prefix+"/"+target ||
-				(path == "/admin/attendance" && target == "teachers") ||
-				(path == "/admin/registration" && target == "onboard")
-		}
-		if target == "feedback" && badge != nil && fmt.Sprint(badge) != "0" {
-			item.Badge = badge
-		}
-		items = append(items, item)
-	}
-	// Sort the final role-specific menu, including dynamically added entries.
-	// Sort only this request's items, never the shared portalMenus definitions.
-	// Labels (not URLs or badge counts) determine the visible A–Z order.
-	sort.SliceStable(items, func(i, j int) bool {
-		return strings.ToLower(items[i].Label) < strings.ToLower(items[j].Label)
-	})
-	return items
 }
 
 func cleanRoutePath(path string) string {
@@ -550,15 +505,96 @@ func renderPortalPage(w http.ResponseWriter, r *http.Request, data map[string]in
 		prefix = "admin-staff"
 	}
 	file, module := portalPageFor(clean, view, expected)
+	if expected == "parent" {
+		page["View"] = "overview"
+		if clean == "/parent/children" {
+			page["View"] = "learning"
+		}
+		if strings.HasSuffix(clean, "/dashboard") && (view == "learning" || view == "payments") {
+			page["View"] = view
+		}
+		switch page["View"] {
+		case "learning":
+			page["Title"] = "Children & learning"
+		case "payments":
+			page["Title"] = "Fees & payments"
+		default:
+			if strings.HasSuffix(clean, "/dashboard") {
+				page["Title"] = "Overview"
+			}
+		}
+	}
+	group := activeNavigationGroup(expected, prefix, clean, view)
+	tools := buildNavigationTools(expected, prefix, clean, view)
+	groupTitle := ""
+	if group != nil {
+		groupTitle = group.Label
+	}
 	avatar, _ := page["ProfileAvatar"].(string)
 	menuUserID, _ := middleware.UserIDFromContext(r)
+	menu := buildPortalMenu(expected, prefix, clean, view, menuUserID, page["NewFeedbackCount"])
+	if expected == "teacher" {
+		page["View"] = view
+		isClass, _ := page["IsClassTeacher"].(bool)
+		menu = teacherWorkflowMenu(isClass, clean, view)
+		tools = nil
+		switch {
+		case strings.HasSuffix(clean, "/score-entry"), clean == "/teacher/result-prep", clean == "/teacher/ca", clean == "/teacher/ca-review", clean == "/teacher/publish-results", view == "assessments", view == "ca", view == "ca-review", view == "result-prep", view == "publish-results":
+			file, module = "workspace", "class-result-workflow"
+			page["Title"] = "Prepare class results"
+		case view == "subjects", view == "own-attendance", view == "classroom":
+			file, module = "workspace", "teacher-workspace"
+			switch view {
+			case "subjects":
+				page["Title"] = "Assigned subjects"
+			case "own-attendance":
+				page["Title"] = "My attendance"
+			case "classroom":
+				page["Title"] = "Classroom"
+			}
+		}
+		if !isClass && (module == "class-result-workflow" || module == "teacher-my-class" || module == "teacher-attendance") {
+			file, module = "workspace", "teacher-workspace"
+			page["View"] = "subjects"
+			page["Title"] = "Assigned subjects"
+		}
+	}
+	if module == "result-review" {
+		module = "class-result-workflow"
+		page["Title"] = "Result review & publication"
+	}
+	if module == "account-registration" {
+		page["Title"] = "Teacher onboarding"
+	}
+	if expected == "parent" {
+		child := query.Get("child_id")
+		if id, ok := page["SelectedChildID"].(int); ok && id > 0 {
+			child = strconv.Itoa(id)
+		}
+		if id, err := strconv.Atoi(child); err == nil && id > 0 {
+			for _, links := range [][]portalMenuItem{menu, tools} {
+				for i := range links {
+					u, _ := url.Parse(links[i].Href)
+					if u.Path != "/parent/settings" && u.Path != "/parent/noticeboard" {
+						q := u.Query()
+						q.Set("child_id", strconv.Itoa(id))
+						u.RawQuery = q.Encode()
+						links[i].Href = u.String()
+					}
+				}
+			}
+		}
+	}
+	if file == "navigation" {
+		page["Title"] = groupTitle
+	}
 	writePage(w, "portal/"+file, frontendView{
 		Page:   page,
 		Meta:   pageMeta{Title: fmt.Sprint(page["Title"])},
 		PageID: file,
 		Module: module,
 		Entry:  "portal",
-		Portal: portalShell{Prefix: prefix, Avatar: avatar, Menu: buildPortalMenu(expected, prefix, clean, view, menuUserID, page["NewFeedbackCount"])},
+		Portal: portalShell{Prefix: prefix, Avatar: avatar, Menu: menu, Tools: tools, GroupTitle: groupTitle, Hub: file == "navigation"},
 	})
 	return true
 }

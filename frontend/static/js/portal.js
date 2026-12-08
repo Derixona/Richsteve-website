@@ -106,6 +106,8 @@ const modules = {
     archive: () => import('./portal/lifecycle.js').then(m => ({ mount: m.mountArchive })),
     'make-payment': () => import('./portal/payments.js').then(m => ({ mount: m.mountMakePayment })),
     'payment-history': () => import('./portal/payments.js').then(m => ({ mount: m.mountPaymentHistory })),
+    'class-result-workflow': () => import('./portal/class-results.js'),
+    'teacher-workspace': () => import('./portal/teacher-workspace.js'),
     'account-registration': () => import('./portal/people.js').then(m => ({ mount: m.mountAccountRegistration })),
     'directory-student': () => import('./portal/people.js').then(m => ({ mount: (c, p) => m.mountDirectory(c, p, 'student') })),
     'directory-parent': () => import('./portal/people.js').then(m => ({ mount: (c, p) => m.mountDirectory(c, p, 'parent') })),

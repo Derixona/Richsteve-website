@@ -130,7 +130,7 @@ func (h *AccountActivationHandler) CompleteActivation(w http.ResponseWriter, r *
 		return
 	}
 	token := strings.TrimSpace(req.Token)
-	newPassword := strings.TrimSpace(req.NewPassword)
+	newPassword := req.NewPassword
 	if len(newPassword) < helpers.MinPasswordLength {
 		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("Your password must be at least %d characters.", helpers.MinPasswordLength))
 		return
@@ -169,6 +169,16 @@ func (h *AccountActivationHandler) CompleteActivation(w http.ResponseWriter, r *
 		writeJSONError(w, http.StatusInternalServerError, failed)
 		return
 	}
+	if role == "student" {
+		writeJSONError(w, 410, "Student accounts are no longer used")
+		return
+	}
+	if role == "parent" {
+		if err := ValidateParentPassword(newPassword); err != nil {
+			writeJSONError(w, 400, err.Error())
+			return
+		}
+	}
 	target, ok := activationTargets[role]
 	if !ok {
 		writeJSONError(w, http.StatusBadRequest, invalidActivationLink)
@@ -188,7 +198,7 @@ func (h *AccountActivationHandler) CompleteActivation(w http.ResponseWriter, r *
 		return
 	}
 	if role == helpers.RoleParent {
-		if _, err := tx.ExecContext(r.Context(), `UPDATE parents SET status = 'active', activated_at = NOW() WHERE id = $1 AND status = 'pending_activation'`, userID); err != nil {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE parents SET status = 'active', is_active = TRUE, activated_at = NOW() WHERE id = $1 AND status = 'pending_activation'`, userID); err != nil {
 			log.Printf("event=activation_failed stage=parent_status user=%s error=%q", userID, err)
 			writeJSONError(w, http.StatusInternalServerError, failed)
 			return

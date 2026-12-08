@@ -9,7 +9,7 @@ export function PasswordForm(page, { onSaved } = {}) {
     const button = el('button', { type: 'submit' }, 'Update Password');
     const fieldset = el('fieldset', null, el('legend', { class: 'sr-only' }, 'Change password'),
         Field('Current password *', el('input', { name: 'current', type: 'password', required: true, autocomplete: 'current-password' })),
-        Field('New password *', el('input', { name: 'new', type: 'password', minlength: 8, required: true, autocomplete: 'new-password' }), 'At least 8 characters.'),
+        Field('New password *', el('input', { name: 'new', type: 'password', minlength: 8, required: true, autocomplete: 'new-password' }), page.Role === 'parent' ? 'At least 8 characters, uppercase, lowercase, a number and a special character.' : 'At least 8 characters.'),
         Field('Confirm new password *', el('input', { name: 'confirm', type: 'password', minlength: 8, required: true, autocomplete: 'new-password' })),
         button);
     let busy = false;

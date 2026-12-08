@@ -1,57 +1,31 @@
-{{define "content"}}{{$d := .Page}}{{$selected := parentSelectedChild $d}}<div class="stack">
-    {{template "notice" (printf "%v · %v" $d.CurrentSession $d.CurrentTerm)}}
-    <section class="card">
-        <h2>My children</h2>
-        {{if $d.Children}}
-        <p>Students linked to this family account. Select a child to view their details.</p>
-        <div class="child-grid" aria-label="Linked children">
-            {{range $d.Children}}{{$active := eq .ID $selected}}
-            <article class="child-card{{if $active}} active{{end}}"{{if $active}} style="border-left: 4px solid var(--gold); background: rgba(0, 32, 69, 0.03)"{{end}}>
-                <div style="display:flex;justify-content:space-between;align-items:center">
-                    <h3>{{.FullName}}</h3>
-                    {{if $active}}<span class="badge success" style="font-size:0.75rem;padding:2px 8px">Active</span>{{end}}
-                </div>
-                <p>{{.RegNumber}} · {{.Class}}</p>
-                <div class="actions" style="margin-top:10px">
-                    {{if not $active}}<a class="button secondary" href="/parent/dashboard?child_id={{.ID}}">Switch to student</a>{{end}}
-                    <a class="button" href="/parent/result?child_id={{.ID}}">View results</a>
-                    <a class="button secondary" href="/parent/dashboard?child_id={{.ID}}#child-attendance">View attendance</a>
-                </div>
-            </article>
-            {{end}}
-        </div>
-        {{else}}<p>No children are linked to this account. Contact the school office.</p>{{end}}
-    </section>
-    {{if $d.Children}}
-    <section id="child-attendance" class="parent-attendance-widget" aria-label="Child attendance history">
-        <div data-child-attendance><p role="status">Loading attendance for {{$d.ChildName}}…</p></div>
-    </section>
-    <section class="card">
-        <h2>Fee summary · {{$d.ChildName}}</h2>
-        <p>Viewing records for {{$d.ChildName}} ({{or $d.ChildClass "Active"}}).</p>
-        <p>{{$d.PaymentStatus}}</p>
-        {{if or (eq (printf "%v" $d.FeeStatus) "PAID") (eq (printf "%v" $d.FeeStatus) "UNPAID")}}
-        <div class="table-scroll" role="region" aria-label="Child fee summary" tabindex="0"><table class="compact"><thead><tr><th scope="col">Metric</th><th scope="col">Amount</th></tr></thead><tbody>
-            <tr><th scope="row">Total due</th><td>{{naira $d.FeeTotalDue}}</td></tr>
-            <tr><th scope="row">Approved paid</th><td>{{naira $d.FeeTotalPaid}}</td></tr>
-            <tr><th scope="row">Outstanding</th><td>{{naira $d.FeeOutstanding}}</td></tr>
-        </tbody></table></div>
-        {{end}}
-    </section>
-    <section class="card">
-        <h2>Recent published results · {{$d.ChildName}}</h2>
-        {{if $d.RecentResults}}
-        <div class="table-scroll" role="region" aria-label="Child recent results" tabindex="0"><table class="compact"><thead><tr><th scope="col">Subject</th><th scope="col">Total</th><th scope="col">Grade</th></tr></thead><tbody>
-            {{range $d.RecentResults}}<tr><th scope="row">{{.Subject}}</th><td>{{.TotalScore}}</td><td>{{.Grade}}</td></tr>
-            {{end}}
-        </tbody></table></div>
-        {{else}}<p>No records to display.</p>{{end}}
-    </section>
-    {{end}}
-    <section class="card">
-        <h2>Quick actions</h2>
-        <div class="actions">
-            <a class="button secondary" href="/parent/result{{if $selected}}?child_id={{$selected}}{{end}}">Child Results</a>
-        </div>
-    </section>
-</div>{{end}}
+{{define "content"}}{{$d := .Page}}{{$selected := parentSelectedChild $d}}{{$view := printf "%v" $d.View}}
+<div class="parent-workspace parent-family-dashboard">
+  {{if and (ne $view "payments") (ne $view "learning")}}<header class="parent-welcome"><div><p class="eyebrow">YOUR FAMILY, AT A GLANCE</p><h2>Welcome, {{$d.UserName}}</h2><p>A clear view of your child’s school day, learning and fees.</p></div><span class="parent-term-chip">{{$d.CurrentSession}} · {{$d.CurrentTerm}}</span></header>{{end}}
+  {{if $d.Children}}
+  <section class="family-child-selector parent-child-card" aria-labelledby="selected-child-title">
+    <div class="parent-child-identity"><span class="parent-child-monogram" aria-hidden="true">↗</span><div><p class="eyebrow" id="selected-child-title">VIEWING CHILD</p><h2>{{$d.ChildName}}</h2><p>{{$d.ChildClass}} · Information below is for this child only</p></div></div>
+    <form action="/parent/dashboard" method="get" class="family-child-form">
+      {{if or (eq $view "payments") (eq $view "learning")}}<input type="hidden" name="view" value="{{$view}}">{{end}}
+      <label for="family-child">Switch child · {{len $d.Children}} linked</label>
+      <div class="parent-child-input"><select id="family-child" name="child_id">{{range $d.Children}}<option value="{{.ID}}"{{if eq .ID $selected}} selected{{end}}>{{.FullName}} · {{.Class}} · {{.RegNumber}}</option>{{end}}</select><button type="submit" class="secondary">View</button></div>
+    </form>
+  </section>
+  {{if eq $view "payments"}}
+  <section id="parent-payments" class="family-payment-section parent-detail-panel" aria-labelledby="family-payment-title"><div class="parent-panel-heading"><div><p class="eyebrow">FINANCE</p><h2 id="family-payment-title">Fees &amp; payments</h2><p>Pay for {{$d.ChildName}} and keep track of receipts.</p></div><a href="/parent/dashboard?child_id={{$selected}}">Back to overview →</a></div><div class="parent-info-note">Payments are credited only to the child named in checkout. Pending payments are not confirmed settlement.</div><div data-parent-payments><p role="status">Loading fees for {{$d.ChildName}}…</p></div></section>
+  <section class="parent-detail-panel" id="family-payment-history"><div class="parent-panel-heading"><div><p class="eyebrow">YOUR RECORDS</p><h2>Payment history &amp; receipts</h2></div></div><div data-parent-payment-history></div></section>
+  {{else if eq $view "learning"}}
+  <section class="parent-learning-banner"><div><p class="eyebrow">ACADEMIC RECORDS</p><h2>Term results &amp; report cards</h2><p>Open published results for {{$d.ChildName}}. The school checks fee clearance before showing a report.</p></div><a class="button" href="/parent/result?child_id={{$selected}}">View term results →</a></section>
+  <section id="child-attendance" class="parent-detail-panel parent-attendance-widget" aria-label="Child attendance history"><div data-child-attendance><p role="status">Loading attendance for {{$d.ChildName}}…</p></div></section>
+  {{else}}
+  <div class="parent-overview-grid">
+    <section class="parent-fee-card" aria-labelledby="parent-balance-title"><p class="eyebrow">FEES SNAPSHOT · {{$d.CurrentTerm}}</p><h2 id="parent-balance-title">Outstanding balance</h2><p class="parent-balance">{{if or (eq (printf "%v" $d.FeeStatus) "PAID") (eq (printf "%v" $d.FeeStatus) "UNPAID")}}{{naira $d.FeeOutstanding}}{{else}}Unavailable{{end}}</p><p class="parent-fee-status">{{$d.PaymentStatus}}</p><div class="parent-fee-mini"><div><span>Total due</span><strong>{{if or (eq (printf "%v" $d.FeeStatus) "PAID") (eq (printf "%v" $d.FeeStatus) "UNPAID")}}{{naira $d.FeeTotalDue}}{{else}}—{{end}}</strong></div><div><span>Confirmed paid</span><strong>{{if or (eq (printf "%v" $d.FeeStatus) "PAID") (eq (printf "%v" $d.FeeStatus) "UNPAID")}}{{naira $d.FeeTotalPaid}}{{else}}—{{end}}</strong></div></div><a class="button" href="/parent/dashboard?view=payments&amp;child_id={{$selected}}">Manage fees &amp; payments →</a><p class="parent-fine-print">Balances apply to {{$d.ChildName}}, not all linked children.</p></section>
+    <section class="parent-detail-panel parent-quick-actions"><div class="parent-panel-heading"><div><p class="eyebrow">QUICK ACCESS</p><h2>What would you like to do?</h2></div></div><a class="parent-action-row" href="/parent/result?child_id={{$selected}}"><span class="parent-action-icon" aria-hidden="true">▤</span><span><strong>View term results</strong><small>{{if eq (printf "%v" $d.FeeStatus) "UNPAID"}}Fee clearance required before viewing{{else}}Published reports and subject performance{{end}}</small></span><span aria-hidden="true">→</span></a><a class="parent-action-row" href="/parent/dashboard?view=payments&amp;child_id={{$selected}}#family-payment-history"><span class="parent-action-icon" aria-hidden="true">▥</span><span><strong>Payment history &amp; receipts</strong><small>Review transactions for this child</small></span><span aria-hidden="true">→</span></a><a class="parent-action-row" href="/parent/noticeboard"><span class="parent-action-icon" aria-hidden="true">◷</span><span><strong>School updates</strong><small>Read notices and announcements</small></span><span aria-hidden="true">→</span></a></section>
+    <section id="child-attendance" class="parent-detail-panel parent-attendance-summary"><div class="parent-panel-heading"><div><p class="eyebrow">ATTENDANCE</p><h2>Every school day matters</h2></div><a href="/parent/dashboard?view=learning&amp;child_id={{$selected}}#child-attendance">Full history →</a></div><div data-parent-attendance-summary><p role="status">Loading attendance summary…</p></div><p class="parent-fine-print">Attendance is available independently of fee clearance.</p></section>
+    <aside class="parent-detail-panel parent-help-card"><p class="eyebrow">HERE TO HELP</p><h2>Keep your family details up to date</h2><p>For an incorrect child link or a missing school record, contact the school office. Never share your password.</p><a href="/parent/settings">Manage your account →</a></aside>
+  </div>
+  {{end}}
+  {{else}}
+  <section class="parent-detail-panel parent-empty"><p class="eyebrow">LET’S GET YOU CONNECTED</p><h2>Your account is ready</h2><p>No children have been linked yet. Contact the school office to verify your relationship and link existing student records.</p><p>Only authorised school staff can create student records and manage family links.</p><a class="button" href="/parent/settings">Check account details →</a></section>
+  {{end}}
+</div>
+{{end}}

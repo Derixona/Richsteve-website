@@ -249,6 +249,15 @@ func (h *PageHandler) render(w http.ResponseWriter, r *http.Request, files []str
 		}
 	}
 
+	if role, _ := middleware.RoleFromContext(r); role == "teacher" {
+		var count int
+		if id, ok := teacherIDFromRequest(h.DB, r); ok {
+			if err := h.DB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM class_teacher_assignments WHERE teacher_id=$1", id).Scan(&count); err != nil {
+				count = 0
+			}
+		}
+		data["IsClassTeacher"] = count > 0
+	}
 	if renderPortalPage(w, r, data) {
 		return
 	}
@@ -323,10 +332,7 @@ func (h *PageHandler) Home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) ApplyPage(w http.ResponseWriter, r *http.Request) {
-	data := h.registrationPanelData()
-	data["Title"] = "Apply to Richsteve Academy"
-	w.Header().Set("Cache-Control", "no-store")
-	h.render(w, r, nil, "home", data)
+	h.render(w, r, nil, "apply", map[string]interface{}{"Title": "Parent Registration"})
 }
 
 func (h *PageHandler) PublicPage(title string) http.HandlerFunc {
@@ -467,18 +473,7 @@ func (h *PageHandler) registrationPanelData() map[string]interface{} {
 // the two public pages share one look without either needing the dashboard
 // shell.
 func (h *PageHandler) RegisterPage(w http.ResponseWriter, r *http.Request) {
-	// This page reflects a setting the school office can change at any moment,
-	// and it was served with no caching directive at all -- which leaves a
-	// browser free to reuse a heuristically-cached copy. That is the other half
-	// of the "I opened registration and the page still says it is closed"
-	// report: even once the page reads the database correctly, a cached copy can
-	// keep showing the old answer, and an ordinary refresh is not guaranteed to
-	// replace it. no-store keeps the state on the server, where it belongs.
-	w.Header().Set("Cache-Control", "no-store")
-
-	data := h.registrationPanelData()
-	data["Title"] = "Student Registration"
-	h.render(w, r, nil, "register", data)
+	h.ApplyPage(w, r)
 }
 
 // pendingApprovalCountQuery counts the payments waiting for the main admin's
@@ -933,7 +928,7 @@ func (h *PageHandler) Registration(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) Onboard(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, nil, "", map[string]interface{}{"Title": "Onboard", "Role": "admin", "UserName": "Admin"})
+	h.render(w, r, nil, "", map[string]interface{}{"Title": "Teacher onboarding", "Role": "admin", "UserName": "Admin"})
 }
 
 func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
@@ -970,7 +965,7 @@ func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/students.html"}, "dashboard-layout", map[string]interface{}{
-		"Title": "Students", "Role": "admin", "UserName": "Admin", "Students": students,
+		"Title": "Students", "Role": portalRoleForRequest(r), "UserName": "Admin", "Students": students,
 		"FirstLoginPending": firstLoginPending, "MaleCount": maleCount, "FemaleCount": femaleCount,
 	})
 }
@@ -1162,7 +1157,7 @@ func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
 		writePageError(w, http.StatusInternalServerError, "Database error: error iterating parents", err)
 		return
 	}
-	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"}, "dashboard-layout", map[string]interface{}{"Title": "Parents", "Role": "admin", "UserName": "Admin", "Parents": parents})
+	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/parents.html"}, "dashboard-layout", map[string]interface{}{"Title": "Parents", "Role": portalRoleForRequest(r), "UserName": "Admin", "Parents": parents})
 }
 
 // adminPaymentRow is one line of the office's payment list.
@@ -1331,7 +1326,7 @@ func (h *PageHandler) AdminStaffDashboard(w http.ResponseWriter, r *http.Request
 // /registration/{id}/approve now; the office's intake page is Pending
 // Registrations. See the route table in main.go.
 func (h *PageHandler) AdminStaffAddParent(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin-staff/add-parent.html"}, "dashboard-layout", map[string]interface{}{"Title": "Add Parent", "Role": "staff", "UserName": "Admin Staff"})
+	http.Redirect(w, r, "/admin-staff/parents", http.StatusSeeOther)
 }
 
 // AdminStaffResultEntry is the single result REVIEW workspace for admin staff:
@@ -1353,13 +1348,11 @@ func (h *PageHandler) AdminStaffResultEntry(w http.ResponseWriter, r *http.Reque
 // staff see the same page: both are trusted to admit a student, and the
 // approve/reject endpoints behind it accept either role.
 func (h *PageHandler) PendingStudents(w http.ResponseWriter, r *http.Request) {
-	role := "admin"
-	userName := "Administrator"
-	if r.URL.Path == "/admin-staff/pending-students" {
-		role = "staff"
-		userName = "Admin Staff"
+	prefix := "/admin"
+	if role, _ := middleware.RoleFromContext(r); role == "staff" {
+		prefix = "/admin-staff"
 	}
-	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/pending-students.html"}, "dashboard-layout", map[string]interface{}{"Title": "Pending Registrations", "Role": role, "UserName": userName})
+	http.Redirect(w, r, prefix+"/students", http.StatusSeeOther)
 }
 
 // currentStudent loads the authenticated student's own profile row using the
@@ -1790,8 +1783,7 @@ type childSummary struct {
 func (h *PageHandler) linkedChildren(parentID int) ([]childSummary, error) {
 	children := make([]childSummary, 0)
 	// Phase 23.1: Only verified relationships grant access to student records.
-	// We query with verification_status = 'verified', falling back to the
-	// pre-migration schema if the column does not exist yet.
+	// Missing verification schema is an error; never fall back to unverified links.
 	rows, err := h.DB.Query(`
 		SELECT s.id, s.full_name, s.reg_number, s.class, COALESCE(s.avatar_path, '')
 		FROM students s
@@ -1799,15 +1791,7 @@ func (h *PageHandler) linkedChildren(parentID int) ([]childSummary, error) {
 		WHERE pc.parent_id = $1 AND pc.verification_status = 'verified'
 		ORDER BY s.full_name
 	`, parentID)
-	if err != nil && (strings.Contains(err.Error(), "verification_status") || strings.Contains(err.Error(), "does not exist")) {
-		rows, err = h.DB.Query(`
-			SELECT s.id, s.full_name, s.reg_number, s.class, COALESCE(s.avatar_path, '')
-			FROM students s
-			JOIN parent_children pc ON s.id = pc.student_id
-			WHERE pc.parent_id = $1
-			ORDER BY s.full_name
-		`, parentID)
-	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -1885,30 +1869,9 @@ func (h *PageHandler) parentDashboardView(parent models.Parent, title string, re
 		}
 	}
 
-	// Real recent published results for the selected linked child -- replaces
-	// the previous hardcoded Mathematics/English rows.
-	type recentResultRow struct {
-		Subject, Grade string
-		TotalScore     float64
-	}
-	recentResults := make([]recentResultRow, 0)
-	if childID != 0 {
-		rows, err := h.DB.Query("SELECT subject, total_score, grade FROM results WHERE student_id = $1 AND is_published = TRUE ORDER BY id DESC LIMIT 5", childID)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var row recentResultRow
-			if err := rows.Scan(&row.Subject, &row.TotalScore, &row.Grade); err != nil {
-				return nil, err
-			}
-			recentResults = append(recentResults, row)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-	}
+	// No scores are embedded in the overview. The dedicated result endpoint
+	// applies publication and fee-clearance checks on every request.
+	recentResults := []interface{}{}
 
 	return map[string]interface{}{
 		"Title": title, "Role": "parent", "UserName": parent.FullName, "ParentName": parent.FullName,
@@ -1945,6 +1908,11 @@ func (h *PageHandler) renderParentDashboard(w http.ResponseWriter, r *http.Reque
 		if id, err := strconv.Atoi(raw); err == nil && id > 0 {
 			requestedChildID = id
 		}
+	}
+
+	if requestedChildID > 0 && !canAccessStudent(h.DB, r, strconv.Itoa(requestedChildID)) {
+		http.Error(w, "This child is not linked to your account.", http.StatusForbidden)
+		return
 	}
 
 	view, err := h.parentDashboardView(parent, title, requestedChildID)

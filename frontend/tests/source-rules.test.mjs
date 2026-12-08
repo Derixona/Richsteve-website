@@ -94,7 +94,8 @@ test('every sensitive form explicitly declares method="post" and an action attri
         for (const match of text.matchAll(/<form\b([^>]*)>/gi)) {
             formCount++;
             const attrs = match[1];
-            assert.match(attrs, /\bmethod\s*=\s*["']post["']/i, `${file}: <form> missing method="post"`);
+            const childFilterOnly = file.endsWith('dashboard-parent.html') && /action="\/parent\/dashboard"/.test(attrs) && /method="get"/.test(attrs);
+            if (!childFilterOnly) assert.match(attrs, /\bmethod\s*=\s*["']post["']/i, `${file}: <form> missing method="post"`);
             assert.match(attrs, /\baction\s*=\s*["'][^"']+["']/i, `${file}: <form> missing action attribute`);
         }
     }

@@ -83,20 +83,20 @@ func TestGetAllPaymentSendsBothStatesOfEveryPayment(t *testing.T) {
 			// received, and the only one that may reach Total Paid.
 			AddRow(1, testStudentID, "RCCU/2026/001", "JSS 1", "Ada Okoro", "Ada Okoro",
 				18000.0, 18000.0, 0.0, testDatePaid, true, "paystack",
-				models.PaymentStatusSuccess, models.PaymentApprovalApproved, testAdminID, testDatePaid).
+				models.PaymentStatusSuccess, models.PaymentApprovalApproved, testAdminID, testDatePaid, "REF", "Tuition", 1, 2, "2026/2027", "First Term").
 			// Settled and waiting on the office.
 			AddRow(2, testStudentID, "RCCU/2026/001", "JSS 1", "Ada Okoro", "Ada Okoro",
 				25000.0, 25000.0, 0.0, testDatePaid, true, "paystack",
-				models.PaymentStatusSuccess, models.PaymentApprovalPending, "", nil).
+				models.PaymentStatusSuccess, models.PaymentApprovalPending, "", nil, "REF", "Tuition", 1, 2, "2026/2027", "First Term").
 			// Settled and refused by the school. The gateway column still reads
 			// true; the fee stays outstanding.
 			AddRow(3, testStudentID, "RCCU/2026/001", "JSS 1", "Ada Okoro", "Ada Okoro",
 				9000.0, 9000.0, 0.0, testDatePaid, true, "paystack",
-				models.PaymentStatusSuccess, models.PaymentApprovalRejected, testAdminID, testDatePaid).
+				models.PaymentStatusSuccess, models.PaymentApprovalRejected, testAdminID, testDatePaid, "REF", "Tuition", 1, 2, "2026/2027", "First Term").
 			// Never settled at all.
 			AddRow(4, testStudentID, "RCCU/2026/001", "JSS 1", "Ada Okoro", "Ada Okoro",
 				12000.0, 12000.0, 0.0, testDatePaid, false, "paystack",
-				models.PaymentStatusFailed, models.PaymentApprovalPending, "", nil))
+				models.PaymentStatusFailed, models.PaymentApprovalPending, "", nil, "REF", "Tuition", 1, 2, "2026/2027", "First Term"))
 
 	req := httptest.NewRequest(http.MethodGet, "/payment/all", nil)
 	req = middleware.WithIdentity(req, strconv.Itoa(testStudentID), "student")
@@ -167,7 +167,7 @@ func allPaymentRowColumns() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "student_id", "student_reg_number", "student_class", "student_name",
 		"paid_by", "amount_paid", "fee_amount", "charge_amount", "date_paid", "payment_succeed", "payment_method",
-		"payment_status", "approval_status", "approved_by", "approved_at",
+		"payment_status", "approval_status", "approved_by", "approved_at", "payment_reference", "fee_type", "academic_session_id", "term_id", "academic_session", "term",
 	})
 }
 

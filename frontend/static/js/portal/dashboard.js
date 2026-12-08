@@ -42,8 +42,8 @@ function initTeacherAssignments(root) {
         try {
             const data = await request('/result/my-assignments');
             show(host, Table({
-                label: 'Teaching assignments', headers: ['Class', 'Subject', 'Action'],
-                rows: (data.assignments || []).map(item => [item.class_name, item.subject_name, el('a', { class: 'button', href: `/teacher/score-entry?class_id=${item.class_id}&subject_id=${item.subject_id}` }, 'Score Entry')]),
+                label: 'Teaching assignments', headers: ['Class', 'Subject'],
+                rows: (data.assignments || []).map(item => [item.class_name, item.subject_name]),
             }));
         } catch (error) {
             show(host, ErrorNotice([error.message, el('button', { class: 'secondary', type: 'button', onClick: load }, 'Try again')]));
@@ -53,10 +53,48 @@ function initTeacherAssignments(root) {
 }
 
 export function mount(container, page) {
+    // Keep bookmarks from the former all-in-one parent overview useful,
+    // including hash-only navigation while already on the overview.
+    if (page.Role === 'parent') {
+        const routeLegacySection = () => {
+            const url = new URL(window.location.href);
+            const legacyView = { '#parent-payments': 'payments', '#family-payment-history': 'payments', '#child-attendance': 'learning' }[url.hash];
+            if (!legacyView || url.searchParams.has('view')) return false;
+            url.pathname = '/parent/dashboard';
+            url.searchParams.set('view', legacyView);
+            if (Number(page.SelectedChildID) > 0) url.searchParams.set('child_id', page.SelectedChildID);
+            window.location.replace(url.pathname + url.search + url.hash);
+            return true;
+        };
+        if (routeLegacySection()) return;
+        window.addEventListener('hashchange', routeLegacySection);
+    }
     // As before, a status line at the top of the page takes focus so it is read out first.
     $('.notice[tabindex]', container)?.focus();
     initTeacherAttendance(container, page);
     initTeacherAssignments(container);
+    const familyPayments = $('[data-parent-payments]', container);
+    if (familyPayments && Number(page.SelectedChildID) > 0) {
+        import('./payments.js').then(m => {
+            m.mountMakePayment(familyPayments, page);
+            const history = $('[data-parent-payment-history]', container);
+            if (history) m.mountPaymentHistory(history, page);
+        }).catch(() => show(familyPayments, ErrorNotice('Unable to load payments. Please reload.')));
+    }
+    const summary = $('[data-parent-attendance-summary]', container);
+    if (summary && Number(page.SelectedChildID) > 0) {
+        const loadSummary = async () => {
+            show(summary, el('p', { role: 'status' }, 'Loading attendance summary…'));
+            try {
+                const data = await request(`/parent/child-attendance?child_id=${Number(page.SelectedChildID)}`);
+                const known = data.days_present + data.days_absent > 0;
+                show(summary, el('div', { class: 'parent-attendance-metrics' },
+                    [['Overall rate', known ? `${data.overall_rate ?? 0}%` : '—'], ['Days present', data.days_present ?? 0], ['Days absent', data.days_absent ?? 0]].map(([label, value]) => el('div', null, el('strong', null, value), el('span', null, label)))),
+                    el('p', { class: 'parent-fine-print' }, known ? 'Based on recorded attendance. Open full history for daily details.' : 'No present/absent records yet. Open full history for details.'));
+            } catch (error) { show(summary, ErrorNotice([error.message, el('button', { type: 'button', class: 'secondary', onClick: loadSummary }, 'Try again')])); }
+        };
+        loadSummary();
+    }
     const attendance = $('[data-child-attendance]', container);
     if (attendance) {
         import('./student-attendance.js').then(m => m.mountParentChildAttendance(attendance, page)).catch(() => {

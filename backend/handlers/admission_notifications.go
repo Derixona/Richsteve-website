@@ -244,7 +244,7 @@ func StartNotificationWorker(db *sql.DB) (stop func()) {
 // runNotificationPass does one sweep. A pass that fails is logged and the next
 // tick tries again, which also covers a server that restarted mid-delivery.
 func runNotificationPass(ctx context.Context, db *sql.DB) {
-	retryDueAdmissions(ctx, db)
+	// Student login emails are retired. Historical notification rows stay intact.
 	holdStaleOutboxMessages(ctx, db)
 	drainGuardianOutbox(ctx, db)
 }

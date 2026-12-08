@@ -812,81 +812,10 @@ func (h *ResultHandler) CompileResults(w http.ResponseWriter, r *http.Request) {
 // PublishResults publishes compiled results for a class.
 // STRICT SERVER-SIDE ENFORCEMENT: Only the assigned Class Teacher for this specific class may publish results.
 // Administrators and Admin Staff are strictly barred from direct publication.
+// PublishResults is retained as a refusal for old integrations. Publication
+// is possible only through TransitionWorkflow after a class-teacher submission.
 func (h *ResultHandler) PublishResults(w http.ResponseWriter, r *http.Request) {
-	role, _ := middleware.RoleFromContext(r)
-	if role == "admin" || role == "staff" {
-		writeJSONError(w, http.StatusForbidden, "Administrators and staff cannot directly publish results. Only the assigned class teacher may publish class results.")
-		return
-	}
-	if role != "teacher" {
-		writeJSONError(w, http.StatusForbidden, "Only the assigned class teacher may publish results")
-		return
-	}
-
-	teacherID, ok := teacherIDFromRequest(h.DB, r)
-	if !ok {
-		writeJSONError(w, http.StatusForbidden, "Only an authenticated teacher may publish results")
-		return
-	}
-	userID := strconv.Itoa(teacherID)
-
-	var req struct {
-		ClassID   int  `json:"class_id"`
-		SessionID int  `json:"session_id"`
-		TermID    int  `json:"term_id"`
-		NotifySMS bool `json:"notify_sms"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	if req.ClassID == 0 || req.SessionID == 0 || req.TermID == 0 {
-		writeJSONError(w, http.StatusBadRequest, "All fields are required")
-		return
-	}
-
-	// Verify teacher is assigned as Class Teacher for this specific class
-	isClassTeacher, err := TeacherIsClassTeacher(h.DB, teacherID, req.ClassID)
-	if err != nil {
-		log.Printf("failed to verify class teacher assignment for teacher %d class %d: %v", teacherID, req.ClassID, err)
-		writeJSONError(w, http.StatusInternalServerError, "Could not verify class teacher assignment")
-		return
-	}
-	if !isClassTeacher {
-		writeJSONError(w, http.StatusForbidden, "You are not assigned as the class teacher for this class and cannot publish its results")
-		return
-	}
-
-	// Validate the relationship, not only the existence of the three IDs.
-	if _, _, _, err := h.resultContextNames(req.ClassID, req.SessionID, req.TermID); err != nil {
-		writeAcademicLookupError(w, err, "publish results: result context lookup")
-		return
-	}
-	// Publish results
-	if err := h.ResultService.PublishResults(req.ClassID, req.SessionID, req.TermID, userID); err != nil {
-		if errors.Is(err, services.ErrResultsIncomplete) || errors.Is(err, services.ErrNoSubjectsConfigured) {
-			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		log.Printf("publish results failed (class %d, session %d, term %d, by teacher %s): %v",
-			req.ClassID, req.SessionID, req.TermID, userID, err)
-		writeJSONError(w, http.StatusInternalServerError,
-			"Could not publish these results. Please try again.")
-		return
-	}
-
-	// Send notifications to students and parents.
-	if err := h.NotificationService.NotifyResultPublication(req.ClassID, req.SessionID, req.TermID, req.NotifySMS); err != nil {
-		log.Printf("Warning: Failed to send notifications: %v", err)
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message": "Results published successfully",
-	})
+	RetiredAcademicWrite(w, r)
 }
 
 // GetStudentResults retrieves all published results for a student.

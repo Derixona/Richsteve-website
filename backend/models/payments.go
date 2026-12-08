@@ -54,6 +54,8 @@ const (
 )
 
 type Payment struct {
+	AcademicSession  string  `json:"academic_session"`
+	Term             string  `json:"term"`
 	ID               int     `json:"id" db:"id"`
 	StudentID        int     `json:"student_id" db:"student_id"`
 	StudentRegNumber string  `json:"student_reg_number" db:"student_reg_number"`

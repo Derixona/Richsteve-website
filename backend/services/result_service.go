@@ -285,6 +285,22 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 	}
 	defer tx.Rollback()
 
+	if err := rs.PublishResultsInTransaction(tx, classID, sessionID, termID, publishedBy); err != nil {
+		return err
+	}
+
+	// Commit transaction
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return nil
+}
+
+// PublishResultsInTransaction lets the office-review workflow hold its state
+// lock in the SAME transaction as publication, completion validation and ranks.
+func (rs *ResultService) PublishResultsInTransaction(tx *sql.Tx, classID, sessionID, termID int, publishedBy string) error {
+	var err error
 	// Verify completion first
 	complete, _, _, err := validateResultCompletion(tx, classID, sessionID, termID)
 	if err != nil {
@@ -359,11 +375,6 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 		}
 	}
 
-	// Commit transaction
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
 	return nil
 }
 
@@ -418,8 +429,9 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 	// the thing the student came for, and losing them because a remark could not
 	// be read would be the worse outcome.
 	remarks := map[string]string{}
+	teacherRemarks := map[string]string{}
 	remarkRows, err := rs.DB.Query(`
-		SELECT acs.name, t.name, rr.admin_remark
+		SELECT acs.name, t.name, rr.admin_remark, rr.teacher_remark
 		FROM result_remarks rr
 		JOIN academic_sessions acs ON acs.id = rr.session_id
 		JOIN terms t ON t.id = rr.term_id
@@ -429,12 +441,13 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 		log.Printf("Warning: could not load admin remarks for student %d: %v", studentID, err)
 	} else {
 		for remarkRows.Next() {
-			var sessionName, termName, remark string
-			if err := remarkRows.Scan(&sessionName, &termName, &remark); err != nil {
+			var sessionName, termName, remark, teacherRemark string
+			if err := remarkRows.Scan(&sessionName, &termName, &remark, &teacherRemark); err != nil {
 				log.Printf("Warning: could not read an admin remark for student %d: %v", studentID, err)
 				continue
 			}
 			remarks[sessionName+"\x00"+termName] = remark
+			teacherRemarks[sessionName+"\x00"+termName] = teacherRemark
 		}
 		remarkRows.Close()
 	}
@@ -471,7 +484,8 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 			"subject_entries":  subjectEntries,
 			// Empty when the office has not written one for this term. The
 			// student's page shows nothing rather than a placeholder.
-			"admin_remark": remarks[session+"\x00"+term],
+			"admin_remark":   remarks[session+"\x00"+term],
+			"teacher_remark": teacherRemarks[session+"\x00"+term],
 		}
 		results = append(results, result)
 	}

@@ -906,9 +906,9 @@ func TestCompletingAResetChangesThePasswordAndEndsEverySession(t *testing.T) {
 	hash := &hashCapture{}
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE password_reset_tokens SET used_at = NOW\(\)`).WithArgs(hashResetToken(token)).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "role"}).AddRow("5", "student"))
-	mock.ExpectExec(`UPDATE students SET password_hashed = \$1, is_first_login = FALSE WHERE id = \$2`).WithArgs(hash, "5").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`DELETE FROM sessions WHERE user_id = \$1 AND role = \$2`).WithArgs("5", "student").WillReturnResult(sqlmock.NewResult(0, 2))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "role"}).AddRow("5", "teacher"))
+	mock.ExpectExec(`UPDATE teachers SET password_hashed = \$1, is_first_login = FALSE WHERE id = \$2`).WithArgs(hash, "5").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM sessions WHERE user_id = \$1 AND role = \$2`).WithArgs("5", "teacher").WillReturnResult(sqlmock.NewResult(0, 2))
 	mock.ExpectCommit()
 	rec := httptest.NewRecorder()
 	NewPasswordResetHandler(db).CompleteReset(rec, completeRequest(`{"token":"`+token+`","new_password":"a-new-password"}`))
@@ -1185,8 +1185,6 @@ func TestAdmissionLinkNeverGoesThroughTheParentFanOut(t *testing.T) {
 	handler, mock := newMockedRegistrationHandler(t)
 	expectPendingApplication(mock, 11, "ada@example.com")
 	expectApprovalCommitted(mock, 11)
-	expectDeliveryStarted(mock, 11, "ada@example.com", &hashCapture{})
-	expectDeliverySucceeded(mock, 11)
 	if rec := approveRequest(handler, "11"); rec.Code != http.StatusOK {
 		t.Fatalf("got %d", rec.Code)
 	}
@@ -1222,11 +1220,11 @@ func TestActivationSetsThePasswordAndConsumesTheToken(t *testing.T) {
 	mock.ExpectExec(`UPDATE parents SET status = 'active'`).WithArgs("5").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	rec := httptest.NewRecorder()
-	NewAccountActivationHandler(db).CompleteActivation(rec, activateRequest(`{"token":"`+token+`","new_password":"a-new-password"}`))
+	NewAccountActivationHandler(db).CompleteActivation(rec, activateRequest(`{"token":"`+token+`","new_password":"Parent!New2026"}`))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
 	}
-	if !helpers.CheckPasswordMatch(hash.hash, "a-new-password") {
+	if !helpers.CheckPasswordMatch(hash.hash, "Parent!New2026") {
 		t.Fatal("the stored hash is not of the chosen password")
 	}
 }
@@ -1247,8 +1245,8 @@ func TestActivationRefusesBadTokensIdentically(t *testing.T) {
 func TestActivationCannotOverwriteAnAccountInUse(t *testing.T) {
 	db, mock := mockDB(t)
 	mock.ExpectBegin()
-	mock.ExpectQuery(`UPDATE account_activation_tokens`).WillReturnRows(sqlmock.NewRows([]string{"user_id", "role"}).AddRow("5", "student"))
-	mock.ExpectExec(`UPDATE students SET password_hashed`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`UPDATE account_activation_tokens`).WillReturnRows(sqlmock.NewRows([]string{"user_id", "role"}).AddRow("5", "teacher"))
+	mock.ExpectExec(`UPDATE teachers SET password_hashed`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 	rec := httptest.NewRecorder()
 	NewAccountActivationHandler(db).CompleteActivation(rec, activateRequest(`{"token":"t","new_password":"a-new-password"}`))

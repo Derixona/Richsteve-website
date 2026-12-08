@@ -208,8 +208,8 @@ func TestGetStudentResultsAttachesEachRemarkToItsOwnTerm(t *testing.T) {
 	// A remark written for First Term only.
 	mock.ExpectQuery("FROM result_remarks rr").
 		WithArgs(remarkTestStudentID).
-		WillReturnRows(sqlmock.NewRows([]string{"name", "name", "admin_remark"}).
-			AddRow(remarkTestSessionName, "First Term", "A hard-working term."))
+		WillReturnRows(sqlmock.NewRows([]string{"name", "name", "admin_remark", "teacher_remark"}).
+			AddRow(remarkTestSessionName, "First Term", "A hard-working term.", "Keep reading daily."))
 
 	rows, err := service.GetStudentResults(remarkTestStudentID)
 	if err != nil {
@@ -221,6 +221,9 @@ func TestGetStudentResultsAttachesEachRemarkToItsOwnTerm(t *testing.T) {
 
 	if rows[0]["subject_position"] != 2 || rows[0]["subject_entries"] != 24 || rows[1]["subject_position"] != 4 {
 		t.Fatalf("subject standings missing from published response: %+v", rows)
+	}
+	if rows[0]["teacher_remark"] != "Keep reading daily." || rows[1]["teacher_remark"] != "" {
+		t.Fatal("Individual teacher remark did not stay in its term")
 	}
 	byTerm := map[string]string{}
 	for _, row := range rows {

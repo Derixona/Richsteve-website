@@ -43,7 +43,7 @@ const pageScripts = {
     home: () => import('./components/royalty.js').then(m => m.initRoyalty($('.royalty-showcase-section'))),
     gallery: () => import('./components/gallery.js').then(m => m.initGallery($('.coverflow-cinema-container'))),
     login: () => import('./public/login.js').then(m => m.init()),
-    apply: () => import('./public/registration.js').then(m => m.init()),
+    apply: () => import('./public/parent-registration.js').then(m => m.init()),
     feedback: () => import('./public/feedback.js').then(m => m.init()),
     'forgot-password': () => import('./public/password-recovery.js').then(m => m.initForgot()),
     'reset-password': () => import('./public/password-recovery.js').then(m => m.initTokenForm()),

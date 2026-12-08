@@ -168,6 +168,14 @@ func TestProtectedRoutesEnforceTheRoleServerSide(t *testing.T) {
 				// No session: the auth middleware refuses before any handler or
 				// role check runs.
 				assertGuardRefusal(t, rec, http.StatusUnauthorized, "Unauthorized")
+			case route.caller == "student":
+				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "retired") {
+					t.Fatalf("legacy student was not blocked: %d %s", rec.Code, rec.Body.String())
+				}
+			case strings.HasPrefix(route.path, "/student/dashboard") || route.path == "/result/my-results":
+				if rec.Code != http.StatusGone {
+					t.Fatalf("retired endpoint answered %d", rec.Code)
+				}
 			case permitted:
 				// The guard admitted this caller. What answers next is the
 				// handler, over a database with nothing queued for it.
@@ -365,6 +373,10 @@ func requestAs(t *testing.T, path, role string) *httptest.ResponseRecorder {
 		mock.ExpectQuery(`FROM sessions WHERE token = \$1`).
 			WithArgs(token).
 			WillReturnRows(sqlmock.NewRows([]string{"expires_at"}).AddRow(time.Now().Add(time.Hour)))
+	}
+
+	if role == "parent" {
+		mock.ExpectQuery(`SELECT is_active AND status = 'active' FROM parents`).WithArgs(roleID(role)).WillReturnRows(sqlmock.NewRows([]string{"active"}).AddRow(true))
 	}
 
 	rec := httptest.NewRecorder()

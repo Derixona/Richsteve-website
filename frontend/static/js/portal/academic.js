@@ -2,23 +2,11 @@
 import { el, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
 import { ErrorNotice, Field, Notice } from '../core/ui.js';
-import { actionButton, createActionButton } from '../components/action-button.js';
+import { createActionButton } from '../components/action-button.js';
 
 const contents = place;
 const banner = (title, text, actions) => el('div', { class: 'section-header-banner' }, el('div', null, el('h2', null, title), el('p', null, text)), actions || null);
 const today = () => new Date().toISOString().split('T')[0];
-
-/** A small dialog over the page; Escape and the backdrop close it. */
-function overlay(modalClass, labelledBy, build) {
-    const close = () => { backdrop.remove(); document.removeEventListener('keydown', onEscape); };
-    const onEscape = event => { if (event.key === 'Escape') close(); };
-    const box = el('div', { class: modalClass, role: 'dialog', 'aria-labelledby': labelledBy, onClick: event => event.stopPropagation() });
-    const backdrop = el('div', { class: 'attendance-modal-backdrop', onClick: close }, box);
-    build(box, close);
-    (document.querySelector('.stack') || document.body).append(backdrop);
-    document.addEventListener('keydown', onEscape);
-    return { box, close };
-}
 
 export function mountTeacherMyClass(container) {
     let search = '', data = null;
@@ -34,7 +22,7 @@ export function mountTeacherMyClass(container) {
                 el('td', null, s.class),
                 el('td', null, s.gender || '—'),
                 el('td', null, el('span', { class: `status-badge status-${s.status}` }, s.status)),
-                el('td', null, el('a', { href: '/teacher/score-entry', class: 'table-action-link' }, 'Enter Scores')))));
+                el('td', null, el('a', { href: '/teacher/score-entry', class: 'table-action-link' }, 'Prepare result')))));
     }
     show(container, el('p', { role: 'status' }, 'Loading your assigned class roster…'));
     request('/teacher/my-class').then(result => {
@@ -42,7 +30,7 @@ export function mountTeacherMyClass(container) {
         if (!data) { show(container, Notice('You are not currently assigned as a Class Teacher.')); return; }
         show(container, el('div', { class: 'stack' },
             banner(`MY CLASS — ${data.class_name}`, `${data.student_count} registered active students under your care.`,
-                el('div', { class: 'header-actions' }, el('a', { href: '/teacher/attendance', class: 'secondary-action-btn' }, 'Record Attendance →'), el('a', { href: '/teacher/ca-review', class: 'secondary-action-btn' }, 'Class CA Review →'))),
+                el('div', { class: 'header-actions' }, el('a', { href: '/teacher/attendance', class: 'secondary-action-btn' }, 'Record Attendance →'), el('a', { href: '/teacher/score-entry', class: 'secondary-action-btn' }, 'Prepare class results →'))),
             el('section', { class: 'card' },
                 el('div', { class: 'search-filter-row' }, Field('Search Students', el('input', { type: 'search', placeholder: 'Filter by name or registration number…', onInput: e => { search = e.target.value; paintRows(); } }))),
                 el('div', { class: 'table-scroll' }, el('table', { class: 'roster-table', 'aria-label': `Students in ${data.class_name}` },
@@ -193,114 +181,5 @@ export function mountTeacherAttendance(container) {
 // mount stays only so old links/bookmarks to the CA page land somewhere
 // useful instead of a dead end. (The former per-student CA modal duplicated
 // the score sheet and let teachers file marks outside the batch save path.)
-export function mountTeacherCA(container) {
-    show(container, el('div', { class: 'stack' },
-        banner('CONTINUOUS ASSESSMENT (CA)', 'CA marks are entered on the Score Entry page, for your assigned class and subject only.'),
-        el('section', { class: 'card' },
-            el('p', null, 'Open Score Entry, choose your assigned class and subject, and enter the CA marks. Saves are confirmed by the school server before they count.'),
-            el('div', { class: 'form-submit-row', style: { marginTop: '20px' } }, el('a', { href: '/teacher/score-entry', class: 'primary-gold-btn' }, 'Go to Score Entry →')))));
-}
-
-export function mountTeacherCAReview(container) {
-    let categories = [], selected = '', className = '', loading = true;
-    const headline = el('h2', null, 'CLASS CA REVIEW — My Class');
-    const errorHost = contents(), tabs = el('div', { class: 'subject-category-tabs', role: 'tablist' }), card = el('section', { class: 'card' });
-    function paint() {
-        headline.textContent = `CLASS CA REVIEW — ${className || 'My Class'}`;
-        show(tabs, categories.map(cat => el('button', { type: 'button', role: 'tab', 'aria-selected': String(selected === cat.subject_name), class: `subject-tab ${selected === cat.subject_name ? 'active' : ''}`, onClick: () => { selected = cat.subject_name; paint(); } }, cat.subject_name)));
-        const active = categories.find(c => c.subject_name === selected);
-        show(card, el('h3', null, `${className} — ${selected}`),
-            loading ? el('p', { role: 'status' }, `Loading CA records for ${selected}…`) : !active || active.records.length === 0 ? el('p', null, 'No student records found for this subject.')
-                : el('div', { class: 'table-scroll' }, el('table', { class: 'ca-review-table', 'aria-label': `CA records for ${selected}` },
-                    el('thead', null, el('tr', null, ['Student Name', 'Reg Number', 'CA Score', 'Exam Score', 'Total', 'Grade', 'Entered By', 'Action'].map(h => el('th', null, h)))),
-                    el('tbody', null, active.records.map(rec => el('tr', null,
-                        el('td', null, el('strong', null, rec.full_name)), el('td', null, el('code', null, rec.reg_number)), el('td', null, el('strong', null, rec.ca_score)),
-                        el('td', null, rec.exam_score || '—'), el('td', null, rec.total_score || '—'), el('td', null, el('span', { class: 'grade-badge' }, rec.grade || '—')), el('td', null, rec.entered_by),
-                        el('td', null, el('a', { href: '/teacher/score-entry', class: 'send-to-result-link' }, 'Open Score Entry →'))))))));
-    }
-    show(container, el('div', { class: 'stack' },
-        el('div', { class: 'section-header-banner' }, el('div', null, headline, el('p', null, 'Continuous assessment marks by subject. Class teachers see every subject in their class; subject teachers see only the subjects they are assigned to teach.'))),
-        errorHost, tabs, card));
-    paint();
-    request('/teacher/ca/class-review').then(result => {
-        className = result.class_name;
-        categories = result.categories || [];
-        if (categories.length) selected = categories[0].subject_name;
-    }).catch(error => show(errorHost, ErrorNotice(error.message || 'Failed to load class CA review'))).finally(() => { loading = false; paint(); });
-}
-
-// Result preparation is score entry plus publication, both on their own pages:
-// assigned subject teachers enter CA and exam marks on Score Entry (a class
-// teacher assigned a subject enters that subject's marks there too), the
-// class teacher reviews the CA sheet under Class CA Review, then publishes.
-// This mount replaces a former stub that fetched nothing and only linked
-// onward; it now says so plainly and links to the real steps.
-export function mountTeacherResultPrep(container) {
-    show(container, el('div', { class: 'stack' },
-        banner('RESULT PREPARATION', 'Marks are entered by assigned subject teachers on Score Entry; check the CA sheet, then publish.'),
-        el('section', { class: 'card' },
-            el('h3', null, 'Prepare your class results'),
-            el('p', null, 'Each subject\'s assigned teacher enters its CA and exam marks on Score Entry — including you, for any subject you are assigned to teach. As class teacher, review all marks under Class CA Review and publish when the sheet is complete. Nothing is visible to students or parents until you publish.'),
-            el('div', { class: 'form-submit-row', style: { marginTop: '20px' } },
-                el('a', { href: '/teacher/score-entry', class: 'primary-gold-btn' }, 'Open Score Entry →'),
-                el('a', { href: '/teacher/ca-review', class: 'secondary-action-btn' }, 'Review Class CA →'),
-                el('a', { href: '/teacher/publish-results', class: 'secondary-action-btn' }, 'Publish Results →')))));
-}
-
-export function mountTeacherPublishResults(container) {
-    let classID = 0, className = '', sessionID = 0, termID = 0, sessionName = '', termName = '', notifySMS = false, publishing = false;
-    const noticeHost = contents(), checklist = el('ul', { class: 'requirements-checklist', style: { margin: '16px 0' } }), subtitle = el('p'), publishHost = el('div', { class: 'form-submit-row' });
-    const setNotice = (message, error) => show(noticeHost, error ? ErrorNotice(error) : null, message ? Notice(message) : null);
-    const item = (...children) => el('li', null, el('span', { class: 'check-icon', 'aria-hidden': 'true' }, '✓'), ' ', ...children);
-    const plainItem = (...children) => el('li', null, ...children);
-    function paint() {
-        subtitle.textContent = `Authorize and release official term results for ${className || 'your assigned class'}.`;
-        show(checklist,
-            item('Assigned Class: ', el('strong', null, className || 'Loading…')),
-            item('Academic Session: ', el('strong', null, sessionName || 'Loading…')),
-            item('Academic Term: ', el('strong', null, termName || 'Loading…')),
-            plainItem('Before publishing, check Class CA Review for your class and confirm every subject\'s CA and exam marks are entered on Score Entry by its assigned teacher. Publishing cannot be undone from here.'));
-        show(publishHost, createActionButton({ type: 'button', className: 'primary-gold-btn', text: `Publish Results for ${className}`, disabled: publishing || !classID || !sessionID || !termID, onClick: askToPublish }));
-    }
-    function askToPublish() {
-        overlay('attendance-day-modal confirmation-modal', 'confirm-modal-title', (box, close) => {
-            const yes = createActionButton({ type: 'button', className: 'primary-gold-btn', text: 'Yes, Publish Results Now', onClick: publish });
-            actionButton(yes);
-            async function publish() {
-                if (publishing || !classID || !sessionID || !termID) return;
-                publishing = true;
-                yes.disabled = true;
-                setNotice();
-                try {
-                    await request('/result/publish', 'POST', { class_id: classID, session_id: sessionID, term_id: termID, notify_sms: notifySMS });
-                    setNotice(`Results for ${className} (${sessionName} · ${termName}) published successfully!`);
-                } catch (error) {
-                    setNotice('', error.message || 'Failed to publish results');
-                }
-                publishing = false;
-                close();
-            }
-            box.append(
-                el('div', { class: 'day-modal-header' }, el('h4', { id: 'confirm-modal-title' }, 'Confirm Result Publication'), el('button', { type: 'button', class: 'day-modal-close', 'aria-label': 'Close', onClick: close }, '✕')),
-                el('div', { class: 'day-modal-body' },
-                    el('p', null, 'Are you sure you want to publish the official results for ', el('strong', null, className), ` (${sessionName} · ${termName})?`),
-                    el('p', { style: { color: '#b91c1c', fontSize: '0.88rem' } }, 'Published results will immediately become visible to eligible students and parents.'),
-                    el('div', { class: 'modal-actions', style: { display: 'flex', gap: '12px', marginTop: '20px' } }, yes, el('button', { type: 'button', class: 'secondary', onClick: close }, 'Cancel'))));
-        });
-    }
-    show(container, el('div', { class: 'stack' },
-        el('div', { class: 'section-header-banner' }, el('div', null, el('h2', null, 'PUBLISH CLASS RESULTS'), subtitle)),
-        noticeHost,
-        el('section', { class: 'card' },
-            el('h3', null, 'Publication Verification Checklist'),
-            checklist,
-            el('div', { class: 'sms-notify-checkbox', style: { margin: '18px 0' } }, el('label', null, el('input', { type: 'checkbox', onChange: e => { notifySMS = e.target.checked; } }), el('span', null, ' Send SMS text alert to parents upon publication'))),
-            publishHost)));
-    paint();
-    request('/teacher/my-class').then(result => { classID = result.class_id; className = result.class_name; paint(); }).catch(error => setNotice('', error.message || 'You must be a Class Teacher to publish results'));
-    request('/academic/current').then(result => {
-        if (result.session) { sessionID = result.session.id; sessionName = result.session.name; }
-        if (result.term) { termID = result.term.id; termName = result.term.name; }
-        paint();
-    }).catch(error => setNotice('', error.message));
-}
+// Old assessment bookmarks share the class-teacher-only workflow.
+export { mount as mountTeacherCA, mount as mountTeacherCAReview, mount as mountTeacherResultPrep, mount as mountTeacherPublishResults } from './class-results.js';

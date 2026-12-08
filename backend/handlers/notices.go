@@ -173,6 +173,13 @@ func (h *NoticeHandler) CreateNotice(w http.ResponseWriter, r *http.Request) {
 		req.Audience = "all"
 	}
 
+	switch req.Audience {
+	case "all", "students", "parents", "teachers", "staff":
+	default:
+		writeJSONError(w, 400, "Select an authorised notice audience")
+		return
+	}
+
 	// Resolve author name & role label
 	authorName := "Faculty Member"
 	authorRoleLabel := "Teacher"

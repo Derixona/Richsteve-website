@@ -1,3 +1,4 @@
+import { openStudentRecordImport, openParentIdentityAction } from './family-office.js';
 /** Teacher onboarding, the student/teacher/parent directories and their detail dialogs. */
 import { el, frag, region, show, asset, place } from '../core/dom.js';
 import { request } from '../core/api.js';
@@ -19,41 +20,14 @@ export function csvCell(value) {
     return '"' + (/^[=+@\-\t\r\n]/.test(text) ? "'" : '') + text.replaceAll('"', '""') + '"';
 }
 
-/**
- * Parent accounts come out of the admission record: the office creates one once it has
- * verified the guardian's relationship. If that email already has an account, the child
- * is linked and its login is left alone.
- */
-function GuardianAccountAction({ fullName, email, phone, regNumber }) {
-    const slot = place();
-    let verified = false, busy = false;
-    const button = el('button', { class: 'secondary', type: 'button', disabled: true, onClick: create }, `Create or link parent account for ${email}`);
-    const paint = () => { button.disabled = !verified || busy; };
-    async function create() {
-        busy = true;
-        button.textContent = 'Sending…';
-        paint();
-        show(slot);
-        try {
-            const result = await request('/parent/register', 'POST', { full_name: fullName, email, phone_number: phone, child_reg_number: regNumber });
-            // Not reloading the record: the message may be the only sign the activation email failed.
-            show(slot, Notice(result.message));
-        } catch (error) {
-            show(slot, ErrorNotice(error.message));
-        }
-        busy = false;
-        button.textContent = `Create or link parent account for ${email}`;
-        paint();
-    }
-    return el('div', { style: { marginTop: '16px' } }, el('h4', null, 'Parent Portal Access'), slot,
-        el('label', { class: 'check' }, el('input', { type: 'checkbox', onChange: e => { verified = e.target.checked; paint(); } }), el('span', null, "I have verified that this person is the student's parent or guardian.")),
-        button);
+function GuardianAccountAction() {
+    return el('p', null, 'Parents register their own accounts. Use the Parent directory to verify identity and link this student to an existing parent.');
 }
 
 export function mountAccountRegistration(container, page) {
     const slot = place();
     const button = el('button', { type: 'submit' }, 'Register Teacher');
-    const roleSelect = el('select', { name: 'employee_role', value: 'Subject Teacher', onChange: () => paintClassField() }, el('option', null, 'Class Teacher'), el('option', null, 'Subject Teacher'), el('option', null, 'Admin Staff'));
+    const roleSelect = el('select', { name: 'employee_role', value: 'Subject Teacher', onChange: () => paintClassField() }, el('option', null, 'Class Teacher'), el('option', null, 'Subject Teacher'));
     const classSelect = el('select', { name: 'class_id' }, el('option', { value: '' }, 'Select class'));
     const classState = place();
     const classField = Field('Class to lead (Class Teacher only)', classSelect, 'The class this teacher will lead. Class Teacher privileges start once a class is chosen.');
@@ -95,7 +69,7 @@ export function mountAccountRegistration(container, page) {
         try {
             const result = await request('/teacher/register', 'POST', payload);
             show(slot, Notice(result.message));
-            form.reset();
+            form.reset(); paintClassField();
         } catch (error) {
             show(slot, ErrorNotice(error.message));
         }
@@ -104,14 +78,14 @@ export function mountAccountRegistration(container, page) {
         button.textContent = 'Register Teacher';
     } }, fieldset);
     show(container, el('div', { class: 'split' },
-        el('section', { class: 'card' }, el('h2', null, 'Register a Teacher'), slot, form),
+        el('section', { class: 'card' }, el('h2', null, 'Teacher onboarding'), slot, form),
         el('aside', { class: 'notice' },
             el('h2', null, 'Account guidance'),
             el('p', null, 'Teachers are onboarded by the school administrator.'),
-            el('p', null, 'Students apply through the public admissions form.'),
-            el('p', null, 'Parent/Guardian accounts are created through the student admission process and activated after the required verification.'),
-            el('p', null, 'No password is chosen or sent. Each new account owner receives a single-use activation link at their own email address, and chooses their own password. Subject assignments are managed from the Teachers page after registration.'),
-            el('a', { href: page.Role === 'staff' ? '/admin-staff/pending-students' : '/admin/pending-students' }, 'Review pending applications →'))));
+            el('p', null, 'Admin and adminStaff add or import student records from the Students directory.'),
+            el('p', null, 'Parents register and sign in without approval. Only the school office manages verified child relationships from the Parents directory.'),
+            el('p', null, 'No password is chosen or sent. Each new teacher receives a single-use activation link at their own email address, and chooses their own password. Subject assignments are managed from the Teachers page after registration.'),
+            el('a', { href: '/admin/teachers' }, 'Manage teacher assignments →'))));
 }
 
 function StudentCard(student, onViewDetails) {
@@ -346,7 +320,7 @@ function Assignments(teacher) {
 function RoleChange(teacher, onSaved) {
     const slot = place();
     const classState = place();
-    const roleSelect = el('select', { name: 'employee_role', value: teacher.employee_role || 'Subject Teacher', onChange: () => paint() }, el('option', null, 'Class Teacher'), el('option', null, 'Subject Teacher'), el('option', null, 'Admin Staff'));
+    const roleSelect = el('select', { name: 'employee_role', value: teacher.employee_role || 'Subject Teacher', onChange: () => paint() }, el('option', null, 'Class Teacher'), el('option', null, 'Subject Teacher'));
     const classSelect = el('select', { name: 'class_id' }, el('option', { value: '' }, 'Select class'));
     const classField = Field('Class to lead', classSelect, 'Required when the new role is Class Teacher.');
     function paint() { classField.hidden = roleSelect.value !== 'Class Teacher'; }
@@ -473,15 +447,17 @@ export function mountDirectory(container, page, kind) {
             children: [
                 el('p', null, el('strong', null, person.full_name), ` · ${person.email}`),
                 el('p', null, kind === 'student' ? 'This deactivates the student and revokes portal access. Academic and payment history is preserved.'
-                    : kind === 'parent' ? 'This deletes the parent account and its child links, and revokes its sessions. Student records are preserved.'
+                    : kind === 'parent' ? 'This deactivates the parent account and revokes its sessions. Family links, audit history and student records are preserved.'
                         : 'This deletes the employee account and revokes its sessions. Existing result records are preserved.'),
                 slot, el('div', { class: 'actions' }, yes, no)],
         });
     }
     const personActions = person => el('div', { class: 'actions' },
         el('button', { class: 'secondary', type: 'button', onClick: () => openDetail(person) }, 'View details'),
-        el('button', { class: 'secondary', type: 'button', onClick: () => resendActivation(person) }, 'Resend activation'),
-        el('button', { class: 'secondary', type: 'button', onClick: () => confirmDelete(person) }, 'Delete'));
+        kind === 'teacher' ? el('button', { class: 'secondary', type: 'button', onClick: () => resendActivation(person) }, 'Resend activation') : null,
+        kind === 'parent' && person.status === 'pending_activation' ? el('button', { class: 'secondary', type: 'button', onClick: () => openParentIdentityAction(person, false, () => resource.reload()) }, 'Verify identity') : null,
+        kind === 'parent' && person.status === 'active' ? el('button', { class: 'secondary', type: 'button', onClick: () => openParentIdentityAction(person, true, () => resource.reload()) }, 'Account recovery') : null,
+        page.Role === 'admin' ? el('button', { class: 'secondary', type: 'button', onClick: () => confirmDelete(person) }, kind === 'parent' ? 'Deactivate' : 'Delete') : null);
     function openDetail(person) {
         if (kind !== 'student') { openPersonDetail(kind, person, page.Role); return; }
         openStudentHistory({
@@ -526,7 +502,7 @@ export function mountDirectory(container, page, kind) {
     }
     show(container, el('div', { class: 'stack' }, noticeSlot, el('section', { class: 'card' },
         el('h2', null, kind === 'teacher' ? 'Teaching team' : kind === 'student' ? 'Active student directory' : 'Parent directory'),
-        el('div', { class: 'actions' }, refresh, kind === 'teacher' ? el('a', { class: 'button', href: '/admin/onboard' }, 'Onboard') : null, exportButton),
+        el('div', { class: 'actions' }, refresh, kind === 'student' ? el('button', { type: 'button', onClick: () => openStudentRecordImport(() => resource.reload()) }, 'Add / import students') : null, kind === 'teacher' ? el('a', { class: 'button', href: '/admin/onboard' }, 'Onboard') : null, exportButton),
         el('div', { class: 'form-grid' },
             Field('Search directory', el('input', { type: 'search', placeholder: kind === 'student' ? 'Name or registration number' : 'Name, email or phone', onInput: e => { search = e.target.value; paintList(); } })),
             classSelect ? Field('Filter by class', classSelect) : null),

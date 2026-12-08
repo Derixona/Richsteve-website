@@ -88,16 +88,6 @@ func TestRecordRoutesAreRoleGuarded(t *testing.T) {
 		why       string
 	}{
 		{
-			route:     "/result/my-results",
-			wantRoles: []string{"student"},
-			why:       "resolves the caller's ID against students.id",
-		},
-		{
-			route:     "/result/my",
-			wantRoles: []string{"student"},
-			why:       "alias of /result/my-results and must not be the softer way in",
-		},
-		{
 			route:     "/result/child-results",
 			wantRoles: []string{"parent"},
 			why:       "serves a parent's linked children; a student reaching it could read a peer's results",
@@ -372,13 +362,13 @@ func TestResultWriteRoutesAreRoleGuarded(t *testing.T) {
 			// what makes it safe, and it is checked per subject inside the
 			// handler, so this guard alone never means "any teacher, any class".
 			route:     "/result/save-batch",
-			handler:   "resultHandler.SaveResultsBatch",
+			handler:   "handlers.RetiredAcademicWrite",
 			method:    "POST",
 			wantRoles: []string{"teacher"},
 		},
 		{
 			route:     "/result/save",
-			handler:   "resultHandler.SaveSubjectResults",
+			handler:   "handlers.RetiredAcademicWrite",
 			method:    "POST",
 			wantRoles: []string{"teacher"},
 		},
@@ -388,7 +378,7 @@ func TestResultWriteRoutesAreRoleGuarded(t *testing.T) {
 			// names and existing marks, so leaving it open to every role would
 			// expose a class's marks to anyone signed in.
 			route:     "/result/students-for-class",
-			handler:   "resultHandler.GetStudentsForClassAndSubject",
+			handler:   "handlers.RetiredAcademicWrite",
 			method:    "GET",
 			wantRoles: []string{"teacher"},
 		},

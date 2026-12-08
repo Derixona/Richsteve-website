@@ -30,11 +30,13 @@ export function checkoutURL(value) {
     return destination.href;
 }
 
-export function mountMakePayment(container) {
+export function mountMakePayment(container, family = {}) {
+    const childID = Number(family.SelectedChildID || 0);
+    const childName = family.ChildName || '';
     let busy = false, error = '', message = '';
     const noticeHost = contents(), balanceHost = contents();
     const verifyFieldset = el('fieldset', null, Field('Paystack reference', el('input', { name: 'reference', required: true })), el('button', { class: 'secondary', type: 'submit' }, 'Verify payment'));
-    const resource = createResource('/payment/outstanding', paint);
+    const resource = createResource(`/payment/outstanding${childID ? `?child_id=${childID}` : ''}`, paint);
     const paintNotices = () => show(noticeHost, message ? Notice(message) : null, error ? ErrorNotice(error) : null);
     function setBusy(next) { busy = next; verifyFieldset.disabled = busy; paint(); }
 
@@ -59,11 +61,12 @@ export function mountMakePayment(container) {
         error = '';
         paintNotices();
         const slot = place();
+        const billingEmail = el('input', { type: 'email', autocomplete: 'email', placeholder: 'receipt@example.com' });
         const yes = el('button', { type: 'button', onClick: pay }, 'Continue to Paystack');
         const no = el('button', { type: 'button', class: 'secondary', onClick: dismiss }, 'Cancel');
         function dismiss() { if (!busy) modal.close(); }
         async function pay() {
-            if (busy) return;
+            if (busy || !billingEmail.reportValidity()) return;
             yes.disabled = no.disabled = true;
             yes.textContent = 'Preparing checkout…';
             show(slot);
@@ -71,7 +74,7 @@ export function mountMakePayment(container) {
             paintNotices();
             setBusy(true);
             try {
-                const result = await request('/payment/initialize', 'POST', { fee_type: fee.fee_type });
+                const result = await request('/payment/initialize', 'POST', { fee_type: fee.fee_type, ...(childID ? { child_id: childID, billing_email: billingEmail.value.trim() } : {}) });
                 modal.close();
                 // The server's hosted checkout remains available if the popup script fails.
                 try { await loadPaystack(); } catch { /* falls through to the redirect */ }
@@ -100,8 +103,10 @@ export function mountMakePayment(container) {
         }
         const charge = Number(fee.charge_amount || 0);
         const payable = Number(fee.payable_total || (Number(fee.outstanding) + charge));
-        const modal = Modal({ title: 'Continue to Paystack?', onClose: dismiss, children: [
+        const modal = Modal({ title: childID ? `Pay for ${childName}?` : 'Continue to Paystack?', onClose: dismiss, children: [
             el('p', null, el('strong', null, fee.fee_type)),
+            childID ? el('p', { class: 'notice' }, `Child: ${childName}. This transaction stays assigned to this child even if you later change your selection.`) : null,
+            childID ? Field('Receipt email (required if your account has no email)', billingEmail, 'Paystack requires a real email for checkout. If no email is available, contact the office to pay in person.') : null,
             Table({ label: 'Payment breakdown', headers: ['Item', 'Amount'], rows: [
                 ['Outstanding fee', naira(fee.outstanding)],
                 ...(charge > 0 ? [[`School payment charge (${chargePercent}%)`, naira(charge)]] : []),
@@ -125,7 +130,7 @@ export function mountMakePayment(container) {
                     f.fee_type, naira(f.amount_due), naira(f.amount_paid), naira(f.pending_approval), naira(f.outstanding),
                     f.pending_approval > 0 ? 'Awaiting school approval' : f.outstanding <= 0 ? 'Paid' : el('button', { type: 'button', disabled: busy, onClick: () => confirmPay(f, Number(d.payment_charge_percent || 0)) }, 'Pay Now')]) }),
                 d.total_pending_approval > 0 ? el('p', null, 'Verified payments awaiting school approval do not yet reduce the outstanding balance. Do not pay the same fee again while it is awaiting approval.') : null,
-                el('a', { href: '/student/payment-history' }, 'View payment history →'))) : null);
+                el('a', { href: childID ? '#family-payment-history' : '/student/payment-history' }, 'View payment history →'))) : null);
     }
     const verifyForm = el('form', { onSubmit: event => { event.preventDefault(); void verify(String(new FormData(verifyForm).get('reference') || '')); } }, verifyFieldset);
     show(container, el('div', { class: 'stack' },
@@ -177,7 +182,7 @@ export function mountPaymentHistory(container, page) {
     const feeSelect = el('select', { onChange: e => { filters.fee = e.target.value; paintTable(); } });
     const fromInput = el('input', { type: 'date', onChange: e => { filters.from = e.target.value; paintTable(); } });
     const toInput = el('input', { type: 'date', onChange: e => { filters.to = e.target.value; paintTable(); } });
-    const resource = createResource('/payment/all', paintAll);
+    const resource = createResource(`/payment/all${page.Role === 'parent' && page.SelectedChildID ? `?child_id=${Number(page.SelectedChildID)}` : ''}`, paintAll);
 
     const list = () => resource.data || [];
     const isApproved = p => p.payment_status === 'success' && p.approval_status === 'approved';

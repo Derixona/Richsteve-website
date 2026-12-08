@@ -117,62 +117,16 @@ func TestPhase29_ClassTeacherAssignmentAndAccess(t *testing.T) {
 	})
 }
 
+// The former teacher-only publication API cannot bypass office review.
 func TestPhase29_ResultPublicationRestrictions(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("failed to create sqlmock: %v", err)
+	for _, role := range []string{"teacher", "admin", "staff", "parent"} {
+		req := middleware.WithIdentity(httptest.NewRequest(http.MethodPost, "/result/publish", strings.NewReader(`{"class_id":1,"session_id":1,"term_id":1}`)), "1", role)
+		rec := httptest.NewRecorder()
+		(&ResultHandler{}).PublishResults(rec, req)
+		if rec.Code != http.StatusGone {
+			t.Fatalf("legacy publisher accepted %s: %d", role, rec.Code)
+		}
 	}
-	defer db.Close()
-
-	resultHandler := NewResultHandler(db)
-
-	t.Run("Admin cannot directly publish results", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]interface{}{"class_id": 1, "session_id": 1, "term_id": 1})
-		req := httptest.NewRequest(http.MethodPost, "/result/publish", bytes.NewReader(body))
-		req = middleware.WithIdentity(req, "1", "admin")
-		rec := httptest.NewRecorder()
-
-		resultHandler.PublishResults(rec, req)
-
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 Forbidden for admin publishing, got %d", rec.Code)
-		}
-	})
-
-	t.Run("Admin staff cannot directly publish results", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]interface{}{"class_id": 1, "session_id": 1, "term_id": 1})
-		req := httptest.NewRequest(http.MethodPost, "/result/publish", bytes.NewReader(body))
-		req = middleware.WithIdentity(req, "2", "staff")
-		rec := httptest.NewRecorder()
-
-		resultHandler.PublishResults(rec, req)
-
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 Forbidden for admin staff publishing, got %d", rec.Code)
-		}
-	})
-
-	t.Run("Subject-only teacher cannot publish results", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM teachers WHERE id = \$1 AND role = 'teacher'\)`).
-			WithArgs(5).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-
-		// Check class teacher assignment -> returns false
-		mock.ExpectQuery(`(?s)SELECT EXISTS.*FROM class_teacher_assignments WHERE teacher_id = \$1 AND class_id = \$2`).
-			WithArgs(5, 1).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-
-		body, _ := json.Marshal(map[string]interface{}{"class_id": 1, "session_id": 1, "term_id": 1})
-		req := httptest.NewRequest(http.MethodPost, "/result/publish", bytes.NewReader(body))
-		req = middleware.WithIdentity(req, "5", "teacher")
-		rec := httptest.NewRecorder()
-
-		resultHandler.PublishResults(rec, req)
-
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 Forbidden for non-class teacher publishing, got %d", rec.Code)
-		}
-	})
 }
 
 func TestPhase29_StudentResultFeeRestriction(t *testing.T) {

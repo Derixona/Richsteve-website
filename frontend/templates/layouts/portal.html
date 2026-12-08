@@ -4,6 +4,7 @@
     <a class="brand" href="/{{.Portal.Prefix}}/dashboard"><img src="/static/assets/img/Rcculogo.png" alt=""><strong>Richsteve<br>Academy</strong></a>
     <p>Utonkon · Benue State</p>
     <button class="drawer-close secondary" type="button">Close menu</button>
+    <p class="sidebar-section-label">WORKSPACE</p>
     <nav id="portal-navigation" aria-label="Portal navigation">
         {{range .Portal.Menu}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Badge}}<span> {{.Badge}}</span>{{end}}</a>
         {{end}}
@@ -28,6 +29,7 @@
         <p class="eyebrow">{{.Page.ProfileRoleLabel}} / Workspace</p>
         <h1>{{.Page.Title}}</h1>
         <div id="portal-error" hidden></div>
+        {{if and .Portal.Tools (not .Portal.Hub)}}<nav class="workspace-tools" aria-label="{{.Portal.GroupTitle}} tools">{{range .Portal.Tools}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
         {{template "content" .}}
         <p class="portal-foot">Richsteve Academy · Utonkon</p>
     </main>

@@ -85,33 +85,16 @@ func (q roundTripQuery) queue(mock sqlmock.Sqlmock) {
 func TestSigningInThenFollowingTheRedirectOpensTheDashboard(t *testing.T) {
 	hash := roundTripHash()
 
-	studentColumns := []string{"id", "full_name", "password_hashed", "role", "status"}
 	teacherColumns := []string{"id", "full_name", "password_hashed", "role", "employee_role"}
 	parentColumns := []string{"id", "full_name", "password_hashed", "role"}
 
 	cases := []roundTripCase{
-		{
-			name:   "a student",
-			role:   helpers.RoleStudent,
-			userID: "7",
-			body:   `{"email":"ada@example.com","password":"` + roundTripPassword + `"}`,
-			// The reported incident in miniature: the old page defaulted to the
-			// student tab, so this is the request an administrator's credentials
-			// used to be sent in.
-			accountQueries: []roundTripQuery{{
-				match:   `FROM students WHERE LOWER\(email\)`,
-				args:    []driver.Value{"ada@example.com"},
-				columns: studentColumns,
-				row:     []driver.Value{7, "Ada Student", hash, "student", "active"},
-			}},
-		},
 		{
 			name:   "a teacher",
 			role:   helpers.RoleTeacher,
 			userID: "2",
 			body:   `{"email":"EMP-2026-000001","password":"` + roundTripPassword + `"}`,
 			accountQueries: []roundTripQuery{
-				{match: `FROM students WHERE LOWER\(email\)`, args: []driver.Value{"EMP-2026-000001"}, noRows: true},
 				{match: `FROM teachers WHERE LOWER\(email\)`, args: []driver.Value{"EMP-2026-000001"}, columns: teacherColumns, row: []driver.Value{2, "Tunde Teacher", hash, "teacher", "Subject Teacher"}},
 			},
 		},
@@ -121,7 +104,6 @@ func TestSigningInThenFollowingTheRedirectOpensTheDashboard(t *testing.T) {
 			userID: "4",
 			body:   `{"email":"staff@example.com","password":"` + roundTripPassword + `"}`,
 			accountQueries: []roundTripQuery{
-				{match: `FROM students WHERE LOWER\(email\)`, args: []driver.Value{"staff@example.com"}, noRows: true},
 				{match: `FROM teachers WHERE LOWER\(email\)`, args: []driver.Value{"staff@example.com"}, columns: teacherColumns, row: []driver.Value{4, "Sade Staff", hash, "teacher", "Admin Staff"}},
 			},
 		},
@@ -131,9 +113,8 @@ func TestSigningInThenFollowingTheRedirectOpensTheDashboard(t *testing.T) {
 			userID: "3",
 			body:   `{"email":"parent@example.com","password":"` + roundTripPassword + `"}`,
 			accountQueries: []roundTripQuery{
-				{match: `FROM students WHERE LOWER\(email\)`, args: []driver.Value{"parent@example.com"}, noRows: true},
 				{match: `FROM teachers WHERE LOWER\(email\)`, args: []driver.Value{"parent@example.com"}, noRows: true},
-				{match: `FROM parents WHERE LOWER\(email\)`, args: []driver.Value{"parent@example.com"}, columns: parentColumns, row: []driver.Value{3, "Pat Parent", hash, "parent"}},
+				{match: `FROM parents WHERE \(LOWER\(email\)`, args: []driver.Value{"parent@example.com"}, columns: parentColumns, row: []driver.Value{3, "Pat Parent", hash, "parent"}},
 			},
 		},
 		{
@@ -259,6 +240,10 @@ func runRoundTrip(t *testing.T, c roundTripCase) {
 		WithArgs(reply.Token).
 		WillReturnRows(sqlmock.NewRows([]string{"expires_at"}).AddRow(time.Now().Add(time.Hour)))
 
+	if c.role == "parent" {
+		mock.ExpectQuery(`SELECT is_active AND status = 'active' FROM parents`).WillReturnRows(sqlmock.NewRows([]string{"active"}).AddRow(true))
+	}
+
 	arrive := httptest.NewRequest(http.MethodGet, reply.Redirect, nil)
 	arrive.AddCookie(cookie)
 	arriveRec := httptest.NewRecorder()
@@ -269,7 +254,7 @@ func runRoundTrip(t *testing.T, c roundTripCase) {
 	// AND SOMEBODY ELSE'S DASHBOARD DOES NOT. A cookie is an identity, not a
 	// permission: the same one that just opened this account's page must be
 	// refused at every other account type's page.
-	for _, other := range []string{helpers.RoleStudent, helpers.RoleTeacher, helpers.RoleParent, helpers.RoleStaff, helpers.RoleAdmin} {
+	for _, other := range []string{helpers.RoleTeacher, helpers.RoleParent, helpers.RoleStaff, helpers.RoleAdmin} {
 		if other == c.role {
 			continue
 		}
@@ -278,6 +263,10 @@ func runRoundTrip(t *testing.T, c roundTripCase) {
 		mock.ExpectQuery(`FROM sessions WHERE token = \$1`).
 			WithArgs(reply.Token).
 			WillReturnRows(sqlmock.NewRows([]string{"expires_at"}).AddRow(time.Now().Add(time.Hour)))
+
+		if c.role == "parent" {
+			mock.ExpectQuery(`SELECT is_active AND status = 'active' FROM parents`).WillReturnRows(sqlmock.NewRows([]string{"active"}).AddRow(true))
+		}
 
 		wrong := httptest.NewRequest(http.MethodGet, otherPath, nil)
 		wrong.AddCookie(cookie)

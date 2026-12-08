@@ -211,9 +211,9 @@ func TestListPendingStudentsIncludesGuardianInformation(t *testing.T) {
 	}
 }
 
-// TestApproveStudentRejectsApplicationWithMissingGuardianData proves that legacy
-// applications missing guardian info cannot be approved without completing the data.
-func TestApproveStudentRejectsApplicationWithMissingGuardianData(t *testing.T) {
+// Legacy admission approval now creates a school record only. Missing guardian
+// details cannot result in an automatic parent account or family link.
+func TestOfficeAdmitsLegacyStudentWithoutCreatingGuardianAccess(t *testing.T) {
 	sealTestMail(t)
 	handler, mock := newMockedRegistrationHandler(t)
 
@@ -228,16 +228,16 @@ func TestApproveStudentRejectsApplicationWithMissingGuardianData(t *testing.T) {
 			"guardian_name", "guardian_email", "guardian_phone",
 		}).AddRow(11, "Ada Okoro", "ada@example.com", "RCCU/2026/0011", "JSS 1A", "2026/2027", "", "", ""))
 
-	mock.ExpectRollback()
+	expectApprovalCommitted(mock, 11)
 
 	rec := approveRequest(handler, "11")
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 Bad Request for missing guardian info, got %d: %s",
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected admitted student record without guardian access, got %d: %s",
 			rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "missing parent/guardian information") {
-		t.Errorf("expected missing guardian notice, got: %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "link their account separately") {
+		t.Errorf("expected separate parent linking guidance, got: %s", rec.Body.String())
 	}
 }
 
@@ -571,4 +571,3 @@ func TestPhase26_1MandatoryGenderDOBAndOptionalPhoneValidation(t *testing.T) {
 		})
 	}
 }
-

@@ -3,6 +3,7 @@ package models
 import "time"
 
 type Parent struct {
+	Status         string    `json:"status" db:"status"`
 	ID             int       `json:"id" db:"id"`
 	FullName       string    `json:"full_name" db:"full_name"`
 	PhoneNumber    string    `json:"phone_number" db:"phone_number"`

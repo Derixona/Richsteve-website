@@ -142,7 +142,7 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 	//
 	// See migration 022: payment_status is the gateway's answer, approval_status
 	// is the school's, and only success + approved is money received.
-	query := "SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_status, approval_status, approved_by, approved_at FROM payments"
+	query := "SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_status, approval_status, COALESCE(approved_by, ''), approved_at, COALESCE(payment_reference, ''), fee_type, academic_session_id, term_id, COALESCE((SELECT name FROM academic_sessions WHERE id=payments.academic_session_id), ''), COALESCE((SELECT name FROM terms WHERE id=payments.term_id), '') FROM payments"
 	var args []interface{}
 	switch role {
 	case "admin", "staff":
@@ -155,6 +155,14 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 		query += " WHERE student_id = $1"
 		args = append(args, userID)
 	}
+	if role == "parent" && r.URL.Query().Get("child_id") != "" {
+		if id, err := strconv.Atoi(r.URL.Query().Get("child_id")); err != nil || id < 1 || !canAccessStudent(h.DB, r, strconv.Itoa(id)) {
+			writeJSONError(w, 403, "Choose a verified linked child")
+			return
+		}
+		query += " AND student_id = $2"
+		args = append(args, r.URL.Query().Get("child_id"))
+	}
 	rows, err := h.DB.Query(query, args...)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "Payment details not found")
@@ -164,7 +172,7 @@ func (h *PaymentHandler) GetAllPayment(w http.ResponseWriter, r *http.Request) {
 	payments := make([]models.Payment, 0)
 	for rows.Next() {
 		var payment models.Payment
-		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.FeeAmount, &payment.ChargeAmount, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
+		if err := rows.Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.FeeAmount, &payment.ChargeAmount, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt, &payment.PaymentReference, &payment.FeeType, &payment.AcademicSessionID, &payment.TermID, &payment.AcademicSession, &payment.Term); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "Unable to scan payment")
 			return
 		}
@@ -199,7 +207,7 @@ func (h *PaymentHandler) GetPayment(w http.ResponseWriter, r *http.Request) {
 	// which reads as "this payment has no state" rather than "this endpoint did
 	// not fetch it".
 	var payment models.Payment
-	if err := h.DB.QueryRow("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_status, approval_status, COALESCE(approved_by, ''), approved_at FROM payments WHERE id = $1", studentID).Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.FeeAmount, &payment.ChargeAmount, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt); err != nil {
+	if err := h.DB.QueryRow("SELECT id, student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_status, approval_status, COALESCE(approved_by, ''), approved_at, COALESCE(payment_reference, ''), fee_type, academic_session_id, term_id, COALESCE((SELECT name FROM academic_sessions WHERE id=payments.academic_session_id), ''), COALESCE((SELECT name FROM terms WHERE id=payments.term_id), '') FROM payments WHERE id = $1", studentID).Scan(&payment.ID, &payment.StudentID, &payment.StudentRegNumber, &payment.StudentClass, &payment.StudentName, &payment.PaidBy, &payment.AmountPaid, &payment.FeeAmount, &payment.ChargeAmount, &payment.DatePaid, &payment.PaymentSucceed, &payment.PaymentMethod, &payment.PaymentStatus, &payment.ApprovalStatus, &payment.ApprovedBy, &payment.ApprovedAt, &payment.PaymentReference, &payment.FeeType, &payment.AcademicSessionID, &payment.TermID, &payment.AcademicSession, &payment.Term); err != nil {
 		http.Error(w, "Payment details not found", http.StatusNotFound)
 		return
 	}
@@ -249,6 +257,14 @@ func (h *PaymentHandler) GetOutstandingFees(w http.ResponseWriter, r *http.Reque
 	if !ok || strings.TrimSpace(studentID) == "" {
 		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
 		return
+	}
+
+	if role, _ := middleware.RoleFromContext(r); role == "parent" {
+		studentID = strings.TrimSpace(r.URL.Query().Get("child_id"))
+		if studentID == "" || !canAccessStudent(h.DB, r, studentID) {
+			writeJSONError(w, 403, "Choose a verified linked child")
+			return
+		}
 	}
 
 	var studentDBID int
@@ -426,7 +442,9 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	}
 
 	var req struct {
-		FeeType string `json:"fee_type"`
+		FeeType      string `json:"fee_type"`
+		ChildID      int    `json:"child_id"`
+		BillingEmail string `json:"billing_email"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
@@ -438,12 +456,41 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	payerName := ""
+	payerEmail := ""
+	isParent := false
+	if role, _ := middleware.RoleFromContext(r); role == "parent" {
+		isParent = true
+		parentID := studentID
+		if req.ChildID <= 0 || !canAccessStudent(h.DB, r, strconv.Itoa(req.ChildID)) {
+			writeJSONError(w, 403, "Choose a verified linked child")
+			return
+		}
+		if err := h.DB.QueryRow("SELECT full_name, email FROM parents WHERE id = $1 AND status = 'active' AND is_active = TRUE", parentID).Scan(&payerName, &payerEmail); err != nil {
+			writeJSONError(w, 403, "Parent account is not active")
+			return
+		}
+		studentID = strconv.Itoa(req.ChildID)
+		callbackURL = baseURL + "/parent/dashboard?child_id=" + studentID
+		if strings.TrimSpace(payerEmail) == "" {
+			payerEmail = strings.TrimSpace(req.BillingEmail)
+		}
+		if payerEmail == "" || !validOptionalEmail(payerEmail) {
+			writeJSONError(w, 400, "Paystack requires a valid receipt email for this payment. It does not need to be your login email. If no email is available, arrange an office payment.")
+			return
+		}
+	}
 	var studentDBID int
 	var studentName, studentEmail, studentClass, studentRegNumber string
 	if err := h.DB.QueryRow("SELECT id, full_name, email, class, reg_number FROM students WHERE id = $1 AND status = 'active'", studentID).
 		Scan(&studentDBID, &studentName, &studentEmail, &studentClass, &studentRegNumber); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Student not found")
 		return
+	}
+	if isParent {
+		studentEmail = payerEmail
+	} else {
+		payerName = studentName
 	}
 	if strings.TrimSpace(studentEmail) == "" {
 		writeJSONError(w, http.StatusBadRequest, "Your account has no email on file; contact the school office")
@@ -586,7 +633,7 @@ func (h *PaymentHandler) InitializePayment(w http.ResponseWriter, r *http.Reques
 	insertPendingAttempt := func() error {
 		_, err := h.DB.Exec(
 			"INSERT INTO payments (student_id, student_reg_number, student_class, student_name, paid_by, amount_paid, fee_amount, charge_amount, date_paid, payment_succeed, payment_method, payment_reference, payment_status, approval_status, fee_type, academic_session_id, term_id, gateway) VALUES ($1, $2, $3, $4, $5, $6, $11, $12, NOW(), FALSE, 'paystack', $7, 'pending', 'pending', $8, $9, $10, 'paystack')",
-			studentDBID, studentRegNumber, studentClass, studentName, studentName, total, reference, req.FeeType, sessionID, termID, outstanding, chargeAmount,
+			studentDBID, studentRegNumber, studentClass, studentName, payerName, total, reference, req.FeeType, sessionID, termID, outstanding, chargeAmount,
 		)
 		return err
 	}
