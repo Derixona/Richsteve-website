@@ -367,13 +367,34 @@ func (rs *ResultService) PublishResults(classID, sessionID, termID int, publishe
 	return nil
 }
 
+// subjectStandingJoin ranks an entered subject result against entered results
+// in exactly the same historical class/session/term/subject. Do not join the
+// current student roster: transfers or graduation must not change old ranks.
+// COUNT of strictly higher totals gives competition ranks (1, 2, 2, 4).
+// Missing result rows are absent, while a genuinely entered zero is included.
+// IDs remain internal; only rank and number of entrants reach the response.
+const subjectStandingJoin = `
+	LEFT JOIN LATERAL (
+		SELECT CASE WHEN COUNT(*) > 0 THEN 1 + COUNT(*) FILTER (
+		           WHERE peer.ca_score + peer.exam_score > r.ca_score + r.exam_score
+		       ) ELSE 0 END AS subject_position,
+		       COUNT(*) AS subject_entries
+		FROM results peer
+		WHERE peer.class = r.class AND peer.session = r.session
+		  AND peer.term = r.term AND peer.subject = r.subject
+		  AND peer.ca_score IS NOT NULL AND peer.exam_score IS NOT NULL
+	) standing ON TRUE
+`
+
 // GetStudentResults retrieves all published results for a student
 func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interface{}, error) {
 	query := `
 		SELECT
 			r.subject, r.ca_score, r.exam_score, r.total_score, r.grade, r.remark,
-			r.term, r.session, r.class, r.position, r.published_at
+			r.term, r.session, r.class, r.position, r.published_at,
+			standing.subject_position, standing.subject_entries
 		FROM results r
+	` + subjectStandingJoin + `
 		WHERE r.student_id = $1 AND r.is_published = TRUE
 		ORDER BY r.session DESC, r.term DESC
 	`
@@ -427,24 +448,27 @@ func (rs *ResultService) GetStudentResults(studentID int) ([]map[string]interfac
 		// plain int made the whole request fail with "scan result: converting
 		// NULL to int is unsupported", so the student saw no results at all.
 		var position sql.NullInt64
+		var subjectPosition, subjectEntries int
 		var publishedAt sql.NullTime
 
-		if err := rows.Scan(&subject, &caScore, &examScore, &totalScore, &grade, &remark, &term, &session, &class, &position, &publishedAt); err != nil {
+		if err := rows.Scan(&subject, &caScore, &examScore, &totalScore, &grade, &remark, &term, &session, &class, &position, &publishedAt, &subjectPosition, &subjectEntries); err != nil {
 			return nil, fmt.Errorf("scan result: %w", err)
 		}
 
 		result := map[string]interface{}{
-			"subject":      subject,
-			"ca_score":     caScore,
-			"exam_score":   examScore,
-			"total_score":  totalScore,
-			"grade":        grade,
-			"remark":       remark,
-			"term":         term,
-			"session":      session,
-			"class":        class,
-			"position":     position.Int64, // 0 when not yet ranked
-			"published_at": publishedAt.Time,
+			"subject":          subject,
+			"ca_score":         caScore,
+			"exam_score":       examScore,
+			"total_score":      totalScore,
+			"grade":            grade,
+			"remark":           remark,
+			"term":             term,
+			"session":          session,
+			"class":            class,
+			"position":         position.Int64, // 0 when not yet ranked
+			"published_at":     publishedAt.Time,
+			"subject_position": subjectPosition,
+			"subject_entries":  subjectEntries,
 			// Empty when the office has not written one for this term. The
 			// student's page shows nothing rather than a placeholder.
 			"admin_remark": remarks[session+"\x00"+term],
@@ -568,13 +592,15 @@ func (rs *ResultService) ClassResultOverview(classID, sessionID, termID int) ([]
 // SubjectScoreRow is one subject line on a student's result, whether or not a
 // score has been entered for it yet.
 type SubjectScoreRow struct {
-	Subject    string  `json:"subject"`
-	CAScore    float64 `json:"ca_score"`
-	ExamScore  float64 `json:"exam_score"`
-	TotalScore float64 `json:"total_score"`
-	Grade      string  `json:"grade"`
-	Remark     string  `json:"remark"`
-	Entered    bool    `json:"entered"`
+	Subject         string  `json:"subject"`
+	CAScore         float64 `json:"ca_score"`
+	ExamScore       float64 `json:"exam_score"`
+	TotalScore      float64 `json:"total_score"`
+	Grade           string  `json:"grade"`
+	Remark          string  `json:"remark"`
+	Entered         bool    `json:"entered"`
+	SubjectPosition int     `json:"subject_position"`
+	SubjectEntries  int     `json:"subject_entries"`
 }
 
 // StudentTermResult is one student's complete result for a class/session/term.
@@ -645,7 +671,8 @@ func (rs *ResultService) StudentTermResult(studentID, classID, sessionID, termID
 		       COALESCE(r.grade, ''), COALESCE(r.remark, ''),
 		       COALESCE(r.position, 0),
 		       COALESCE(r.is_published, FALSE),
-		       (r.id IS NOT NULL) AS entered
+		       (r.id IS NOT NULL) AS entered,
+		       standing.subject_position, standing.subject_entries
 		FROM class_subjects cs
 		JOIN subjects sub ON sub.id = cs.subject_id
 		LEFT JOIN results r
@@ -654,6 +681,7 @@ func (rs *ResultService) StudentTermResult(studentID, classID, sessionID, termID
 		 AND r.class      = $2
 		 AND r.session    = $3
 		 AND r.term       = $4
+	`+subjectStandingJoin+`
 		WHERE cs.class_id = $5
 		ORDER BY sub.name
 	`, studentID, className, sessionName, termName, classID)
@@ -676,7 +704,7 @@ func (rs *ResultService) StudentTermResult(studentID, classID, sessionID, termID
 		var rowPosition int
 		var rowPublished bool
 		if err := rows.Scan(&s.Subject, &s.CAScore, &s.ExamScore, &s.TotalScore,
-			&s.Grade, &s.Remark, &rowPosition, &rowPublished, &s.Entered); err != nil {
+			&s.Grade, &s.Remark, &rowPosition, &rowPublished, &s.Entered, &s.SubjectPosition, &s.SubjectEntries); err != nil {
 			return out, fmt.Errorf("scan student result row: %w", err)
 		}
 		if s.Entered {

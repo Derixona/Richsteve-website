@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -229,6 +230,12 @@ func buildPortalMenu(role, prefix, path, view, userID string, badge interface{})
 		}
 		items = append(items, item)
 	}
+	// Sort the final role-specific menu, including dynamically added entries.
+	// Sort only this request's items, never the shared portalMenus definitions.
+	// Labels (not URLs or badge counts) determine the visible A–Z order.
+	sort.SliceStable(items, func(i, j int) bool {
+		return strings.ToLower(items[i].Label) < strings.ToLower(items[j].Label)
+	})
 	return items
 }
 

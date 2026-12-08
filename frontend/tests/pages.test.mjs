@@ -4,7 +4,7 @@ import { firstValidationError, isBeforeToday, isValidEmail, requiredChecks } fro
 import { csvCell } from '../static/js/portal/people.js';
 import { checkoutURL } from '../static/js/portal/payments.js';
 import { nairaInWords, numberToWords } from '../static/js/portal/receipt.js';
-import { computeOfficialGrade } from '../static/js/portal/result-sheet.js';
+import { computeOfficialGrade, subjectPositionLabel } from '../static/js/portal/result-sheet.js';
 import { visibleToRole } from '../static/js/portal/noticeboard.js';
 import { royaltyPhotoURL } from '../static/js/components/royalty.js';
 
@@ -82,4 +82,15 @@ test('notices reach only their audience', () => {
 test('an unpublished royalty slot shows no student photograph', () => {
     assert.equal(royaltyPhotoURL(''), '/static/assets/img/royalty-placeholder.svg');
     assert.equal(royaltyPhotoURL('/static/uploads/royalty/a.jpg'), '/api/royalty/photo/a.jpg');
+});
+
+
+test('subject positions format competition ranks and ordinal exceptions', () => {
+    for (const [rank, label] of [[1, '1st'], [2, '2nd'], [3, '3rd'], [4, '4th'], [11, '11th'], [12, '12th'], [13, '13th'], [21, '21st'], [22, '22nd'], [23, '23rd'], [111, '111th']]) {
+        assert.equal(subjectPositionLabel(rank, 120), `${label} out of 120`);
+    }
+    for (const [rank, count] of [[0, 0], [undefined, undefined], [null, 30], [-1, 30], [2, 1], [1.5, 30], [1, 1.5]]) {
+        assert.equal(subjectPositionLabel(rank, count), '—');
+    }
+    assert.equal(subjectPositionLabel(1, 1), '1st out of 1');
 });

@@ -279,8 +279,8 @@ func TestStudentWhoHasClearedFeesSeesTheirPublishedResult(t *testing.T) {
 		WithArgs(42).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"subject", "ca_score", "exam_score", "total_score", "grade", "remark",
-			"term", "session", "class", "position", "published_at",
-		}).AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", "First Term", "2026/2027", "JSS 1", nil, nil))
+			"term", "session", "class", "position", "published_at", "subject_position", "subject_entries",
+		}).AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", "First Term", "2026/2027", "JSS 1", nil, nil, 2, 24))
 	// Remarks degrade gracefully; an error there must not lose the scores.
 	mock.ExpectQuery(`FROM result_remarks rr`).
 		WithArgs(42).

@@ -2,7 +2,7 @@
 import { el, frag, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
 import { ErrorNotice, Field, Modal, money } from '../core/ui.js';
-import { OfficialResultSheet } from './result-sheet.js';
+import { OfficialResultSheet, subjectPositionLabel } from './result-sheet.js';
 
 const termKey = r => JSON.stringify([r.session, r.term]);
 
@@ -38,7 +38,7 @@ export function mountResults(container, page) {
         return { selected, name, props: {
             studentName: name || 'Student', regNumber: identity?.RegNumber || page.RegNumber || '—', studentClass: identity?.Class || selected[0]?.class || page.Class || '—',
             session: selected[0]?.session || '', term: selected[0]?.term || '', avatarUrl: identity?.AvatarPath || page.ProfileAvatar,
-            results: selected.map(r => ({ subject: r.subject, ca_score: r.ca_score, exam_score: r.exam_score, total_score: r.total_score, grade: r.grade, remark: r.remark })),
+            results: selected.map(r => ({ subject: r.subject, ca_score: r.ca_score, exam_score: r.exam_score, total_score: r.total_score, grade: r.grade, remark: r.remark, subject_position: r.subject_position, subject_entries: r.subject_entries })),
             position: selected[0]?.position, adminRemark: selected[0]?.admin_remark,
         } };
     }
@@ -71,8 +71,8 @@ export function mountResults(container, page) {
                             el('button', { type: 'button', class: 'secondary', onClick: preview }, 'View Official Report Card')),
                         el('div', { class: 'score-bars', 'aria-hidden': 'true' }, selected.map(r => el('div', null, el('span', null, r.subject), el('div', null, el('i', { style: { width: `${Math.min(100, Math.max(0, r.total_score))}%` } })), el('strong', null, r.total_score)))),
                         el('div', { class: 'table-scroll', role: 'region', 'aria-label': 'Published results', tabindex: 0 }, el('table', null,
-                            el('thead', null, el('tr', null, ['Subject', 'CA / 30', 'Exam / 70', 'Total / 100', 'Grade', 'Session', 'Term'].map(h => el('th', { scope: 'col' }, h)))),
-                            el('tbody', null, rows.map(r => el('tr', null, el('th', { scope: 'row' }, r.subject), [r.ca_score, r.exam_score, r.total_score, r.grade, r.session, r.term].map(v => el('td', null, v))))))),
+                            el('thead', null, el('tr', null, ['Subject', 'CA / 30', 'Exam / 70', 'Total / 100', 'Grade', 'Subject Position', 'Session', 'Term'].map(h => el('th', { scope: 'col' }, h)))),
+                            el('tbody', null, rows.map(r => el('tr', null, el('th', { scope: 'row' }, r.subject), [r.ca_score, r.exam_score, r.total_score, r.grade, subjectPositionLabel(r.subject_position, r.subject_entries), r.session, r.term].map(v => el('td', null, v))))))),
                         groups.map(group => {
                             const first = rows.find(r => termKey(r) === group);
                             return first.admin_remark ? el('div', { class: 'notice' }, el('strong', null, `${first.session} · ${first.term} · Admin remark`), el('p', null, first.admin_remark)) : null;

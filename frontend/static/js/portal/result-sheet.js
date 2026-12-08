@@ -9,6 +9,15 @@ export function computeOfficialGrade(total) {
     return { grade: 'E', remark: 'Fail / Needs Improvement' };
 }
 
+/** Competition rank with an ordinal; absent standings are never shown as zero. */
+export function subjectPositionLabel(position, entries) {
+    const rank = Number(position), count = Number(entries);
+    if (!Number.isInteger(rank) || rank < 1 || !Number.isInteger(count) || count < rank) return '—';
+    const lastTwo = rank % 100;
+    const suffix = lastTwo >= 11 && lastTwo <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[rank % 10] || 'th');
+    return `${rank}${suffix} out of ${count}`;
+}
+
 const metaItem = (label, value, valueClass = 'meta-value') => el('div', { class: 'meta-item' }, el('span', { class: 'meta-label' }, label), el('span', { class: valueClass }, value));
 const center = { textAlign: 'center' };
 
@@ -52,13 +61,14 @@ export function OfficialResultSheet({ studentName, regNumber, studentClass, sess
             el('section', { class: 'sheet-table-section' },
                 el('table', { class: 'sheet-scores-table' },
                     el('thead', null, el('tr', null,
-                        el('th', { style: { width: '40px' } }, 'S/N'), el('th', { style: { textAlign: 'left' } }, 'Subject'), el('th', { style: { width: '90px' } }, 'C.A. (30)'), el('th', { style: { width: '90px' } }, 'Exam (70)'), el('th', { style: { width: '95px' } }, 'Total (100)'), el('th', { style: { width: '65px' } }, 'Grade'), el('th', { style: { textAlign: 'left', width: '170px' } }, 'Remarks'))),
+                        el('th', { style: { width: '40px' } }, 'S/N'), el('th', { style: { textAlign: 'left' } }, 'Subject'), el('th', { style: { width: '90px' } }, 'C.A. (30)'), el('th', { style: { width: '90px' } }, 'Exam (70)'), el('th', { style: { width: '95px' } }, 'Total (100)'), el('th', { style: { width: '65px' } }, 'Grade'), el('th', { style: { width: '90px' } }, 'Subject Position'), el('th', { style: { textAlign: 'left', width: '125px' } }, 'Remarks'))),
                     el('tbody', null, results.length === 0
-                        ? el('tr', null, el('td', { colspan: 7, style: { textAlign: 'center', padding: '24px' } }, 'No subject scores recorded for this term.'))
+                        ? el('tr', null, el('td', { colspan: 8, style: { textAlign: 'center', padding: '24px' } }, 'No subject scores recorded for this term.'))
                         : results.map((r, index) => el('tr', null,
                             el('td', { style: center }, index + 1), el('td', { class: 'subject-title' }, r.subject), el('td', { style: center }, r.ca_score), el('td', { style: center }, r.exam_score),
                             el('td', { style: { textAlign: 'center', fontWeight: 'bold' } }, r.total_score),
                             el('td', { style: center }, el('span', { class: `grade-badge grade-${(r.grade || 'E').toUpperCase()}` }, r.grade)),
+                            el('td', { style: center }, subjectPositionLabel(r.subject_position, r.subject_entries)),
                             el('td', { style: { textAlign: 'left' } }, r.remark || '—')))))),
             el('section', { class: 'sheet-summary-section' },
                 [['Marks Obtained', `${totalObtained.toFixed(1)} / ${totalPossible}`], ['Cumulative Average', `${average.toFixed(2)}%`], ['Overall Grade', overall.grade], ['Class Position', positionDisplay]]

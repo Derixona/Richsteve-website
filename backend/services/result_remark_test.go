@@ -68,10 +68,10 @@ func expectContextNames(mock sqlmock.Sqlmock) {
 func expectedSubjectRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"name", "ca_score", "exam_score", "total_score", "grade", "remark",
-		"position", "is_published", "entered",
+		"position", "is_published", "entered", "subject_position", "subject_entries",
 	}).
-		AddRow("English Language", 18.0, 40.0, 58.0, "C", "Good", 3, true, true).
-		AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", 3, true, true)
+		AddRow("English Language", 18.0, 40.0, 58.0, "C", "Good", 3, true, true, 2, 24).
+		AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", 3, true, true, 2, 24)
 }
 
 func TestStudentTermResultReportsNoRemarkWhenNoneHasBeenWritten(t *testing.T) {
@@ -197,10 +197,10 @@ func TestGetStudentResultsAttachesEachRemarkToItsOwnTerm(t *testing.T) {
 
 	results := sqlmock.NewRows([]string{
 		"subject", "ca_score", "exam_score", "total_score", "grade", "remark",
-		"term", "session", "class", "position", "published_at",
+		"term", "session", "class", "position", "published_at", "subject_position", "subject_entries",
 	}).
-		AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", "First Term", remarkTestSessionName, remarkTestClassName, 3, time.Now()).
-		AddRow("Mathematics", 20.0, 50.0, 70.0, "B", "Very Good", "Second Term", remarkTestSessionName, remarkTestClassName, 5, time.Now())
+		AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", "First Term", remarkTestSessionName, remarkTestClassName, 3, time.Now(), 2, 24).
+		AddRow("Mathematics", 20.0, 50.0, 70.0, "B", "Very Good", "Second Term", remarkTestSessionName, remarkTestClassName, 5, time.Now(), 4, 24)
 	mock.ExpectQuery("FROM results r").
 		WithArgs(remarkTestStudentID).
 		WillReturnRows(results)
@@ -219,6 +219,9 @@ func TestGetStudentResultsAttachesEachRemarkToItsOwnTerm(t *testing.T) {
 		t.Fatalf("got %d result rows, want 2", len(rows))
 	}
 
+	if rows[0]["subject_position"] != 2 || rows[0]["subject_entries"] != 24 || rows[1]["subject_position"] != 4 {
+		t.Fatalf("subject standings missing from published response: %+v", rows)
+	}
 	byTerm := map[string]string{}
 	for _, row := range rows {
 		term, _ := row["term"].(string)
@@ -253,8 +256,8 @@ func TestGetStudentResultsStillReturnsScoresWhenTheRemarkLookupFails(t *testing.
 		WithArgs(remarkTestStudentID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"subject", "ca_score", "exam_score", "total_score", "grade", "remark",
-			"term", "session", "class", "position", "published_at",
-		}).AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", "First Term", remarkTestSessionName, remarkTestClassName, 3, time.Now()))
+			"term", "session", "class", "position", "published_at", "subject_position", "subject_entries",
+		}).AddRow("Mathematics", 25.0, 55.0, 80.0, "A", "Excellent", "First Term", remarkTestSessionName, remarkTestClassName, 3, time.Now(), 2, 24))
 
 	mock.ExpectQuery("FROM result_remarks rr").
 		WithArgs(remarkTestStudentID).

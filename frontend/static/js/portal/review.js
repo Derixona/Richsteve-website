@@ -2,7 +2,7 @@
 import { el, frag, show, place } from '../core/dom.js';
 import { request } from '../core/api.js';
 import { createResource, ErrorNotice, Field, Modal, Notice, ResourceState, Table } from '../core/ui.js';
-import { OfficialResultSheet } from './result-sheet.js';
+import { OfficialResultSheet, subjectPositionLabel } from './result-sheet.js';
 
 const contents = place;
 
@@ -43,10 +43,10 @@ function openReviewDetail({ id, classID, session, term }) {
             el('div', { style: { margin: '0 0 16px', display: 'flex', gap: '12px' } }, el('button', { type: 'button', class: 'secondary', onClick: () => { showCard = !showCard; paint(); } }, showCard ? 'Hide Official Report Card' : 'Preview Official Report Card')),
             showCard ? OfficialResultSheet({
                 studentName: d.full_name, regNumber: d.reg_number, studentClass: d.class, session: d.session, term: d.term, avatarUrl: d.avatar_path,
-                results: d.subjects.filter(s => s.entered).map(s => ({ subject: s.subject, ca_score: s.ca_score, exam_score: s.exam_score, total_score: s.total_score, grade: s.grade, remark: s.remark })),
+                results: d.subjects.filter(s => s.entered).map(s => ({ subject: s.subject, ca_score: s.ca_score, exam_score: s.exam_score, total_score: s.total_score, grade: s.grade, remark: s.remark, subject_position: s.subject_position, subject_entries: s.subject_entries })),
                 position: d.position, classSize: d.class_size, adminRemark: d.admin_remark, showActions: true, onClose: () => { showCard = false; paint(); },
             }) : null,
-            Table({ label: 'Student subject results', headers: ['Subject', 'CA', 'Exam', 'Total', 'Grade', 'Status'], rows: d.subjects.map(s => [s.subject, s.entered ? s.ca_score : '—', s.entered ? s.exam_score : '—', s.entered ? s.total_score : '—', s.entered ? s.grade : '—', s.entered ? 'Entered' : 'Missing']) }),
+            Table({ label: 'Student subject results', headers: ['Subject', 'CA', 'Exam', 'Total', 'Grade', 'Subject Position', 'Status'], rows: d.subjects.map(s => [s.subject, s.entered ? s.ca_score : '—', s.entered ? s.exam_score : '—', s.entered ? s.total_score : '—', s.entered ? s.grade : '—', s.entered ? subjectPositionLabel(s.subject_position, s.subject_entries) : '—', s.entered ? 'Entered' : 'Missing']) }),
             el('p', null, `Total: ${d.total_obtained} / ${d.total_possible} · Average: ${d.average.toFixed(2)} · Position: ${d.position ? `${d.position} of ${d.class_size}` : 'Not ranked'}`),
             error ? ErrorNotice(error) : null, message ? Notice(message) : null, form);
     }
