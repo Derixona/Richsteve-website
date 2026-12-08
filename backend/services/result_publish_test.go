@@ -35,14 +35,14 @@ func TestPublishResultsRefusesIncompleteClassAndRollsBack(t *testing.T) {
 	mock.ExpectQuery("SELECT name FROM terms").
 		WithArgs(3).
 		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("First Term"))
-	mock.ExpectQuery("FROM subjects s").
-		WithArgs(1).
+	mock.ExpectQuery("FROM result_workflow_subjects").
+		WithArgs(1, 2, 3).
 		WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Mathematics"))
 	mock.ExpectQuery("SELECT COUNT").
-		WithArgs("Primary 1").
+		WithArgs(1, 2, 3).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2)) // two active students
 	mock.ExpectQuery("SELECT COUNT").
-		WithArgs("Primary 1", "2026/2027", "First Term", "Mathematics").
+		WithArgs("Primary 1", "2026/2027", "First Term", "Mathematics", 1, 2, 3).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1)) // one score entered
 	mock.ExpectRollback()
 

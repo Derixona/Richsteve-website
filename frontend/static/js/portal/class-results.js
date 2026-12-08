@@ -41,7 +41,7 @@ export function mount(container, page) {
             el('p', null, office ? 'Review class-teacher submissions. Add each student’s Principal’s remark, then publish. Unpublish results to withdraw parent access and return the class to office review.' : 'Select a student, enter every subject and an individual remark. Submit the completed class to the school office — teachers cannot publish.')),
         flash, filters, overview, actions,
         el('div', { class: 'workflow-layout' }, el('section', { class: 'card workflow-roster' }, el('h3', null, 'Class register'), search, list), editor)));
-    const resetSelection = () => { ++studentGeneration; selected = null; detail = null; dirty = false; show(editor, el('section', { class: 'card workflow-empty' }, el('h3', null, 'Choose a student'), el('p', null, 'The complete active class register is shown here. Select a student to open their subject marks and individual remark.'))); };
+    const resetSelection = () => { ++studentGeneration; selected = null; detail = null; dirty = false; show(editor, el('section', { class: 'card workflow-empty' }, el('h3', null, 'Choose a student'), el('p', null, 'The result cohort is shown here. Reviewed terms retain their original pupils and subjects. Select a student to open their subject marks and individual remark.'))); };
     async function loadTerms() {
         terms = await request(`/result/terms?session_id=${sessionSelect.value}`);
         terms = Array.isArray(terms) ? terms : terms.terms || [];
@@ -87,7 +87,7 @@ export function mount(container, page) {
         if (!roster) return;
         const needle = search.value.trim().toLowerCase();
         const pupils = (roster.students || []).filter(s => `${s.full_name} ${s.reg_number}`.toLowerCase().includes(needle));
-        if (!pupils.length) { show(list, el('p', null, (roster.students || []).length ? 'No matching students.' : 'No active students in this class.')); return; }
+        if (!pupils.length) { show(list, el('p', null, (roster.students || []).length ? 'No matching students.' : 'No students in this result cohort.')); return; }
         const entries = pupils.map(s => {
             const identity = el('span', null, el('strong', null, s.full_name), el('small', null, s.reg_number), office ? el('small', { class: 'workflow-remark-indicator' }, s.principal_remark_ready ? 'Principal’s remark saved' : 'Principal’s remark needed') : null);
             const progress = el('span', { class: 'workflow-progress' }, `${s.subjects_entered}/${s.subjects_expected}`, el('small', null, 'subjects'));
@@ -222,7 +222,7 @@ export function mount(container, page) {
         try {
             [context, sessions] = await Promise.all([request('/result/workflow/context'), request('/result/sessions')]);
             sessions = Array.isArray(sessions) ? sessions : sessions.sessions || [];
-            if (!office) sessions = sessions.filter(s => s.status === 'active');
+            // Historical returned cohorts remain available to their assigned class teacher.
             show(classSelect, option('', 'Select class'), context.classes.map(c => option(c.id, c.name)));
             show(sessionSelect, option('', 'Select session'), sessions.map(s => option(s.id, s.name)));
             classSelect.value = String(context.classes[0]?.id || ''); sessionSelect.value = String(sessions.find(s => s.status === 'active')?.id || sessions[0]?.id || '');

@@ -3,11 +3,13 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"school-backend/helpers"
 	"school-backend/middleware"
 	"school-backend/models"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -92,91 +94,107 @@ func (h *PromotionHandler) PromotionPreview(w http.ResponseWriter, r *http.Reque
 // SS 3 students cannot be promoted this way -- they must be graduated via
 // GraduateStudents instead.
 func (h *PromotionHandler) PromoteStudents(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.UserIDFromContext(r)
-	if !ok || userID == "" {
-		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
+	actor, ok := middleware.UserIDFromContext(r)
+	if !ok || !middleware.IsAdminOrAdminStaff(r) {
+		writeJSONError(w, 403, "School office access required")
 		return
 	}
-
 	var req struct {
-		StudentIDs        []int `json:"student_ids"`
-		AcademicSessionID int   `json:"academic_session_id"`
+		StudentIDs        []int  `json:"student_ids"`
+		AcademicSessionID int    `json:"academic_session_id"`
+		ExpectedClass     string `json:"expected_class"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req) != nil || len(req.StudentIDs) == 0 || len(req.StudentIDs) > 500 || strings.TrimSpace(req.ExpectedClass) == "" || req.AcademicSessionID <= 0 {
+		writeJSONError(w, 400, "Select students, the source class and destination session. Refresh the promotion preview before retrying.")
 		return
 	}
-	if len(req.StudentIDs) == 0 {
-		writeJSONError(w, http.StatusBadRequest, "At least one student must be selected")
-		return
-	}
-
-	sessionID := req.AcademicSessionID
-	if sessionID == 0 {
-		activeID, _, err := helpers.ActiveAcademicSession(h.DB)
-		if err != nil {
-			writeAcademicLookupError(w, err, "promote students: active session lookup")
+	ids := []int{}
+	seen := map[int]bool{}
+	for _, id := range req.StudentIDs {
+		if id <= 0 {
+			writeJSONError(w, 400, "Invalid student ID")
 			return
 		}
-		sessionID = activeID
-	} else {
-		var exists bool
-		if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM academic_sessions WHERE id = $1)", sessionID).Scan(&exists); err != nil || !exists {
-			writeJSONError(w, http.StatusBadRequest, "Invalid academic session")
-			return
+		if !seen[id] {
+			ids = append(ids, id)
+			seen[id] = true
 		}
 	}
-
-	tx, err := h.DB.Begin()
+	sort.Ints(ids)
+	tx, err := h.DB.BeginTx(r.Context(), nil)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Database error")
+		writeJSONError(w, 500, "Promotion unavailable")
 		return
 	}
 	defer tx.Rollback()
-
+	var destination string
+	if err = tx.QueryRow(`SELECT name FROM academic_sessions WHERE id=$1 FOR SHARE`, req.AcademicSessionID).Scan(&destination); err != nil {
+		writeJSONError(w, 400, "Invalid destination session")
+		return
+	}
 	promoted := 0
-	var skipped []string
-	for _, studentID := range req.StudentIDs {
-		var currentClass, fullName string
-		if err := tx.QueryRow("SELECT class, full_name FROM students WHERE id = $1 AND status = 'active'", studentID).Scan(&currentClass, &fullName); err != nil {
-			skipped = append(skipped, "student #"+strconv.Itoa(studentID)+" (not found or not active)")
+	skipped := []string{}
+	for _, id := range ids {
+		var class, name, oldSession, status string
+		err = tx.QueryRow(`SELECT class,full_name,session,status FROM students WHERE id=$1 FOR UPDATE`, id).Scan(&class, &name, &oldSession, &status)
+		if err == sql.ErrNoRows {
+			skipped = append(skipped, fmt.Sprintf("student #%d (not found)", id))
 			continue
 		}
-
-		nextClass, ok := models.PromotionPath[currentClass]
-		if !ok {
-			// SS 3 (or any class with no defined path) must use graduation instead.
-			skipped = append(skipped, fullName+" (has no further class -- use graduation instead)")
+		if err != nil {
+			writeJSONError(w, 500, "Promotion failed; no changes saved")
+			return
+		}
+		var done bool
+		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM promotion_operations WHERE student_id=$1 AND destination_session_id=$2)`, id, req.AcademicSessionID).Scan(&done); err != nil {
+			writeJSONError(w, 500, "Promotion history unavailable")
+			return
+		}
+		if done {
+			skipped = append(skipped, name+" (already processed for this destination session)")
 			continue
 		}
-
-		if _, err := tx.Exec("UPDATE students SET class = $1 WHERE id = $2", nextClass, studentID); err != nil {
-			log.Printf("failed to promote student %d: %v", studentID, err)
-			skipped = append(skipped, fullName+" (database error)")
+		if status != "active" {
+			skipped = append(skipped, name+" (not active)")
 			continue
 		}
-
-		if _, err := tx.Exec(
-			"INSERT INTO promotion_history (student_id, previous_class, new_class, academic_session_id, promoted_by, status) VALUES ($1, $2, $3, $4, $5, 'promoted')",
-			studentID, currentClass, nextClass, sessionID, userID,
-		); err != nil {
-			log.Printf("failed to record promotion history for student %d: %v", studentID, err)
+		if class != req.ExpectedClass {
+			writeJSONError(w, 409, "A selected student's class changed. Refresh the preview; no changes saved.")
+			return
+		}
+		if oldSession == destination {
+			writeJSONError(w, 409, "Choose a destination session different from the student's current session; no changes saved.")
+			return
+		}
+		next, eligible := models.PromotionPath[class]
+		if !eligible {
+			writeJSONError(w, 409, "This class has no next class; use graduation instead. No changes saved.")
+			return
+		}
+		var exists bool
+		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM classes WHERE name=$1)`, next).Scan(&exists); err != nil || !exists {
+			writeJSONError(w, 409, "Configure the destination class before promotion")
+			return
+		}
+		if _, err = tx.Exec(`INSERT INTO promotion_operations(student_id,destination_session_id,previous_class,new_class,actor_id) VALUES($1,$2,$3,$4,$5)`, id, req.AcademicSessionID, class, next, actor); err != nil {
+			writeJSONError(w, 409, "Promotion changed elsewhere. Refresh and check before retrying.")
+			return
+		}
+		if _, err = tx.Exec(`UPDATE students SET class=$1,session=$2 WHERE id=$3`, next, destination, id); err != nil {
+			writeJSONError(w, 500, "Promotion failed; no changes saved")
+			return
+		}
+		if _, err = tx.Exec(`INSERT INTO promotion_history(student_id,previous_class,new_class,academic_session_id,promoted_by,status) VALUES($1,$2,$3,$4,$5,'promoted')`, id, class, next, req.AcademicSessionID, actor); err != nil {
+			writeJSONError(w, 500, "Promotion history could not be saved; no changes saved")
+			return
 		}
 		promoted++
 	}
-
-	if err := tx.Commit(); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "Failed to save promotions")
+	if err = tx.Commit(); err != nil {
+		writeJSONError(w, 409, "Promotion not confirmed. Refresh and check before retrying.")
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message":        "Promoted " + strconv.Itoa(promoted) + " student(s)",
-		"promoted_count": promoted,
-		"skipped":        skipped,
-	})
+	workflowJSON(w, map[string]interface{}{"message": fmt.Sprintf("Promoted %d student(s)", promoted), "promoted_count": promoted, "skipped": skipped})
 }
 
 // GraduateStudents marks the given SS 3 students as GRADUATED. Their

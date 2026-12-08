@@ -44,8 +44,8 @@ func newMockedResultService(t *testing.T) (*ResultService, sqlmock.Sqlmock) {
 
 // expectStudentLookup queues the identity lookup StudentTermResult opens with.
 func expectStudentLookup(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery("SELECT full_name, reg_number, avatar_path FROM students WHERE id").
-		WithArgs(remarkTestStudentID).
+	mock.ExpectQuery("SELECT full_name, reg_number, avatar_path FROM result_workflow_pupils WHERE student_id").
+		WithArgs(remarkTestStudentID, remarkTestClassID, remarkTestSessionID, remarkTestTermID).
 		WillReturnRows(sqlmock.NewRows([]string{"full_name", "reg_number", "avatar_path"}).
 			AddRow("Ada Obi", "RCC/0001", "avatars/ada.png"))
 }
@@ -79,8 +79,8 @@ func TestStudentTermResultReportsNoRemarkWhenNoneHasBeenWritten(t *testing.T) {
 
 	expectStudentLookup(mock)
 	expectContextNames(mock)
-	mock.ExpectQuery("FROM class_subjects cs").WillReturnRows(expectedSubjectRows())
-	mock.ExpectQuery("COUNT\\(\\*\\) FROM students WHERE class").WillReturnRows(
+	mock.ExpectQuery("FROM result_workflow_subjects sub").WillReturnRows(expectedSubjectRows())
+	mock.ExpectQuery("COUNT\\(\\*\\) FROM result_workflow_pupils WHERE class_id").WillReturnRows(
 		sqlmock.NewRows([]string{"count"}).AddRow(24))
 	// The normal state of every result until an admin writes something. A
 	// missing row is not an error and must not fail the request: a student
@@ -120,8 +120,8 @@ func TestStudentTermResultReturnsTheRemarkAndItsAttribution(t *testing.T) {
 
 	expectStudentLookup(mock)
 	expectContextNames(mock)
-	mock.ExpectQuery("FROM class_subjects cs").WillReturnRows(expectedSubjectRows())
-	mock.ExpectQuery("COUNT\\(\\*\\) FROM students WHERE class").WillReturnRows(
+	mock.ExpectQuery("FROM result_workflow_subjects sub").WillReturnRows(expectedSubjectRows())
+	mock.ExpectQuery("COUNT\\(\\*\\) FROM result_workflow_pupils WHERE class_id").WillReturnRows(
 		sqlmock.NewRows([]string{"count"}).AddRow(24))
 
 	updatedAt := time.Date(2026, time.September, 19, 10, 30, 0, 0, time.UTC)
@@ -168,8 +168,8 @@ func TestStudentTermResultScopesTheRemarkToTheRequestedTerm(t *testing.T) {
 
 	expectStudentLookup(mock)
 	expectContextNames(mock)
-	mock.ExpectQuery("FROM class_subjects cs").WillReturnRows(expectedSubjectRows())
-	mock.ExpectQuery("COUNT\\(\\*\\) FROM students WHERE class").WillReturnRows(
+	mock.ExpectQuery("FROM result_workflow_subjects sub").WillReturnRows(expectedSubjectRows())
+	mock.ExpectQuery("COUNT\\(\\*\\) FROM result_workflow_pupils WHERE class_id").WillReturnRows(
 		sqlmock.NewRows([]string{"count"}).AddRow(24))
 	mock.ExpectQuery("FROM result_remarks WHERE student_id").
 		WithArgs(remarkTestStudentID, remarkTestSessionID, remarkTestTermID).

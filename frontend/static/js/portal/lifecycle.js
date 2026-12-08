@@ -36,8 +36,8 @@ function PromotionPreview(classID, sessionID, sessionName) {
             yes.textContent = 'Processing…';
             show(slot);
             try {
-                const result = await request(`/promotion/${d.action}`, 'POST', { student_ids: selected, academic_session_id: sessionID });
-                message = result.message + (result.skipped?.length ? ` Skipped student IDs: ${result.skipped.join(', ')}.` : '');
+                const result = await request(`/promotion/${d.action}`, 'POST', { student_ids: selected, academic_session_id: sessionID, expected_class: d.class.name });
+                message = result.message + (result.skipped?.length ? ` Skipped: ${result.skipped.join(', ')}.` : '');
                 selected = [];
                 busy = false;
                 modal.close();

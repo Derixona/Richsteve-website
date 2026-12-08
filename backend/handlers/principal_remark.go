@@ -59,9 +59,9 @@ func (h *ResultHandler) SavePrincipalRemark(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var id int
-	err = tx.QueryRow(`SELECT s.id FROM students s JOIN classes c ON c.name=s.class WHERE s.id=$1 AND c.id=$2 AND s.status='active' FOR SHARE OF s,c`, q.StudentID, q.ClassID).Scan(&id)
+	err = tx.QueryRow(`SELECT s.student_id FROM result_workflow_pupils s WHERE s.student_id=$1 AND s.class_id=$2 AND s.session_id=$3 AND s.term_id=$4`, q.StudentID, q.ClassID, q.SessionID, q.TermID).Scan(&id)
 	if err == sql.ErrNoRows {
-		writeJSONError(w, 403, "Student is not active in this class")
+		writeJSONError(w, 403, "Student is not in this result cohort")
 		return
 	}
 	if err != nil {

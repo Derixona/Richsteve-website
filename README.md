@@ -1,111 +1,71 @@
 # Richsteve Academy — Website & School Portal
 
-The official website of **Richsteve Academy**, with a secure role-based
-portal for students, teachers, parents, and school administrators/staff.
+Public school website and parent, teacher and school-office portals. The
+student dashboard layout is retained for future use but student sign-in,
+self-registration, activation and document/photo uploads are inactive.
 
-Visitors can explore the school, apply for admission online, and make
-enquiries. Signed-in users get a personal dashboard: students check
-results and pay fees, teachers enter scores and take attendance, parents
-follow their children's progress, and the office runs admissions,
-payments, promotions and records — all from a browser, with no paper
-files to lose.
+## Current roles and workflow
 
----
-
-## The problem this solves
-
-Running a school on paper creates the same headaches every term:
-
-| The old way | The problem |
+| Role | Supported work |
 | --- | --- |
-| Paper admission forms and files | Forms get lost, handwriting is misread, and there is no record of who applied or when |
-| Manual fee collection and ledger books | Hard to prove who has paid, who is owing, or how much was collected this term |
-| Hand-computed report cards | Slow, error-prone marking/transcription; results take weeks and mistakes reach parents |
-| Parents travelling to school for updates | Checking a child's result or balance means a trip, a queue, and office hours |
-| Results announced by noticeboard | Anybody can see a child's scores; nothing checks whether fees are cleared |
-| Staff working from scattered notebooks | No clear record of which teacher entered which score, or when |
+| Parent | Register with a chosen password and sign in immediately; see only office-verified linked children; payments, receipts and published results subject to existing fee rules |
+| Teacher | Assigned class score entry, individual teacher remarks, submission and attendance; no result publication |
+| Admin staff | Student directory/import, verified parent linking, Principal remarks, publish/unpublish and explicit correction return |
+| Main admin | Office functions plus restricted administration and notification-queue review |
+| Student | Stored pupil record only; dashboard templates preserved but no active account access |
 
-## How the portal solves it
+Parents cannot choose a child during signup. The office verifies the relationship
+and links an existing parent from the student's **Link parent** action. Registration
+and admission no longer generate student passwords or student activation email.
 
-- **Admissions online** — families apply from the public *Apply* page
-  (personal details, class choice, passport photo). The office reviews,
-  approves or rejects each application in the portal; approved students
-  receive login credentials by email. Nothing depends on a paper file.
-- **Fees you can prove** — fee structures are set per class/term, students
-  pay by card through **Paystack**, and every payment is recorded,
-  approved and exportable (CSV/ZIP) for the school's books. The balance a
-  family sees is the same balance the office sees.
-- **Scores entered once, checked by design** — teachers enter Continuous
-  Assessment (0–30) and Exam (0–70) scores **only for the subjects they
-  are assigned to teach**; the system refuses anything else. Class
-  teachers review and publish results when they are ready.
-- **Results that respect fees** — a student with outstanding fees sees a
-  polite lock screen ("contact the school admin", showing the amount
-  owed) instead of results — and the server sends **no marks at all**
-  until the balance clears. No embarrassment, no leaked scores.
-- **Parents stay connected** — a parent links their child(ren) once, then
-  follows results, payments and announcements from home.
-- **Attendance in the register, not a notebook** — class teachers mark
-  the daily register for their own class only; the office can audit the
-  history.
-- **One source of truth** — PostgreSQL holds students, staff, sessions,
-  terms, scores, payments and notices. Backups, exports and audits all
-  read from the same place.
+### Results
 
----
+1. The assigned class teacher prepares every subject and an individual teacher
+   comment, then submits a class/session/term for office review.
+2. Submission freezes its pupil cohort and subject list. Promotion, graduation,
+   transfer and later curriculum changes cannot rewrite that reviewed term.
+3. Teacher editing is locked after submission. Admin **or admin staff** adds
+   individual Principal remarks and publishes when all required work is complete.
+4. Unpublish immediately hides results from parents after the transaction commits,
+   returns them to office review and retains the teacher lock. Only an explicit
+   **Return for correction** allows the teacher to edit again, including a returned
+   frozen historical term. Correction clears that pupil's stale Principal remark.
+5. Publication queues an email for each verified linked active parent with an email
+   address. No student email is needed. There is no automatic paid result SMS.
+   Delivery failures appear in the main-admin notification queue from the first
+   failed attempt, retry automatically, and remain reviewable after exhaustion. Pending announcements are suppressed on withdrawal or
+   revoked access. Email already accepted by a provider cannot be recalled.
 
-## Who uses it
+The old direct result-delete endpoint returns **410**; correction must use the
+review workflow. Promotion requires the expected source class and destination
+session; pupil class, session, replay ledger and history commit atomically.
+Repeated promotion to the same destination session cannot advance the pupil twice.
 
-| Role | What they get |
-| --- | --- |
-| **Visitor** | Public site: home, about, academics (Early Years → Senior Secondary), admissions, gallery, contact/feedback, online application |
-| **Student** | Dashboard, published results, fee payment & receipts, attendance, timetable, noticeboard/news, profile & photo |
-| **Teacher** | Score entry for assigned subjects, CA review, class attendance register, result publishing, my-class list |
-| **Parent** | Linked children, each child's results and fee balance, noticeboard/news |
-| **Admin / Office staff** | Everything: admissions approvals, people & classes, academic sessions/terms, assignments, fee structures, payment approval & exports, result compilation & remarks, promotion/graduation, gallery, noticeboard, feedback inbox, notification queue, settings |
+### Student records and CSV
 
-Every role lands on its own dashboard after sign-in, and the interface
-supports a **light and dark theme** (toggle in the header; the choice is
-remembered).
+Student details are information-only: no passport/photo, admission-document or
+Published Results section. Student passport/admission-document uploads are
+unavailable to **all roles**, including admin/staff. Existing records/files and
+unrelated upload features are preserved.
 
-## Feature highlights
+CSV import is preview then confirm, not an account or file-upload workflow. The
+same validation applies to manual office creation. Required CSV headers:
 
-- **Public website** — school overview, proprietor's corner, academics by
-  level, admissions information, photo gallery, contact and feedback
-  forms (with email delivery to the office).
-- **Online admissions** — application with passport upload, document
-  handling, office approval workflow, account activation by email link,
-  credential resend, password reset.
-- **Results & scoring** — CA 0–30 + Exam 0–70 per subject, grades
-  (A ≥ 75, B ≥ 65, C ≥ 55, D ≥ 40, E < 40), batch entry, class-teacher
-  review, publishing per class/term, admin compilation and remarks,
-  official printable result sheets.
-- **Fees & payments** — Paystack checkout (test and live modes), optional
-  school charge percentage shown to families as its own line at checkout,
-  automatic webhook reconciliation, one-pending-attempt protection
-  against double charges, printable payment receipts, outstanding-balance
-  tracking, office approval and CSV/ZIP exports.
-- **Attendance** — class teachers mark their own class register; students
-  can view their own attendance history.
-- **People & academics** — students, teachers, parents and staff records;
-  classes; academic sessions and terms (activate/close); subject and
-  class-teacher assignments; student promotion and graduation between
-  sessions.
-- **Communication** — noticeboard and news per role, feedback inbox with
-  internal notes and status tracking, email notifications (Brevo or SMTP)
-  with a managed notification queue, optional SMS.
-- **Media** — gallery and profile/passport photos stored on Cloudinary
-  with authenticated (signed-URL) delivery; nothing sensitive is public.
-- **Accessibility & polish** — measured WCAG colour contrast in both
-  themes, responsive layout for phones, branded 404 page, friendly
-  login redirects with safe return paths.
+```csv
+full_name,reg_number,class,session
+Ada Example,RSA-2026-001,Primary 4,2026/2027
+```
+
+Use configured class/session names and a nonempty, unique admission number. See [the field guide](backend/docs/STUDENT_CSV_AND_ROLES.md)
+for optional fields and validation. No password, activation, photo or document
+columns are accepted. Parent-contact information never creates a relationship link.
 
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
 | Backend | Go 1.27 (gorilla/mux, pgx v5, golang-jwt v5, bcrypt) |
-| Database | PostgreSQL 17 (39 embedded migrations, applied deliberately — never automatically) |
+| Database | PostgreSQL 17 (42 embedded migrations, applied deliberately — never automatically) |
 | Frontend | Server-rendered HTML templates + vanilla CSS/JS (ES modules, no build step) |
 | Payments | Paystack (checkout + signed webhooks) |
 | Media | Cloudinary (authenticated delivery, signed URLs) |
@@ -145,7 +105,7 @@ Generate the initial admin password hash:
 
 ```bash
 go run scripts/generate_admin.go "your-strong-password"
-# put the output in ADMIN_PASSWORD_HASH_B64 in .env
+# the helper prints a bcrypt hash; base64-encode the hash for ADMIN_PASSWORD_HASH_B64
 ```
 
 > **Never commit `backend/.env`.** It is git-ignored; the committed
@@ -196,7 +156,7 @@ in `frontend/tests/e2e/` and run only with `RUN_BROWSER_TESTS=1`.
   burn so unknown accounts take the same time as wrong passwords.
 - JWT sessions (HS256, 24h, unique `jti`); role checks on every API route.
 - Score entry is assignment-scoped server-side; the fee gate returns
-  **no result data** to indebted students (fail-closed).
+  **no result data** for an uncleared child to the linked parent (fail-closed).
 - Strict CSP and security headers; parameterized SQL throughout;
   uploads allow-listed by type and size; generic error messages (no
   internal details leaked); signed Cloudinary URLs generated server-side.

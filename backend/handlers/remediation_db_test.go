@@ -29,7 +29,9 @@ import (
 // (docs/testing/SAFE_DATABASE_TESTING.md). Mail is always a local stub.
 const remediationDSNVar = "RCCU_AUDIT_TEST_DATABASE_URL"
 
-func migratedDB(t *testing.T) *sql.DB {
+func migratedDB(t *testing.T) *sql.DB { return migratedDBThrough(t, "") }
+
+func migratedDBThrough(t *testing.T, target string) *sql.DB {
 	t.Helper()
 	dsn := testdb.Destructive(t, remediationDSNVar)
 	control, err := sql.Open("pgx", dsn)
@@ -54,7 +56,7 @@ func migratedDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if err := database.RunMigrations(db); err != nil {
+	if err := database.RunMigrationsUpTo(db, target); err != nil {
 		t.Fatalf("migrations: %v", err)
 	}
 	return db
@@ -135,63 +137,28 @@ func approveAs(h *StudentRegistrationHandler, id int) *httptest.ResponseRecorder
 	return rec
 }
 
-func TestDBApprovalSurvivesMailFailureAndRetryDelivers(t *testing.T) {
+func TestDBRecordAdmissionDoesNotIssueStudentCredentials(t *testing.T) {
 	db := migratedDB(t)
 	id := insertPendingStudent(t, db, "ada@example.com")
-	h := NewStudentRegistrationHandler(db)
-
-	failTestMail(t)
-	if rec := approveAs(h, id); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"failed"`) {
-		t.Fatalf("approve during an outage: %d %s", rec.Code, rec.Body.String())
-	}
-	var status, hash, noteStatus, lastError string
-	var attempts int
-	mustRead := func() {
-		t.Helper()
-		if err := db.QueryRow(`SELECT s.status, s.password_hashed, n.status, n.attempts, n.last_error
-			FROM students s JOIN admission_notifications n ON n.student_id = s.id WHERE s.id = $1`, id).
-			Scan(&status, &hash, &noteStatus, &attempts, &lastError); err != nil {
-			t.Fatal(err)
-		}
-	}
-	mustRead()
-	if status != "active" || noteStatus != "failed" || attempts != 1 || lastError == "" {
-		t.Fatalf("after outage: status=%s note=%s attempts=%d err=%q", status, noteStatus, attempts, lastError)
-	}
-	if hash != "sealed" {
-		t.Fatal("a failed delivery changed the account")
-	}
-
-	// A second approval finds nothing pending.
-	if rec := approveAs(h, id); rec.Code != http.StatusNotFound {
-		t.Fatalf("second approval: %d", rec.Code)
-	}
-
-	// The office can see it.
-	list := httptest.NewRecorder()
-	h.ListUndeliveredNotifications(list, httptest.NewRequest(http.MethodGet, "/registration/undelivered", nil))
-	if !strings.Contains(list.Body.String(), "ada@example.com") {
-		t.Fatalf("undelivered list: %s", list.Body.String())
-	}
-
 	sent := sealTestMail(t)
-	if _, err := deliverAdmissionCredentials(context.Background(), db, id); err != nil {
-		t.Fatalf("retry: %v", err)
+	rec := approveAs(NewStudentRegistrationHandler(db), id)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "No student login") {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	mustRead()
-	if noteStatus != "sent" || len(*sent) != 1 {
-		t.Fatalf("after retry: note=%s messages=%d", noteStatus, len(*sent))
+	var status, hash string
+	var first bool
+	var tokens int
+	if err := db.QueryRow(`SELECT status,password_hashed,is_first_login FROM students WHERE id=$1`, id).Scan(&status, &hash, &first); err != nil {
+		t.Fatal(err)
 	}
-	if hash != "sealed" {
-		t.Fatal("delivery touched the account's password")
+	if status != "active" || hash != "sealed" || first || len(*sent) != 0 {
+		t.Fatal("record admission created a student login")
 	}
-
-	// And no more mail, whoever asks.
-	if outcome, _ := deliverAdmissionCredentials(context.Background(), db, id); outcome != deliveryNotOwed {
-		t.Fatalf("a delivered row was delivered again: %v", outcome)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM account_activation_tokens WHERE role='student'`).Scan(&tokens); err != nil || tokens != 0 {
+		t.Fatal("student activation issued", err)
 	}
-	if len(*sent) != 1 {
-		t.Fatal("duplicate message")
+	if again := approveAs(NewStudentRegistrationHandler(db), id); again.Code != 404 {
+		t.Fatal("record admitted twice")
 	}
 }
 
@@ -249,20 +216,20 @@ func TestDBWorkerRetriesDueRowsAndDrainsTheOutbox(t *testing.T) {
 	runNotificationPass(context.Background(), db)
 	runNotificationPass(context.Background(), db)
 
-	if len(*sent) != 1 || len(guardian) != 1 {
-		t.Fatalf("two passes sent %d credentials and %d guardian messages; want one of each", len(*sent), len(guardian))
+	if len(*sent) != 0 || len(guardian) != 1 {
+		t.Fatalf("two passes sent %d credentials and %d guardian messages; want zero student credentials and one guardian message", len(*sent), len(guardian))
 	}
 }
 
 func TestDBPasswordResetEndToEnd(t *testing.T) {
 	t.Setenv("APP_BASE_URL", "https://richsteveschool.com.ng")
 	db := migratedDB(t)
-	id := insertPendingStudent(t, db, "reset@example.com")
-	if _, err := db.Exec(`UPDATE students SET status = 'active' WHERE id = $1`, id); err != nil {
+	id := insertActivationTeacher(t, db, "reset@example.com")
+	if _, err := db.Exec(`UPDATE teachers SET is_first_login = FALSE WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 	userID := fmt.Sprint(id)
-	if _, err := db.Exec(`INSERT INTO sessions (token, user_id, role, expires_at) VALUES ('other-device', $1, 'student', NOW() + INTERVAL '1 hour')`, userID); err != nil {
+	if _, err := db.Exec(`INSERT INTO sessions (token, user_id, role, expires_at) VALUES ('other-device', $1, 'teacher', NOW() + INTERVAL '1 hour')`, userID); err != nil {
 		t.Fatal(err)
 	}
 	mail := captureResetMail(t)
@@ -295,7 +262,7 @@ func TestDBPasswordResetEndToEnd(t *testing.T) {
 	}
 	var hash string
 	var sessions int
-	if err := db.QueryRow(`SELECT password_hashed FROM students WHERE id = $1`, id).Scan(&hash); err != nil {
+	if err := db.QueryRow(`SELECT password_hashed FROM teachers WHERE id = $1`, id).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
 	if !helpers.CheckPasswordMatch(hash, "first-new-password") {
@@ -432,60 +399,46 @@ func TestDBDeletingAStudentCannotDestroyTheLedger(t *testing.T) {
 	}
 }
 
-func TestDBRegistrationStoresDocumentAndTheOfficeCanOpenIt(t *testing.T) {
+func TestDBLegacyDocumentsAreRetainedWithoutReenablingStudentUploads(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", root)
-	sealTestMail(t)
 	db := migratedDB(t)
-	if _, err := db.Exec(`INSERT INTO academic_sessions (name, status, registration_open) VALUES ('2099/2100', 'active', TRUE)`); err != nil {
-		if _, err2 := db.Exec(`UPDATE academic_sessions SET status='active', registration_open = TRUE`); err2 != nil {
-			t.Fatalf("session: %v / %v", err, err2)
+	if err := os.MkdirAll(filepath.Join(root, "documents"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "documents", "legacy-result.pdf")
+	if err := os.WriteFile(path, testPDF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := insertPendingStudent(t, db, "legacy-file@example.com")
+	if _, err := db.Exec(`UPDATE students SET academic_result_path='/static/uploads/documents/legacy-result.pdf' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"admin", "staff", "teacher", "parent", "student"} {
+		// Upload tombstones neither parse the bytes nor alter legacy stored files.
+		w := httptest.NewRecorder()
+		r := middleware.WithIdentity(httptest.NewRequest("POST", "/student/avatar", strings.NewReader("replacement")), "u", role)
+		(&AdminSettingsHandler{DB: db}).UpdateStudentAvatar(w, r)
+		if w.Code != 410 {
+			t.Fatalf("%s upload: %d", role, w.Code)
+		}
+		doc := httptest.NewRecorder()
+		req := mux.SetURLVars(httptest.NewRequest("GET", fmt.Sprintf("/registration/%d/document", id), nil), map[string]string{"id": fmt.Sprint(id)})
+		(&AdmissionDocumentHandler{DB: db, UploadDir: root}).ServeDocument(doc, middleware.WithIdentity(req, "u", role))
+		want := 403
+		if role == "admin" || role == "staff" {
+			want = 200
+		}
+		if doc.Code != want {
+			t.Fatalf("legacy document %s: %d", role, doc.Code)
 		}
 	}
-	var className string
-	if err := db.QueryRow(`SELECT name FROM classes ORDER BY id LIMIT 1`).Scan(&className); err != nil {
-		t.Fatal(err)
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(testPDF) {
+		t.Fatal("existing file changed", err)
 	}
-	req := multipartApplicationForClass(t, className, testPNG, testPDF, "result.pdf")
-
-	h := NewStudentRegistrationHandler(db)
-	rec := httptest.NewRecorder()
-	h.PublicRegisterStudent(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
-	}
-	var id int
-	var doc, school string
-	if err := db.QueryRow(`SELECT id, academic_result_path, previous_school FROM students WHERE email = 'ada@example.com'`).Scan(&id, &doc, &school); err != nil {
-		t.Fatal(err)
-	}
-	if doc == "" || school != "Old School" {
-		t.Fatalf("doc=%q school=%q", doc, school)
-	}
-
-	s := fmt.Sprint(id)
-	open := func(role string) *httptest.ResponseRecorder {
-		r := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/registration/"+s+"/document", nil), map[string]string{"id": s})
-		w := httptest.NewRecorder()
-		(&AdmissionDocumentHandler{DB: db, UploadDir: root}).ServeDocument(w, middleware.WithIdentity(r, "u", role))
-		return w
-	}
-	if got := open("admin"); got.Code != http.StatusOK || got.Header().Get("Content-Type") != "application/pdf" {
-		t.Fatalf("admin: %d %s", got.Code, got.Header().Get("Content-Type"))
-	}
-	if got := open("student"); got.Code != http.StatusForbidden {
-		t.Fatalf("student: %d", got.Code)
-	}
-
-	// Rejection removes the row and the files.
-	r := mux.SetURLVars(httptest.NewRequest(http.MethodPost, "/registration/"+s+"/reject", nil), map[string]string{"id": s})
-	w := httptest.NewRecorder()
-	h.RejectStudent(w, r)
-	if w.Code != http.StatusOK {
-		t.Fatalf("reject: %d", w.Code)
-	}
-	if files := storedFiles(t, root); len(files) != 0 {
-		t.Fatalf("files remain after rejection: %v", files)
+	var stored string
+	if err := db.QueryRow(`SELECT academic_result_path FROM students WHERE id=$1`, id).Scan(&stored); err != nil || stored != "/static/uploads/documents/legacy-result.pdf" {
+		t.Fatal("existing file reference changed", err)
 	}
 }
 
@@ -523,33 +476,27 @@ func TestDBGalleryRoundTrip(t *testing.T) {
 func TestDBLinkedParentReceivesNoStudentCredential(t *testing.T) {
 	db := migratedDB(t)
 	id := insertPendingStudent(t, db, "kid@example.com")
-	var regNumber string
-	if err := db.QueryRow(`SELECT reg_number FROM students WHERE id = $1`, id).Scan(&regNumber); err != nil {
-		t.Fatal(err)
-	}
-	// A parent linked exactly the way NotifyStudentAndParent looks one up.
-	if _, err := db.Exec(`INSERT INTO parents (full_name, phone_number, email, user_name, password_hashed, role, child_reg_number)
-		VALUES ('P', '0803', 'parent@example.com', 'parent@example.com', 'parents-own-hash', 'parent', $1)`, regNumber); err != nil {
-		t.Fatal(err)
-	}
 	sent := sealTestMail(t)
-	if rec := approveAs(NewStudentRegistrationHandler(db), id); rec.Code != http.StatusOK {
-		t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
-	}
-	if len(*sent) != 1 || (*sent)[0].To != "kid@example.com" {
-		t.Fatalf("messages: %+v", *sent)
-	}
-	token := activationTokenFrom(t, (*sent)[0].Body)
-	var outboxBody string
-	if err := db.QueryRow(`SELECT body FROM parent_email_outbox WHERE student_id = $1`, id).Scan(&outboxBody); err != nil {
+	var parent int
+	if err := db.QueryRow(`INSERT INTO parents(full_name,email,user_name,password_hashed,is_first_login,role,status,is_active) VALUES('P','parent@example.com','parent@example.com','parents-own-hash',FALSE,'parent','active',TRUE) RETURNING id`).Scan(&parent); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(outboxBody, token) || strings.Contains(strings.ToLower(outboxBody), "activate?") {
-		t.Fatal("the guardian's message carries the student's link")
+	if _, err := db.Exec(`INSERT INTO parent_children(parent_id,student_id,verification_status) VALUES($1,$2,'verified')`, parent, id); err != nil {
+		t.Fatal(err)
 	}
-	var parentHash string
-	if err := db.QueryRow(`SELECT password_hashed FROM parents WHERE email = 'parent@example.com'`).Scan(&parentHash); err != nil || parentHash != "parents-own-hash" {
-		t.Fatalf("the parent's own credential changed: %q %v", parentHash, err)
+	if rec := approveAs(NewStudentRegistrationHandler(db), id); rec.Code != 200 {
+		t.Fatal(rec.Body.String())
+	}
+	if len(*sent) != 0 {
+		t.Fatal("student credentials were emailed")
+	}
+	var hash string
+	if err := db.QueryRow(`SELECT password_hashed FROM parents WHERE id=$1`, parent).Scan(&hash); err != nil || hash != "parents-own-hash" {
+		t.Fatal("parent credentials changed", err)
+	}
+	var tokens int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM account_activation_tokens WHERE role='student'`).Scan(&tokens); err != nil || tokens != 0 {
+		t.Fatal("student token issued", err)
 	}
 }
 
@@ -559,47 +506,37 @@ func activate(h *AccountActivationHandler, token, password string) *httptest.Res
 	return rec
 }
 
-func TestDBStudentActivationJourney(t *testing.T) {
+func TestDBRetiredStudentActivationCannotIssueLogin(t *testing.T) {
 	db := migratedDB(t)
 	id := insertPendingStudent(t, db, "journey@example.com")
-	sent := sealTestMail(t)
-	if rec := approveAs(NewStudentRegistrationHandler(db), id); rec.Code != http.StatusOK {
-		t.Fatalf("approve: %d", rec.Code)
-	}
-	token := activationTokenFrom(t, (*sent)[0].Body)
-	h := NewAccountActivationHandler(db)
-
-	var raw int
-	if err := db.QueryRow(`SELECT count(*) FROM account_activation_tokens WHERE token_hash = $1`, token).Scan(&raw); err != nil || raw != 0 {
-		t.Fatalf("the raw token is stored (%d, %v)", raw, err)
-	}
-	if rec := activate(h, "not-a-real-token", "chosen-password-1"); rec.Code != http.StatusBadRequest {
-		t.Fatalf("invalid token: %d", rec.Code)
-	}
-	if rec := activate(h, token, "chosen-password-1"); rec.Code != http.StatusOK {
-		t.Fatalf("activate: %d %s", rec.Code, rec.Body.String())
-	}
-	var hash string
-	var first bool
-	if err := db.QueryRow(`SELECT password_hashed, is_first_login FROM students WHERE id = $1`, id).Scan(&hash, &first); err != nil {
+	if _, err := db.Exec(`UPDATE students SET status='active' WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if first || !helpers.CheckPasswordMatch(hash, "chosen-password-1") {
-		t.Fatal("activation did not set the password")
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Replay: the same link, again, changes nothing.
-	if rec := activate(h, token, "attacker-password"); rec.Code != http.StatusBadRequest {
-		t.Fatalf("replay: %d", rec.Code)
+	link, err := issueActivationLink(context.Background(), tx, helpers.RoleStudent, fmt.Sprint(id), "legacy-test")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT password_hashed FROM students WHERE id = $1`, id).Scan(&hash); err != nil || !helpers.CheckPasswordMatch(hash, "chosen-password-1") {
-		t.Fatal("a replayed link changed the password")
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	token := activationTokenFrom(t, link)
+	if rec := activate(NewAccountActivationHandler(db), token, "chosen-password-1"); rec.Code != 410 {
+		t.Fatalf("legacy student activation: %d %s", rec.Code, rec.Body.String())
+	}
+	var hash string
+	if err := db.QueryRow(`SELECT password_hashed FROM students WHERE id=$1`, id).Scan(&hash); err != nil || hash != "sealed" {
+		t.Fatal("retired student account changed", err)
 	}
 }
 
 func TestDBExpiredSupersededAndConcurrentLinks(t *testing.T) {
 	db := migratedDB(t)
-	id := insertPendingStudent(t, db, "links@example.com")
-	if _, err := db.Exec(`UPDATE students SET status = 'active', is_first_login = TRUE WHERE id = $1`, id); err != nil {
+	id := insertActivationTeacher(t, db, "links@example.com")
+	if _, err := db.Exec(`UPDATE teachers SET is_first_login = TRUE WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 	mint := func() string {
@@ -607,7 +544,7 @@ func TestDBExpiredSupersededAndConcurrentLinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		link, err := issueActivationLink(context.Background(), tx, helpers.RoleStudent, fmt.Sprint(id), "test")
+		link, err := issueActivationLink(context.Background(), tx, helpers.RoleTeacher, fmt.Sprint(id), "test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -649,8 +586,8 @@ func TestDBExpiredSupersededAndConcurrentLinks(t *testing.T) {
 	}
 }
 
-// Someone mid-way through the old flow keeps working: nothing is reset.
-func TestDBExistingAccountsAreNotLockedOut(t *testing.T) {
+// Existing hashes/files are retained; student login is still disabled at the router.
+func TestDBLegacyCredentialsRemainStoredAndParentsCanRecover(t *testing.T) {
 	db := migratedDB(t)
 	id := insertPendingStudent(t, db, "existing@example.com")
 	existing, err := helpers.HashPassword("emailed-otp-from-before")
@@ -678,56 +615,32 @@ func TestDBExistingAccountsAreNotLockedOut(t *testing.T) {
 	}
 }
 
-func TestDBParentAndTeacherRegistrationUseActivationNotPasswords(t *testing.T) {
+func TestDBParentChoosesPasswordWithoutStudentLink(t *testing.T) {
 	db := migratedDB(t)
 	child := insertPendingStudent(t, db, "child@example.com")
-	var reg string
-	if err := db.QueryRow(`SELECT reg_number FROM students WHERE id = $1`, child).Scan(&reg); err != nil {
-		t.Fatal(err)
-	}
 	sent := sealTestMail(t)
-	body := fmt.Sprintf(`{"full_name":"Pat","email":"pat@example.com","phone_number":"0803","child_reg_number":%q,"password":"office-chosen-secret"}`, reg)
-	req := httptest.NewRequest(http.MethodPost, "/parent/register", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	(&ParentHandler{DB: db}).RegisterParent(rec, middleware.WithIdentity(req, "admin", "admin"))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("parent: %d %s", rec.Code, rec.Body.String())
-	}
-	if len(*sent) != 1 || (*sent)[0].To != "pat@example.com" {
-		t.Fatalf("messages: %+v", *sent)
-	}
-	if strings.Contains((*sent)[0].Body, "office-chosen-secret") {
-		t.Fatal("a password went out by email")
+	body := `{"full_name":"Pat Parent","phone_number":"08031234567","password":"Parents!2026Aa","confirm_password":"Parents!2026Aa"}`
+	w := httptest.NewRecorder()
+	(&ParentHandler{DB: db}).SelfRegister(w, httptest.NewRequest("POST", "/register", strings.NewReader(body)))
+	if w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 	var hash, status string
-	var parentID int
-	if err := db.QueryRow(`SELECT id, password_hashed, status FROM parents WHERE email = 'pat@example.com'`).Scan(&parentID, &hash, &status); err != nil {
+	var parent int
+	var active bool
+	if err := db.QueryRow(`SELECT id,password_hashed,status,is_active FROM parents WHERE phone_login='+2348031234567'`).Scan(&parent, &hash, &status, &active); err != nil {
 		t.Fatal(err)
 	}
-	if helpers.CheckPasswordMatch(hash, "office-chosen-secret") {
-		t.Fatal("the office's typed password was applied")
+	if !active || status != "active" || !helpers.CheckPasswordMatch(hash, "Parents!2026Aa") || len(*sent) != 0 {
+		t.Fatal("parent signup did not use chosen password without student credentials")
 	}
-	if status != "pending_activation" {
-		t.Fatalf("status = %q", status)
-	}
-	h := NewAccountActivationHandler(db)
-	if rec := activate(h, activationTokenFrom(t, (*sent)[0].Body), "parents-own-password"); rec.Code != http.StatusOK {
-		t.Fatalf("activate: %d %s", rec.Code, rec.Body.String())
-	}
-	if err := db.QueryRow(`SELECT password_hashed, status FROM parents WHERE id = $1`, parentID).Scan(&hash, &status); err != nil {
-		t.Fatal(err)
-	}
-	if status != "active" || !helpers.CheckPasswordMatch(hash, "parents-own-password") {
-		t.Fatalf("after activation: status=%s", status)
-	}
-	// The link to the child survives, and the parent's link only opens the parent.
 	var links int
-	if err := db.QueryRow(`SELECT count(*) FROM parent_children WHERE parent_id = $1 AND student_id = $2`, parentID, child).Scan(&links); err != nil || links != 1 {
-		t.Fatalf("links = %d (%v)", links, err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM parent_children WHERE parent_id=$1`, parent).Scan(&links); err != nil || links != 0 {
+		t.Fatal("signup guessed a child link", err)
 	}
 	var childHash string
-	if err := db.QueryRow(`SELECT password_hashed FROM students WHERE id = $1`, child).Scan(&childHash); err != nil || childHash != "sealed" {
-		t.Fatal("the parent's activation touched the student")
+	if err := db.QueryRow(`SELECT password_hashed FROM students WHERE id=$1`, child).Scan(&childHash); err != nil || childHash != "sealed" {
+		t.Fatal("parent signup touched the child", err)
 	}
 }
 
@@ -1030,11 +943,11 @@ func TestDBUnpublishHidesTheRecordAndItsPhotographs(t *testing.T) {
 	}
 	// Other roles cannot do any of this.
 	denied := httptest.NewRecorder()
-	h.UnpublishRoyalty(denied, middleware.WithIdentity(req, "x", "staff"))
+	h.UnpublishRoyalty(denied, middleware.WithIdentity(req, "x", "teacher"))
 	listDenied := httptest.NewRecorder()
-	h.ListRoyaltyRecords(listDenied, middleware.WithIdentity(req, "x", "staff"))
+	h.ListRoyaltyRecords(listDenied, middleware.WithIdentity(req, "x", "teacher"))
 	if denied.Code != http.StatusForbidden || listDenied.Code != http.StatusForbidden {
-		t.Fatalf("staff: %d %d", denied.Code, listDenied.Code)
+		t.Fatalf("teacher: %d %d", denied.Code, listDenied.Code)
 	}
 }
 
@@ -1102,4 +1015,13 @@ func TestDBAnUnverifiedLinkGrantsNothingAndTheOfficeCanVerifyIt(t *testing.T) {
 	if err := db.QueryRow(`SELECT verified_by, verified_at FROM parent_children WHERE parent_id = $1`, parentID).Scan(&by, &at); err != nil || by != "admin_staff" || !at.Valid {
 		t.Fatalf("audit: %q %v %v", by, at, err)
 	}
+}
+
+func insertActivationTeacher(t *testing.T, db *sql.DB, email string) int {
+	t.Helper()
+	var id int
+	if err := db.QueryRow(`INSERT INTO teachers(full_name,email,user_name,employee_number,password_hashed,is_first_login,role) VALUES('Test Teacher',$1,$1,$1,'sealed',TRUE,'teacher') RETURNING id`, email).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

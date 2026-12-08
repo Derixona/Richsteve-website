@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"regexp"
 	"school-backend/internal/testdb"
 	"strings"
 	"testing"
@@ -163,136 +162,130 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	if err := db.QueryRow("SELECT id FROM terms WHERE session_id=$1 AND status='active'", sessionID).Scan(&termID); err != nil {
 		t.Fatal(err)
 	}
-	form := url.Values{"full_name": {"Audit Student"}, "email": {"student@example.invalid"}, "class": {"Primary 1"}, "gender": {"male"}, "date_of_birth": {"2012-04-01"}, "guardian_name": {"Audit Guardian"}, "guardian_email": {"guardian@example.invalid"}, "guardian_phone": {"08031234567"}, "role": {"admin"}, "status": {"active"}}
-	request("POST", "/register", form.Encode(), "", "application/x-www-form-urlencoded", 201)
-	var studentID int
-	var role, status string
-	if err := db.QueryRow("SELECT id,role,status FROM students WHERE email='student@example.invalid'").Scan(&studentID, &role, &status); err != nil {
+	// Current model: office imports records, parents choose their own password.
+	var sessionName string
+	if err := db.QueryRow("SELECT name FROM academic_sessions WHERE id=$1", sessionID).Scan(&sessionName); err != nil {
 		t.Fatal(err)
 	}
-	if role != "student" || status != "pending" {
-		t.Fatal("public registration escalated privileges")
+	jsonRequest := func(method, path string, data any, token string, want int) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(data)
+		return request(method, path, string(body), token, "application/json", want)
 	}
-	approvalCodes := make(chan int, 2)
-	mailBefore := len(mail.messages)
-	for i := 0; i < 2; i++ {
-		go func() {
-			r := httptest.NewRequest("POST", fmt.Sprintf("/registration/%d/approve", studentID), nil)
-			r.Header.Set("Authorization", "Bearer "+admin)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, r)
-			approvalCodes <- w.Code
-		}()
-	}
-	approvalA, approvalB := <-approvalCodes, <-approvalCodes
-	if !((approvalA == 200 && approvalB == 404) || (approvalA == 404 && approvalB == 200)) {
-		t.Fatalf("concurrent approval statuses: %d/%d", approvalA, approvalB)
-	}
-	if len(mail.messages) != mailBefore+1 {
-		t.Fatal("concurrent approvals emailed conflicting passwords")
-	}
-
-	activationToken := ""
-	re := regexp.MustCompile(`/activate\?token=([a-f0-9]+)`)
-	for _, m := range mail.messages {
-		if match := re.FindStringSubmatch(m); len(match) > 1 {
-			activationToken = match[1]
-		}
-	}
-	if activationToken == "" {
-		t.Fatal("approval did not produce an activation link in captured email")
-	}
-	request("POST", "/account/activate", fmt.Sprintf(`{"token":%q,"new_password":"journey-password"}`, activationToken), "", "application/json", 200)
-	student := login("student@example.invalid", "journey-password")
-	var teacherID, parentID int
-	if err := db.QueryRow("INSERT INTO teachers(full_name,email,employee_number,user_name,password_hashed,is_first_login) VALUES('Audit Teacher','teacher@example.invalid','AUDIT-EMP','audit-teacher',$1,false) RETURNING id", hash).Scan(&teacherID); err != nil {
+	jsonRequest("POST", "/register", map[string]string{"full_name": "Audit Parent", "phone_number": "08031234567", "password": "AuditParent!2026Aa", "confirm_password": "AuditParent!2026Aa"}, "", 201)
+	parent := login("08031234567", "AuditParent!2026Aa")
+	var parentID, studentID, teacherID int
+	if err := db.QueryRow("SELECT id FROM parents WHERE phone_login='+2348031234567'").Scan(&parentID); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow("INSERT INTO parents(full_name,email,user_name,password_hashed,is_first_login) VALUES('Audit Parent','parent@example.invalid','audit-parent',$1,false) RETURNING id", hash).Scan(&parentID); err != nil {
+	csv := "full_name,reg_number,class,session\nAudit Student,AUDIT-STUDENT,Primary 1," + sessionName
+	jsonRequest("POST", "/student/import", map[string]any{"csv": csv, "confirm": false}, staff, 200)
+	jsonRequest("POST", "/student/import", map[string]any{"csv": csv, "confirm": true}, staff, 200)
+	if err := db.QueryRow("SELECT id FROM students WHERE reg_number='AUDIT-STUDENT'").Scan(&studentID); err != nil {
 		t.Fatal(err)
 	}
-	teacher := login("teacher@example.invalid", "audit-password")
-	parent := login("parent@example.invalid", "audit-password")
-	for _, x := range []struct{ token, path string }{{admin, "/admin/dashboard"}, {staff, "/admin-staff/dashboard"}, {teacher, "/teacher/dashboard"}, {student, "/student/dashboard"}, {parent, "/parent/dashboard"}} {
-		request("GET", x.path, "", x.token, "", 200)
-	}
-	request("GET", "/admin/dashboard", "", student, "", 403)
-	request("GET", fmt.Sprintf("/student/%d", studentID+100), "", student, "", 403)
-	request("GET", fmt.Sprintf("/result/child-results?child_id=%d", studentID), "", parent, "", 403)
-	exec("INSERT INTO parent_children(parent_id,student_id) VALUES($1,$2)", parentID, studentID)
-	// A link grants nothing until the office verifies it.
-	request("GET", fmt.Sprintf("/result/child-results?child_id=%d", studentID), "", parent, "", 403)
-	verifyBody, _ := json.Marshal(map[string]int{"parent_id": parentID, "student_id": studentID})
-	request("POST", "/parent/verify-link", string(verifyBody), parent, "application/json", 403)
-	request("POST", "/parent/verify-link", string(verifyBody), staff, "application/json", 200)
-	empty := request("GET", "/result/my-results", "", student, "", 200)
-	if strings.Contains(empty.Body.String(), `"grade"`) {
-		t.Fatal("unpublished results visible")
-	}
-	rows, err := db.Query("SELECT subject_id FROM class_subjects WHERE class_id=$1 ORDER BY subject_id", classID)
+	jsonRequest("POST", "/register", map[string]string{"email": "student@example.invalid", "class": "Primary 1"}, "", 400)
+	request("POST", fmt.Sprintf("/registration/%d/approve", studentID), "", admin, "", 410)
+	student, _, err := helpers.GenerateJWT(fmt.Sprint(studentID), "student")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var subjects []int
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
+	exec("INSERT INTO sessions(token,user_id,role,expires_at) VALUES($1,$2,'student',NOW()+INTERVAL '1 hour')", student, fmt.Sprint(studentID))
+	request("GET", "/student/dashboard", "", student, "", 403)
+	request("POST", "/student/avatar", "", admin, "", 410)
+	if err := db.QueryRow("INSERT INTO teachers(full_name,email,employee_number,user_name,password_hashed,is_first_login) VALUES('Audit Teacher','teacher@example.invalid','AUDIT-EMP','audit-teacher',$1,false) RETURNING id", hash).Scan(&teacherID); err != nil {
+		t.Fatal(err)
+	}
+	teacher := login("teacher@example.invalid", "audit-password")
+	for _, x := range []struct{ token, path string }{{admin, "/admin/dashboard"}, {staff, "/admin-staff/dashboard"}, {teacher, "/teacher/dashboard"}, {parent, "/parent/dashboard"}} {
+		request("GET", x.path, "", x.token, "", 200)
+	}
+	childResults := fmt.Sprintf("/result/child-results?child_id=%d", studentID)
+	request("GET", childResults, "", parent, "", 403)
+	link := map[string]int{"parent_id": parentID, "student_id": studentID}
+	jsonRequest("POST", "/parent/link-child", link, parent, 403)
+	jsonRequest("POST", "/parent/link-child", link, staff, 200)
+	result := request("GET", childResults, "", parent, "", 200)
+	if strings.Contains(result.Body.String(), `"grade"`) {
+		t.Fatal("draft marks leaked")
+	}
+	query := fmt.Sprintf("?class_id=%d&session_id=%d&term_id=%d", classID, sessionID, termID)
+	request("GET", "/result/workflow/roster"+query, "", teacher, "", 403)
+	exec("INSERT INTO class_teacher_assignments(class_id,teacher_id) VALUES($1,$2)", classID, teacherID)
+	version := func() int {
+		r := request("GET", "/result/workflow/roster"+query, "", staff, "", 200)
+		var d struct {
+			State struct {
+				Version int `json:"version"`
+			} `json:"state"`
+		}
+		if err := json.Unmarshal(r.Body.Bytes(), &d); err != nil {
 			t.Fatal(err)
 		}
-		subjects = append(subjects, id)
+		return d.State.Version
 	}
+	rows, err := db.Query("SELECT sub.name FROM subjects sub JOIN class_subjects cs ON cs.subject_id=sub.id WHERE cs.class_id=$1 ORDER BY sub.name", classID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := []map[string]any{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		marks = append(marks, map[string]any{"subject": name, "ca_score": 25, "exam_score": 60})
+	}
+	err = rows.Err()
 	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err != nil || len(marks) < 2 {
+		t.Fatal("subject fixture", err)
+	}
+	save := func(want int) {
+		jsonRequest("POST", "/result/workflow/student", map[string]any{"class_id": classID, "session_id": sessionID, "term_id": termID, "student_id": studentID, "version": version(), "teacher_remark": "An individual teacher comment.", "marks": marks}, teacher, want)
+	}
+	transition := func(action, token string, want int) {
+		jsonRequest("POST", "/result/workflow/transition", map[string]any{"class_id": classID, "session_id": sessionID, "term_id": termID, "version": version(), "action": action, "note": "Review the individual comment."}, token, want)
+	}
+	principal := func(token string, want int) {
+		jsonRequest("POST", "/result/workflow/principal-remark", map[string]any{"class_id": classID, "session_id": sessionID, "term_id": termID, "student_id": studentID, "version": version(), "remark": "Reviewed by the Principal."}, token, want)
+	}
+	save(200)
+	marks[0]["ca_score"] = 31
+	save(400)
+	marks[0]["ca_score"] = 25
+	transition("submit", teacher, 200)
+	save(409)
+	transition("publish", teacher, 403)
+	transition("publish", staff, 409)
+	principal(teacher, 403)
+	principal(admin, 200)
+	transition("publish", staff, 200)
+	result = request("GET", childResults, "", parent, "", 200)
+	if !strings.Contains(result.Body.String(), `"total_score":85`) || !strings.Contains(result.Body.String(), "Reviewed by the Principal.") {
+		t.Fatal("published result missing", result.Body.String())
+	}
+	principal(staff, 409)
+	transition("unpublish", staff, 200)
+	result = request("GET", childResults, "", parent, "", 200)
+	if strings.Contains(result.Body.String(), `"grade"`) {
+		t.Fatal("withdrawn marks leaked")
+	}
+	save(409)
+	transition("return", admin, 200)
+	save(200)
+	transition("submit", teacher, 200)
+	transition("publish", staff, 409)
+	principal(staff, 200)
+	transition("publish", admin, 200)
+	var resultID int
+	if err := db.QueryRow("SELECT id FROM results WHERE student_id=$1 LIMIT 1", studentID).Scan(&resultID); err != nil {
 		t.Fatal(err)
 	}
-	if len(subjects) < 2 {
-		t.Fatal("fixture requires multiple expected subjects")
-	}
-	payload := func(entries []map[string]any) string {
-		b, _ := json.Marshal(map[string]any{"class_id": classID, "session_id": sessionID, "term_id": termID, "entries": entries})
-		return string(b)
-	}
-	entries := []map[string]any{{"student_id": studentID, "subject_id": subjects[0], "ca_score": 25, "exam_score": 60}}
-	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 403)
-	for _, id := range subjects {
-		exec("INSERT INTO teacher_assignments(teacher_id,class_id,subject_id) VALUES($1,$2,$3)", teacherID, classID, id)
-	}
-	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 200)
-	pub := fmt.Sprintf(`{"class_id":%d,"session_id":%d,"term_id":%d}`, classID, sessionID, termID)
-	// Publishing belongs to the assigned class teacher alone: not an administrator,
-	// and not a subject teacher who has not been given the class.
-	request("POST", "/result/publish", pub, teacher, "application/json", 403)
-	request("POST", "/result/publish", pub, admin, "application/json", 403)
-	exec("INSERT INTO class_teacher_assignments(class_id,teacher_id) VALUES($1,$2)", classID, teacherID)
-	request("POST", "/result/publish", pub, teacher, "application/json", 400)
-	entries = nil
-	for _, id := range subjects {
-		entries = append(entries, map[string]any{"student_id": studentID, "subject_id": id, "ca_score": 25, "exam_score": 60})
-	}
-	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 200)
-	entries[0]["exam_score"] = 61
-	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 200)
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM results WHERE student_id=$1", studentID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != len(subjects) {
-		t.Fatal("score updates duplicated rows")
-	}
-	entries[0]["ca_score"] = -1
-	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 400)
-	entries[0]["ca_score"] = 25
-	request("POST", "/result/publish", pub, teacher, "application/json", 200)
-	result := request("GET", "/result/my-results", "", student, "", 200)
-	if !strings.Contains(result.Body.String(), `"total_score":86`) || !strings.Contains(result.Body.String(), `"grade":"A"`) {
-		t.Fatal("published scores incorrect")
-	}
-	request("GET", fmt.Sprintf("/result/child-results?child_id=%d", studentID), "", parent, "", 200)
-	request("POST", "/result/save-batch", payload(entries), teacher, "application/json", 409)
+	request("DELETE", fmt.Sprintf("/result/%d", resultID), "", admin, "", 410)
 	// Payments sit behind first-login setup; this journey has finished it.
 	exec("UPDATE students SET is_first_login=FALSE, avatar_path='/static/uploads/avatars/audit.png' WHERE id=$1", studentID)
 	exec("INSERT INTO fee_structures(class_id,session_id,term_id,fee_type,amount) VALUES($1,$2,$3,'School Fees',20000)", classID, sessionID, termID)
-	unpaid := request("GET", "/payment/outstanding", "", student, "", 200)
+	unpaid := request("GET", fmt.Sprintf("/payment/outstanding?child_id=%d", studentID), "", parent, "", 200)
 	var unpaidData struct {
 		Outstanding *float64 `json:"outstanding"`
 	}
@@ -302,12 +295,12 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	if unpaidData.Outstanding == nil || *unpaidData.Outstanding != 20000 {
 		t.Fatal("unpaid fee balance missing or incorrect")
 	}
-	request("POST", "/payment/initialize", `{"fee_type":"School Fees","amount":1}`, student, "application/json", 200)
+	jsonRequest("POST", "/payment/initialize", map[string]any{"child_id": studentID, "fee_type": "School Fees", "amount": 1, "billing_email": "receipt@example.invalid"}, parent, 200)
 	if mail.amount != 2000000 {
 		t.Fatalf("client amount overrode billed fee: %d", mail.amount)
 	}
 	mail.paymentStatus = "pending"
-	request("GET", "/payment/verify?reference="+mail.reference, "", student, "", 200)
+	request("GET", "/payment/verify?reference="+mail.reference, "", parent, "", 200)
 	mail.paymentStatus = "success"
 	body := fmt.Sprintf(`{"event":"charge.success","data":{"reference":%q}}`, mail.reference)
 	mac := hmac.New(sha512.New, []byte("audit-only-secret"))
@@ -335,7 +328,7 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	}
 	request("PUT", fmt.Sprintf("/payment/%d/update", paymentID), `{"approval_status":"approved"}`, staff, "application/json", 403)
 	request("PUT", fmt.Sprintf("/payment/%d/update", paymentID), `{"approval_status":"approved"}`, admin, "application/json", 200)
-	balance := request("GET", "/payment/outstanding", "", student, "", 200)
+	balance := request("GET", fmt.Sprintf("/payment/outstanding?child_id=%d", studentID), "", parent, "", 200)
 	var balanceData struct {
 		Outstanding *float64 `json:"outstanding"`
 	}
@@ -350,12 +343,15 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 		exec("UPDATE students SET is_first_login = FALSE WHERE id=$1", studentID)
 		exec("INSERT INTO fee_structures(class_id,session_id,term_id,fee_type,amount) VALUES($1,$2,$3,$4,10000)", classID, sessionID, termID, `<img data-audit-xss src=x onerror=alert(1)>`)
 		server := httptest.NewServer(router)
-		fixture, _ := json.Marshal(map[string]any{"base": server.URL, "accounts": []map[string]any{
-			{"id": "audit-admin", "password": "audit-password", "role": "admin", "dashboard": "/admin/dashboard", "pages": []string{"/admin/results", "/admin/fees"}},
+		var promotionSessionID int
+		if err := db.QueryRow("INSERT INTO academic_sessions(name,status) VALUES('2027/2028 browser','inactive') RETURNING id").Scan(&promotionSessionID); err != nil {
+			t.Fatal(err)
+		}
+		fixture, _ := json.Marshal(map[string]any{"base": server.URL, "scope": map[string]int{"class_id": classID, "session_id": sessionID, "term_id": termID, "student_id": studentID, "destination_session_id": promotionSessionID}, "accounts": []map[string]any{
+			{"id": "audit-admin", "password": "audit-password", "role": "admin", "dashboard": "/admin/dashboard", "pages": []string{"/admin/results", "/admin/fees", "/admin/notification-queue"}},
 			{"id": "audit-staff", "password": "audit-password", "role": "staff", "dashboard": "/admin-staff/dashboard", "pages": []string{"/admin-staff/result-entry"}},
 			{"id": "teacher@example.invalid", "password": "audit-password", "role": "teacher", "dashboard": "/teacher/dashboard", "pages": []string{"/teacher/score-entry"}},
-			{"id": "student@example.invalid", "password": "journey-password", "role": "student", "dashboard": "/student/dashboard", "pages": []string{"/student/result", "/student/payment", "/student/payment-history"}},
-			{"id": "parent@example.invalid", "password": "audit-password", "role": "parent", "dashboard": "/parent/dashboard", "pages": []string{"/parent/result", "/parent/children"}},
+			{"id": "08031234567", "password": "AuditParent!2026Aa", "role": "parent", "dashboard": "/parent/dashboard", "pages": []string{"/parent/result", "/parent/children"}},
 		}})
 		output, err := runAuditBrowser(fixture)
 		server.Close()
@@ -370,12 +366,9 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	request("GET", "/result/sessions", "", teacher, "", 401)
 	request("POST", "/logout", "", student, "", 200)
 	request("GET", "/result/my-results", "", student, "", 401)
-	student = login("student@example.invalid", "journey-password")
 	request("DELETE", fmt.Sprintf("/student/%d", studentID), "", admin, "", 200)
-	request("GET", "/result/my-results", "", student, "", 401)
-	b, _ := json.Marshal(map[string]string{"email": "student@example.invalid", "password": "journey-password"})
-	request("POST", "/login", string(b), "", "application/json", 403)
-	t.Log("real PostgreSQL: migrations/repeat, five-role login/dashboard, invalid login, registration/approval with captured mail, ownership, assignment enforcement, score save/update/validation, incomplete publication refusal, publication/read-only, student/parent viewing, logout and inactive-session denial passed")
+	request("POST", "/login", `{"email":"student@example.invalid","password":"journey-password"}`, "", "application/json", 401)
+	t.Log("Current parent-led database journey, role guards, class-teacher submission, Principal review, visibility revocation, corrections and simulated payment lifecycle passed")
 }
 
 func runAuditBrowser(fixture []byte) ([]byte, error) {

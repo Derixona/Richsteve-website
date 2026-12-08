@@ -69,15 +69,13 @@ func (ns *NotificationService) SendParentNotification(parentID int, subject, mes
 // Returns error only if student notification fails; parent notification failures are logged but don't fail the entire operation
 func (ns *NotificationService) SendStudentAndParentNotification(studentID int, subject, message string) error {
 	// Send to student
-	if err := ns.SendStudentNotification(studentID, subject, message); err != nil {
-		return fmt.Errorf("send student notification: %w", err)
-	}
+	studentErr := ns.SendStudentNotification(studentID, subject, message)
 
 	// Send to all linked parents
 	parents, err := ns.GetStudentParents(studentID)
 	if err != nil {
 		log.Printf("Warning: Could not retrieve parents for student %d: %v", studentID, err)
-		return nil // Don't fail if we can't get parents
+		return studentErr // Preserve the student's error after attempting parent lookup
 	}
 
 	for _, parentID := range parents {
@@ -87,7 +85,7 @@ func (ns *NotificationService) SendStudentAndParentNotification(studentID int, s
 		}
 	}
 
-	return nil
+	return studentErr
 }
 
 // GetStudentParents retrieves all parent IDs linked to a student

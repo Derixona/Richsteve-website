@@ -78,8 +78,8 @@ func (h *ResultHandler) workflowAccess(w http.ResponseWriter, r *http.Request, s
 		}
 		if write {
 			var active bool
-			if err := h.DB.QueryRowContext(r.Context(), `SELECT status='active' FROM academic_sessions WHERE id=$1`, s.SessionID).Scan(&active); err != nil || !active {
-				writeJSONError(w, 409, "Teachers may prepare results only in the active session")
+			if err := h.DB.QueryRowContext(r.Context(), `SELECT a.status='active' OR EXISTS(SELECT 1 FROM class_result_reviews v WHERE v.class_id=$2 AND v.session_id=a.id AND v.term_id=$3 AND v.status='returned' AND v.cohort_frozen) FROM academic_sessions a WHERE a.id=$1`, s.SessionID, s.ClassID, s.TermID).Scan(&active); err != nil || !active {
+				writeJSONError(w, 409, "Teachers may prepare the active session, or a historical class explicitly returned by the office")
 				return "", 0, false
 			}
 		}
@@ -157,7 +157,7 @@ func (h *ResultHandler) WorkflowRoster(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, 500, "Class roster unavailable")
 		return
 	}
-	rows, err := h.DB.QueryContext(r.Context(), `SELECT rr.student_id FROM result_remarks rr JOIN students s ON s.id=rr.student_id JOIN classes c ON c.name=s.class WHERE c.id=$1 AND rr.session_id=$2 AND rr.term_id=$3 AND s.status='active' AND LENGTH(TRIM(rr.admin_remark))>0`, s.ClassID, s.SessionID, s.TermID)
+	rows, err := h.DB.QueryContext(r.Context(), `SELECT rr.student_id FROM result_remarks rr JOIN result_workflow_pupils s ON s.student_id=rr.student_id AND s.session_id=rr.session_id AND s.term_id=rr.term_id WHERE s.class_id=$1 AND rr.session_id=$2 AND rr.term_id=$3 AND LENGTH(TRIM(rr.admin_remark))>0`, s.ClassID, s.SessionID, s.TermID)
 	if err != nil {
 		writeJSONError(w, 500, "Principal remark status unavailable")
 		return
@@ -195,7 +195,7 @@ func (h *ResultHandler) WorkflowStudent(w http.ResponseWriter, r *http.Request) 
 	}
 	id, _ := strconv.Atoi(r.URL.Query().Get("student_id"))
 	var valid bool
-	if err := h.DB.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM students s JOIN classes c ON c.name=s.class WHERE s.id=$1 AND c.id=$2 AND s.status='active')`, id, s.ClassID).Scan(&valid); err != nil {
+	if err := h.DB.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM result_workflow_pupils s WHERE s.student_id=$1 AND s.class_id=$2 AND s.session_id=$3 AND s.term_id=$4)`, id, s.ClassID, s.SessionID, s.TermID).Scan(&valid); err != nil {
 		writeJSONError(w, 500, "Student unavailable")
 		return
 	}
@@ -298,12 +298,12 @@ func (h *ResultHandler) SaveWorkflowStudent(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var class, session, term, reg string
-	err = tx.QueryRow(`SELECT c.name,a.name,t.name,s.reg_number FROM students s JOIN classes c ON c.name=s.class JOIN academic_sessions a ON a.id=$3 AND a.status='active' JOIN terms t ON t.id=$4 AND t.session_id=a.id WHERE s.id=$1 AND c.id=$2 AND s.status='active' FOR SHARE OF s,c,a,t`, q.StudentID, q.ClassID, q.SessionID, q.TermID).Scan(&class, &session, &term, &reg)
+	err = tx.QueryRow(`SELECT c.name,a.name,t.name,s.reg_number FROM result_workflow_pupils s JOIN classes c ON c.id=s.class_id JOIN academic_sessions a ON a.id=s.session_id JOIN terms t ON t.id=s.term_id WHERE s.student_id=$1 AND c.id=$2 AND a.id=$3 AND t.id=$4 FOR SHARE OF c,a,t`, q.StudentID, q.ClassID, q.SessionID, q.TermID).Scan(&class, &session, &term, &reg)
 	if err != nil {
 		writeJSONError(w, 403, "Student or academic context is no longer available for this class")
 		return
 	}
-	rows, err := tx.Query(`SELECT sub.name FROM class_subjects cs JOIN subjects sub ON sub.id=cs.subject_id WHERE cs.class_id=$1`, q.ClassID)
+	rows, err := tx.Query(`SELECT subject FROM result_workflow_subjects WHERE class_id=$1 AND session_id=$2 AND term_id=$3`, q.ClassID, q.SessionID, q.TermID)
 	if err != nil {
 		writeJSONError(w, 500, "Subjects unavailable")
 		return
@@ -447,27 +447,40 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	if q.Action == "submit" {
+		if err = services.FreezeResultCohort(tx, q.ClassID, q.SessionID, q.TermID); err != nil {
+			log.Printf("cohort freeze failed: %v", err)
+			writeJSONError(w, 409, "Class membership changed. Reload and retry submission.")
+			return
+		}
+	}
 	if q.Action == "submit" || q.Action == "publish" {
 		var missing int
-		err = tx.QueryRow(`SELECT COUNT(*) FROM students s JOIN classes c ON c.name=s.class WHERE c.id=$1 AND s.status='active' AND (NOT EXISTS(SELECT 1 FROM class_subjects WHERE class_id=$1) OR EXISTS(SELECT 1 FROM class_subjects cs JOIN subjects sub ON sub.id=cs.subject_id WHERE cs.class_id=$1 AND NOT EXISTS(SELECT 1 FROM results r JOIN academic_sessions a ON a.name=r.session JOIN terms t ON t.name=r.term AND t.session_id=a.id WHERE r.student_id=s.id AND r.class=c.name AND r.subject=sub.name AND a.id=$2 AND t.id=$3 AND r.ca_score BETWEEN 0 AND 30 AND r.exam_score BETWEEN 0 AND 70)) OR NOT EXISTS(SELECT 1 FROM result_remarks rr WHERE rr.student_id=s.id AND rr.session_id=$2 AND rr.term_id=$3 AND LENGTH(TRIM(rr.teacher_remark))>0))`, q.ClassID, q.SessionID, q.TermID).Scan(&missing)
+		err = tx.QueryRow(`SELECT COUNT(*) FROM result_workflow_pupils s JOIN classes c ON c.id=s.class_id
+ WHERE s.class_id=$1 AND s.session_id=$2 AND s.term_id=$3 AND (
+ NOT EXISTS(SELECT 1 FROM result_workflow_subjects sub WHERE sub.class_id=$1 AND sub.session_id=$2 AND sub.term_id=$3)
+ OR EXISTS(SELECT 1 FROM result_workflow_subjects sub WHERE sub.class_id=$1 AND sub.session_id=$2 AND sub.term_id=$3 AND NOT EXISTS(
+ SELECT 1 FROM results r JOIN academic_sessions a ON a.name=r.session JOIN terms t ON t.name=r.term AND t.session_id=a.id
+ WHERE r.student_id=s.student_id AND r.class=c.name AND r.subject=sub.subject AND a.id=$2 AND t.id=$3 AND r.ca_score BETWEEN 0 AND 30 AND r.exam_score BETWEEN 0 AND 70))
+ OR NOT EXISTS(SELECT 1 FROM result_remarks rr WHERE rr.student_id=s.student_id AND rr.session_id=$2 AND rr.term_id=$3 AND LENGTH(TRIM(rr.teacher_remark))>0))`, q.ClassID, q.SessionID, q.TermID).Scan(&missing)
 		if err != nil {
 			writeJSONError(w, 500, "Completion check unavailable")
 			return
 		}
 		var count int
-		err = tx.QueryRow(`SELECT COUNT(*) FROM students WHERE class=(SELECT name FROM classes WHERE id=$1) AND status='active'`, q.ClassID).Scan(&count)
+		err = tx.QueryRow(`SELECT COUNT(*) FROM result_workflow_pupils WHERE class_id=$1 AND session_id=$2 AND term_id=$3`, q.ClassID, q.SessionID, q.TermID).Scan(&count)
 		if err != nil {
 			writeJSONError(w, 500, "Roster unavailable")
 			return
 		}
 		if count == 0 || missing > 0 {
-			writeJSONError(w, 409, fmt.Sprintf("Complete marks and a teacher remark for every active student before continuing (%d incomplete)", missing))
+			writeJSONError(w, 409, fmt.Sprintf("Complete marks and a teacher remark for every student in this result cohort before continuing (%d incomplete)", missing))
 			return
 		}
 	}
 	if q.Action == "publish" {
 		var missing int
-		err = tx.QueryRow(`SELECT COUNT(*) FROM students s JOIN classes c ON c.name=s.class WHERE c.id=$1 AND s.status='active' AND NOT EXISTS(SELECT 1 FROM result_remarks rr WHERE rr.student_id=s.id AND rr.session_id=$2 AND rr.term_id=$3 AND LENGTH(TRIM(rr.admin_remark))>0)`, q.ClassID, q.SessionID, q.TermID).Scan(&missing)
+		err = tx.QueryRow(`SELECT COUNT(*) FROM result_workflow_pupils s WHERE s.class_id=$1 AND s.session_id=$2 AND s.term_id=$3 AND NOT EXISTS(SELECT 1 FROM result_remarks rr WHERE rr.student_id=s.student_id AND rr.session_id=$2 AND rr.term_id=$3 AND LENGTH(TRIM(rr.admin_remark))>0)`, q.ClassID, q.SessionID, q.TermID).Scan(&missing)
 		if err != nil {
 			writeJSONError(w, 500, "Principal remark check unavailable")
 			return
@@ -484,6 +497,9 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 		if err == nil {
 			_, err = tx.Exec(`UPDATE results r SET is_published=FALSE FROM classes c,academic_sessions a,terms t WHERE c.id=$1 AND a.id=$2 AND t.id=$3 AND t.session_id=a.id AND r.class=c.name AND r.session=a.name AND r.term=t.name`, q.ClassID, q.SessionID, q.TermID)
 		}
+		if err == nil {
+			_, err = tx.Exec(`UPDATE parent_email_outbox SET release_state='suppressed',hold_reason='results withdrawn before email delivery' WHERE result_class_id=$1 AND result_session_id=$2 AND result_term_id=$3 AND status IN ('pending','failed') AND release_state<>'suppressed'`, q.ClassID, q.SessionID, q.TermID)
+		}
 		if err != nil {
 			log.Printf("result unpublication failed: %v", err)
 			writeJSONError(w, 409, "Could not unpublish. No change was confirmed; reload and retry.")
@@ -493,6 +509,11 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 	if q.Action == "publish" {
 		if err = h.ResultService.PublishResultsInTransaction(tx, q.ClassID, q.SessionID, q.TermID, actor); err != nil {
 			writeJSONError(w, 409, "Publication could not be completed. Check class completeness and retry.")
+			return
+		}
+		if err = services.QueueResultParentNotifications(tx, q.ClassID, q.SessionID, q.TermID, state.Version+1); err != nil {
+			log.Printf("result notification queue failed: %v", err)
+			writeJSONError(w, 409, "Publication not confirmed. No results were released; reload and retry.")
 			return
 		}
 	}
@@ -507,13 +528,6 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 		log.Printf("class result transition failed: %v", err)
 		writeJSONError(w, 409, "Action not confirmed. Reload and retry.")
 		return
-	}
-	// Existing notification-outbox consent/release controls still apply, and
-	// notifications are queued only AFTER office publication commits.
-	if q.Action == "publish" && h.NotificationService != nil {
-		if e := h.NotificationService.NotifyResultPublication(q.ClassID, q.SessionID, q.TermID, false); e != nil {
-			log.Printf("result publication notification queue failed: %v", e)
-		}
 	}
 	message := "Class results " + next
 	if q.Action == "unpublish" {

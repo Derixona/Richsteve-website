@@ -763,7 +763,7 @@ func TestGuardianOutboxIsDrainedAndFailuresRecorded(t *testing.T) {
 		sendGuardianEmail = func(to, _, _ string) error { got = append(got, to); return nil }
 		db, mock := mockDB(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`FROM parent_email_outbox`).WillReturnRows(sqlmock.NewRows([]string{"id", "attempts", "to", "s", "b"}).AddRow(1, 0, "g@example.com", "s", "b"))
+		mock.ExpectQuery(`FROM parent_email_outbox`).WillReturnRows(sqlmock.NewRows([]string{"id", "attempts", "to", "s", "b", "class", "session", "term", "parent", "pupil"}).AddRow(1, 0, "g@example.com", "s", "b", nil, nil, nil, nil, nil))
 		mock.ExpectExec(`SET status = 'sent'`).WithArgs(1).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 		mock.ExpectBegin()
@@ -778,7 +778,7 @@ func TestGuardianOutboxIsDrainedAndFailuresRecorded(t *testing.T) {
 		sendGuardianEmail = func(_, _, _ string) error { return errors.New("provider down") }
 		db, mock := mockDB(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery(`FROM parent_email_outbox`).WillReturnRows(sqlmock.NewRows([]string{"id", "attempts", "to", "s", "b"}).AddRow(1, notificationMaxAttempts-1, "g@example.com", "s", "b"))
+		mock.ExpectQuery(`FROM parent_email_outbox`).WillReturnRows(sqlmock.NewRows([]string{"id", "attempts", "to", "s", "b", "class", "session", "term", "parent", "pupil"}).AddRow(1, notificationMaxAttempts-1, "g@example.com", "s", "b", nil, nil, nil, nil, nil))
 		mock.ExpectExec(`UPDATE parent_email_outbox\s+SET status`).WithArgs("failed", "provider down", sqlmock.AnyArg(), 1).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 		drainGuardianOutbox(context.Background(), db)

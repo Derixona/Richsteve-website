@@ -347,6 +347,7 @@ func expectPublicationCore(mock sqlmock.Sqlmock, className string, studentIDs ..
 	for _, id := range studentIDs {
 		mock.ExpectQuery(`SELECT email FROM students WHERE id = \$1`).WithArgs(id).
 			WillReturnRows(sqlmock.NewRows([]string{"email"}).AddRow("ada@example.com"))
+		mock.ExpectQuery(`SELECT parent_id FROM parent_children`).WithArgs(id).WillReturnRows(sqlmock.NewRows([]string{"parent_id"}))
 	}
 }
 

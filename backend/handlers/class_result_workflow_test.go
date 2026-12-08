@@ -54,7 +54,7 @@ func TestWorkflowSubjectTeachersCannotReadClassResults(t *testing.T) {
 func TestWorkflowTeacherCannotPublishEvenOwnClass(t *testing.T) {
 	db, mock := mockDB(t)
 	expectWorkflowTeacherScope(mock, true)
-	mock.ExpectQuery("SELECT status='active'").WithArgs(2).WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(true))
+	mock.ExpectQuery("SELECT a.status='active'").WithArgs(2, 1, 3).WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(true))
 	w := httptest.NewRecorder()
 	r := middleware.WithIdentity(httptest.NewRequest("POST", "/result/workflow/transition", strings.NewReader(`{"class_id":1,"session_id":2,"term_id":3,"action":"publish"}`)), "7", "teacher")
 	(&ResultHandler{DB: db}).TransitionWorkflow(w, r)
@@ -156,7 +156,7 @@ func TestPrincipalRemarkCannotEditPublishedClass(t *testing.T) {
 func TestWorkflowTeacherCannotUnpublishOwnClass(t *testing.T) {
 	db, mock := mockDB(t)
 	expectWorkflowTeacherScope(mock, true)
-	mock.ExpectQuery("SELECT status='active'").WithArgs(2).WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(true))
+	mock.ExpectQuery("SELECT a.status='active'").WithArgs(2, 1, 3).WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(true))
 	w := httptest.NewRecorder()
 	r := middleware.WithIdentity(httptest.NewRequest("POST", "/result/workflow/transition", strings.NewReader(`{"class_id":1,"session_id":2,"term_id":3,"action":"unpublish"}`)), "7", "teacher")
 	(&ResultHandler{DB: db}).TransitionWorkflow(w, r)

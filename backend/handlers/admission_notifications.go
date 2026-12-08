@@ -15,6 +15,7 @@ import (
 	"school-backend/email"
 	"school-backend/helpers"
 	"school-backend/models"
+	"school-backend/services"
 )
 
 const (
@@ -245,6 +246,10 @@ func StartNotificationWorker(db *sql.DB) (stop func()) {
 // tick tries again, which also covers a server that restarted mid-delivery.
 func runNotificationPass(ctx context.Context, db *sql.DB) {
 	// Student login emails are retired. Historical notification rows stay intact.
+	// Never deliver a withdrawn announcement, a revoked link or changed address.
+	if _, err := db.ExecContext(ctx, `UPDATE parent_email_outbox SET release_state='suppressed',hold_reason='result publication or parent access changed' WHERE result_parent_id IS NOT NULL AND status IN ('pending','failed') AND release_state<>'suppressed' AND NOT (`+services.ValidResultEmail+`)`); err != nil {
+		log.Printf("result email eligibility check failed: %v", err)
+	}
 	holdStaleOutboxMessages(ctx, db)
 	drainGuardianOutbox(ctx, db)
 }
@@ -327,19 +332,50 @@ func deliverOneOutboxMessage(ctx context.Context, db *sql.DB) bool {
 
 	var id int64
 	var attempts int
+	var resultClass, resultSession, resultTerm, resultParent, resultPupil sql.NullInt64
 	var to, subject, body string
 	err = tx.QueryRowContext(ctx, `
-		SELECT id, attempts, recipient_email, subject, body FROM parent_email_outbox
+		SELECT id, attempts, recipient_email, subject, body, result_class_id,result_session_id,result_term_id,result_parent_id,student_id FROM parent_email_outbox
 		WHERE status = 'pending' AND release_state = 'released' AND next_attempt_at <= NOW()
+        AND (result_parent_id IS NULL OR (`+services.ValidResultEmail+`))
 		ORDER BY created_at
 		LIMIT 1
 		FOR UPDATE SKIP LOCKED
-	`).Scan(&id, &attempts, &to, &subject, &body)
+	`).Scan(&id, &attempts, &to, &subject, &body, &resultClass, &resultSession, &resultTerm, &resultParent, &resultPupil)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) && !isMissingSchema(err) {
 			log.Printf("notification worker: reading the guardian outbox failed: %v", err)
 		}
 		return false
+	}
+
+	if resultParent.Valid {
+		// The office locks the review before suppressing outbox rows. NOWAIT
+		// avoids reversing that lock order: if withdrawal already started,
+		// abandon this delivery rather than deadlocking or sending stale mail.
+		var reviewStatus string
+		if err := tx.QueryRowContext(ctx, `SELECT status FROM class_result_reviews WHERE class_id=$1 AND session_id=$2 AND term_id=$3 FOR SHARE NOWAIT`, resultClass.Int64, resultSession.Int64, resultTerm.Int64).Scan(&reviewStatus); err != nil {
+			return false
+		}
+		var parentID, linkID int
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM parents WHERE id=$1 FOR SHARE NOWAIT`, resultParent.Int64).Scan(&parentID); err != nil {
+			return false
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT student_id FROM parent_children WHERE parent_id=$1 AND student_id=$2 FOR SHARE NOWAIT`, resultParent.Int64, resultPupil.Int64).Scan(&linkID); err != nil {
+			return false
+		}
+		var eligible bool
+		if err := tx.QueryRowContext(ctx, `SELECT `+services.ValidResultEmail+` FROM parent_email_outbox WHERE id=$1`, id).Scan(&eligible); err != nil {
+			return false
+		}
+		if !eligible {
+			if _, err := tx.ExecContext(ctx, `UPDATE parent_email_outbox SET release_state='suppressed',hold_reason='publication or parent access changed before delivery' WHERE id=$1`, id); err != nil {
+				return false
+			}
+			return tx.Commit() == nil
+		}
+		// Share locks remain through the bounded provider call. Withdrawal and
+		// relationship revocation serialize with a send already in flight.
 	}
 
 	if sendErr := sendGuardianEmail(strings.TrimSpace(to), subject, body); sendErr != nil {

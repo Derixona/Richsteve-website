@@ -1,192 +1,114 @@
-# Richsteve Academy - School Management System (Backend)
+# Richsteve Academy backend
 
-Go backend for the Richsteve Academy School Management System: public
-website, student portal, parent portal, teacher portal, and admin/staff
-portal, backed by PostgreSQL (designed for [Neon](https://neon.tech)).
+Go HTTP service, PostgreSQL via pgx/database/sql, gorilla/mux, server-rendered
+HTML and static ES modules. Run commands below from `~/Richsteve-website/backend`.
+The frontend is the sibling `../frontend` directory, not a build dependency.
 
-## Tech stack
+## Configuration and local running
 
-- **Backend:** Go, `net/http`, [gorilla/mux](https://github.com/gorilla/mux)
-- **Database:** PostgreSQL via [`jackc/pgx/v5/stdlib`](https://github.com/jackc/pgx)
-  (standard `database/sql` interface)
-- **Templates:** Go `html/template`, server-rendered dashboards per role
-- **Auth:** Bcrypt password hashes + opaque bearer/cookie tokens persisted
-  in a `sessions` table (role is fixed at login time, see
-  [Authentication](#authentication) below)
-- **Email:** SMTP via `gopkg.in/mail.v2`
-
-## Project layout
-
-```
-school-backend/
-  main.go              route wiring
-  database/db.go       PostgreSQL connection (Neon-ready)
-  migrations/          ordered, idempotent PostgreSQL schema (see migrations/README.md)
-  handlers/            HTTP handlers (auth, students, teachers, parents, payments, results, pages, email)
-  middleware/          auth + role-based authorization middleware
-  models/              Go structs mirroring the database tables
-  services/            result calculation/publication, notifications, parent/child linking
-  helpers/             password hashing, tokens, reg-number/employee-number generation, notifications
-  email/               SMTP sending + templated notification emails
-  frontend/            server-rendered templates + static assets (CSS/JS/uploads)
-  scripts/             one-off admin credential generator
-  .env.example         documented environment variables
-```
-
-## Environment configuration
-
-Copy `.env.example` to `.env` and fill in real values. `.env` is
-git-ignored and must never be committed.
-
-Required:
-
-- `DATABASE_URL` — PostgreSQL connection string (Neon gives you this
-  directly; it already includes `sslmode=require`).
-- `ADMIN_ID` / `ADMIN_PASSWORD_HASH` — the admin account. There is no
-  `admins` table; the admin (and admin-staff) accounts are configured
-  entirely through environment variables. Generate the hash with:
-
-  ```bash
-  go run ./scripts/generate_admin.go "your-strong-password"
-  ```
-
-  **Important:** bcrypt hashes contain `$` characters that many `.env`
-  loaders try to expand as variable references. Always wrap the hash in
-  single quotes in `.env`:
-
-  ```env
-  ADMIN_PASSWORD_HASH='$2a$14$examplehashvaluegoeshere...'
-  ```
-
-- `ADMIN_STAFF_ID` / `ADMIN_STAFF_PASSWORD_HASH` — same idea, for the
-  "admin staff" role.
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` — used for welcome
-  emails, one-time passwords, and payment/result notifications. Email
-  failures are logged and never crash a request.
-
-See `.env.example` for the full list and alternate discrete `DB_*`
-variables (for local Postgres instances that don't use a single
-connection string).
-
-## Database setup (Neon)
-
-1. Create a project on [Neon](https://neon.tech) and copy its connection
-   string into `DATABASE_URL`.
-2. Apply the migrations in order — see
-   [`migrations/README.md`](migrations/README.md) for the full list and
-   exact `psql` commands. In short:
-
-   ```bash
-   for f in migrations/*.sql; do psql "$DATABASE_URL" -f "$f"; done
-   ```
-
-   Every migration is idempotent (`CREATE TABLE IF NOT EXISTS`,
-   `ADD COLUMN IF NOT EXISTS`, `ON CONFLICT DO NOTHING`), so this is safe
-   to re-run.
-3. Generate and set your admin credentials as described above.
-
-The app itself also creates/upgrades a `sessions` table automatically on
-startup (used to store bearer/cookie tokens) — that one table doesn't need
-a manual migration step.
-
-## Running locally
+Copy `.env.example` to `.env` and configure a local DATABASE_URL, JWT_SECRET,
+admin/admin-staff IDs and password hashes. Never commit credentials. Prefer the
+base64 password-hash variables documented in the environment example; the helper
+`go run ./scripts/generate_admin.go "your-strong-password"` prints a **bcrypt**
+hash, not base64. Encode only that hash if using a `_B64` variable.
 
 ```bash
-go run .
+go run . -migrate-status
+go run . -migrate                 # deliberate LOCAL migration, then exit
+go run .                         # PORT setting controls the listener
 ```
 
-The server listens on `http://localhost:9000` and serves both the JSON
-API and the server-rendered HTML pages. Static assets are served from
-`frontend/static/` and `../img/`.
+There is **no automatic startup migration** and AUTO_MIGRATE does not authorize
+schema changes. Never run a shell loop over migrations/*.sql: use the embedded,
+ledgered runner. For production migrations the explicit confirmation flag is
+required. See [migration safety](migrations/README.md) and
+[the 042 installation guide](docs/AUDIT_REMEDIATION_INSTALL.md).
 
-To build a binary instead of using `go run`:
+Email uses the configured Brevo or SMTP provider. Result publication persists a
+parent-email outbox entry inside its database transaction; it does not contact a
+provider in the HTTP request. Missing/failed email delivery does not undo published
+results, but a database failure to queue eligible messages rolls publication back.
+Failures appear in the main-admin queue from their first failed attempt, with
+retry status and a retry/cancel action. No student credentials or automatic paid
+result SMS are issued.
 
-```bash
-go build -o richsteve-server .
-./richsteve-server
-```
+## Accounts, student records and CSV
 
-## Authentication & authorization
+Parents choose a password and sign in immediately; the office controls verified
+child links. Teachers use supported onboarding/activation and password recovery.
+Admin and admin-staff are school-office roles. Student login, self-registration,
+activation and document/photo uploads are inactive for all roles. Student templates
+and existing stored files remain intact. See [CSV and roles](docs/STUDENT_CSV_AND_ROLES.md).
 
-- Passwords are hashed with bcrypt (`helpers.HashPassword` /
-  `helpers.CheckPasswordMatch`). Password hashes are never serialized in
-  API responses (`json:"-"` on all `PasswordHashed` fields).
-- **One sign-in page for every account type.** `/login` asks for an
-  identifier — an email, a registration number, an employee number or a
-  username, according to the account — and a password, and nothing else.
-  There is no role selector on the page and no role field the server
-  honours: `AuthHandler.Login` finds the account the credentials belong to
-  by checking the configured admin and admin-staff accounts and the
-  `students`, `teachers` and `parents` tables in a fixed order, and accepts
-  a match only once the password verifies against that row's own hash. The
-  role is then read from the account the server found and turned into a
-  landing page by `helpers.DashboardPathForRole`, the one place a role maps
-  to a dashboard (see `helpers/roles.go`). A role that mapping does not
-  recognise has no destination, and such an account is refused a session
-  rather than defaulted to the admin dashboard.
-- On login, a signed JWT is issued and recorded in the
-  `sessions` table **together with the role that was authenticated**
-  (`helpers.GenerateToken(userID, role)`). The role is deliberately fixed
-  at login time rather than re-derived later by looking up `userID` in the
-  `students`/`teachers`/`parents` tables in turn — those tables each have
-  their own independent auto-incrementing ID, so the same numeric ID can
-  legitimately exist in more than one table. Re-deriving the role from ID
-  alone would misidentify a user whenever such a collision occurred.
-- `middleware.AuthMiddleWare` validates the token (bearer header or
-  `auth_token` cookie) on every protected route and attaches the user ID
-  and role to the request context.
-- `middleware.RequireRole` / `RequireAnyRole` enforce role-based access on
-  top of that.
-- Ownership checks (not just role checks) are enforced in handlers via
-  `handlers/authz.go` (`canAccessStudent`, `canAccessTeacher`,
-  `canAccessParent`) so that, for example, a student can only fetch their
-  own record, and a parent can only view a child they are actually linked
-  to via `parent_children` — even though the underlying routes accept an
-  arbitrary `{id}`.
+JWT sessions are persisted with the authenticated role; every protected request
+checks the session and account status. Ownership is checked separately from role.
+A matching email address is never sufficient to grant a parent access to a child.
 
-## Results workflow
+## Results
 
-Academic sessions → terms → classes → subjects → class-subject links are
-all stored in dedicated tables (see `migrations/002_academic_structure.sql`).
-Result entry validates `0 ≤ CA ≤ 30` and `0 ≤ exam ≤ 70` server-side,
-computes `total = CA + exam`, a letter grade, and a remark
-(`services/result_service.go`). Saving a result uses
-`INSERT ... ON CONFLICT (student_id, subject, session, term) DO UPDATE`
-against a unique constraint on `results`, so re-entering a score for the
-same student/subject/session/term updates the existing row instead of
-duplicating it.
+Only the assigned class teacher prepares scores (CA 0–30; exam 0–70), adds
+individual teacher remarks and submits. Submission locks teacher editing and
+freezes pupils/subjects for that class/session/term. Admin **or admin staff** adds
+the Principal's individual remarks and publishes. Unpublish hides parent results
+while retaining the teacher lock. Only explicit correction return reopens teacher
+editing; a corrected pupil needs fresh Principal review before republishing.
 
-Results are **not visible** to students/parents until an admin/staff user
-calls `/result/publish` for a class/session/term, which also calculates
-and persists each student's class position based on their average score
-across all subjects.
+Historical review uses frozen cohorts, not current class/status. Promotion,
+transfer, graduation and curriculum edits do not remove reviewed pupils/subjects.
+Existing fee-clearance checks still apply to parent result APIs. Direct DELETE
+/result/{id} is retired (410 for main admin; 403 for other roles).
+
+Promotion requires student_ids, expected_class and academic_session_id. It locks
+pupil rows in ID order and commits class/session, history and replay ledger in one
+transaction. A previously processed pupil/destination session is a safe replay;
+a changed source class aborts the transaction. Missing/inactive pupils are reported
+as skipped, not silently promoted. The UI sends its preview's expected class.
+
+Publication queues eligible verified parents, independent of student email/login.
+The worker rechecks publication version, active parent, relationship and email;
+withdrawal suppresses pending announcements. Review/parent/link share locks span
+the bounded provider call, so an already-started send serializes before withdrawal
+or revocation. No email can be recalled after provider acceptance. Provider success
+followed by transaction/network failure can cause a duplicate retry: this is a
+durable **at-least-once** outbox, not a claim of exactly-once external delivery.
 
 ## Tests
 
 ```bash
 go vet ./...
-go test ./...
-gofmt -l .   # should print nothing
+go test -count=1 ./...
+# From repo root:
+node --test frontend/tests/*.test.mjs
 ```
 
-Unit tests cover the grading/remark logic (`services`) and the
-role-based auth middleware (`middleware`). The full request flow
-(registration, login, IDOR checks, payments, result publish/visibility)
-was manually verified end-to-end against a real local PostgreSQL 16
-instance during development; there is no automated integration-test
-harness against a database in this repository yet — see "Known
-limitations" below.
+The default suite uses SQL mocks and skips real-DB tests unless explicitly enabled.
+CI uses disposable PostgreSQL and these **test-only** variables (never point them
+at production, staging with real data or a personal working database):
 
-## Known limitations / suggested follow-ups
+```bash
+export RCCU_ALLOW_DESTRUCTIVE_DB_TESTS=1
+export RCCU_MIGRATION_TEST_DATABASE_URL="$TEST_DATABASE_URL"
+export RCCU_AUDIT_TEST_DATABASE_URL="$TEST_DATABASE_URL"
+export PENDING_TEST_DATABASE_URL="$TEST_DATABASE_URL"
+export FEE_TEST_DATABASE_URL="$TEST_DATABASE_URL"
+export REGNUMBER_TEST_DATABASE_URL="$TEST_DATABASE_URL"
+go test -count=1 -p 1 ./...
+```
 
-- No automated integration tests against a real database are checked in
-  (would need a test database or `testcontainers`-style setup).
-- Some student/parent-facing pages (timetable, payment history, results
-  table on the dashboard) still render mostly static example content in
-  their HTML; only the identity fields (name, class, reg number, term)
-  and the already-existing JSON APIs are wired to real data. Wiring every
-  remaining table/section to a dedicated JSON endpoint is straightforward
-  follow-up work using the same pattern as `/result/my-results`.
-- Admin avatar storage is filesystem-based with no accompanying database
-  column (there is no `admins` table since the admin account lives in
-  environment variables) — the path is currently just logged.
+Set TEST_DATABASE_URL yourself to an isolated synthetic database. Tests create/drop
+schemas; some explicitly permitted suites clean their fixture tables. Checked-in
+regressions exercise fresh/repeated migration, legacy migration backfill, parent
+signup/linking, disabled student access, teacher submission and Principal review,
+visibility withdrawal, historical corrections after promotion/transfer/graduation,
+concurrent promotion replay, batch rollback, outbox failure/retry/revocation and
+simulated Paystack payments. External mail/payment requests are captured, not sent.
+
+Optional current-role browser journey:
+
+```bash
+RCCU_AUDIT_BROWSER=true RCCU_PLAYWRIGHT_MODULE=/path/to/node_modules/playwright \
+RCCU_CHROME_PATH=/path/to/chromium go test -run TestAuditDatabaseUserJourneys -count=1 -v .
+```
+
+It additionally needs the same isolated DB opt-ins. It covers admin, admin-staff,
+teacher and parent pages at desktop/mobile widths; no student login is expected.

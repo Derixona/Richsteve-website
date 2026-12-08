@@ -226,13 +226,13 @@ export function mountNotificationQueue(container) {
                 el('button', { class: 'secondary', type: 'button', disabled: busy, onClick: () => act('/api/notification-queue/all-held/release', 'All held messages were released. They will be sent within a few minutes.') }, `Send all ${held} held`)) : null,
             data?.length ? Table({ label: 'Messages awaiting a decision', headers: ['Queued', 'To', 'Subject', 'Why it is here', 'Action'], rows: data.map(m => [
                 new Date(m.created_at).toLocaleDateString(), m.recipient_email, m.subject,
-                m.status === 'failed' ? `Failed after ${m.attempts} attempts: ${m.last_error}` : m.hold_reason,
+                m.status === 'failed' ? `Failed after ${m.attempts} attempts: ${m.last_error}` : m.last_error && m.release_state === 'released' ? `Retry scheduled after ${m.attempts} attempt(s): ${m.last_error}` : m.hold_reason,
                 el('div', { class: 'actions' },
-                    el('button', { type: 'button', disabled: busy, style: { whiteSpace: 'nowrap' }, onClick: () => act(`/api/notification-queue/${m.id}/release`, 'Released. It will be sent within a few minutes.') }, 'Send'),
+                    el('button', { type: 'button', disabled: busy, style: { whiteSpace: 'nowrap' }, onClick: () => act(`/api/notification-queue/${m.id}/release`, 'Released. It will be sent within a few minutes.') }, m.last_error ? 'Retry now' : 'Send'),
                     el('button', { class: 'secondary', type: 'button', disabled: busy, style: { whiteSpace: 'nowrap' }, onClick: () => act(`/api/notification-queue/${m.id}/suppress`, 'Suppressed. It will not be sent, and the record is kept.') }, 'Do not send'))]) }) : null);
     }
     show(container, el('div', { class: 'stack' },
-        el('p', null, 'Messages here are waiting for your decision and will not be sent until you release them. Read the dates: a notice about an old admission may confuse a family more than it helps.'),
+        el('p', null, 'Held and exhausted messages need your decision. Result emails marked “Retry scheduled” retry automatically; Send retries sooner and Do not send cancels pending delivery. Withdrawn results or revoked parent access cannot be overridden here. Read dates carefully before releasing old notices.'),
         noticeHost,
         el('section', { class: 'card' }, body)));
     paint();

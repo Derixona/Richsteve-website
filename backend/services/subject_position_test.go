@@ -21,12 +21,12 @@ func TestReviewSubjectPositionsRemainSeparateFromOverallPosition(t *testing.T) {
 	service, mock := newMockedResultService(t)
 	expectStudentLookup(mock)
 	expectContextNames(mock)
-	mock.ExpectQuery("FROM class_subjects cs").WillReturnRows(sqlmock.NewRows([]string{
+	mock.ExpectQuery("FROM result_workflow_subjects sub").WillReturnRows(sqlmock.NewRows([]string{
 		"name", "ca_score", "exam_score", "total_score", "grade", "remark", "position", "is_published", "entered", "subject_position", "subject_entries",
 	}).AddRow("English", 25, 60, 85, "A", "Excellent", 5, true, true, 2, 30).
 		AddRow("Maths", 30, 62, 92, "A", "Excellent", 5, true, true, 1, 28).
 		AddRow("Science", 0, 0, 0, "", "", 0, false, false, 0, 0))
-	mock.ExpectQuery(`COUNT\(\*\) FROM students WHERE class`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(30))
+	mock.ExpectQuery(`COUNT\(\*\) FROM result_workflow_pupils WHERE class_id`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(30))
 	mock.ExpectQuery("FROM result_remarks WHERE student_id").WillReturnRows(sqlmock.NewRows([]string{"admin_remark", "updated_by", "updated_at"}))
 	result, err := service.StudentTermResult(remarkTestStudentID, remarkTestClassID, remarkTestSessionID, remarkTestTermID)
 	if err != nil {

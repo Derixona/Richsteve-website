@@ -121,6 +121,8 @@ func calculateAverages(q resultQuerier, classID, sessionID, termID int) (map[int
 		WHERE r.class = (SELECT name FROM classes WHERE id = $1)
 		  AND r.session = (SELECT name FROM academic_sessions WHERE id = $2)
 		  AND r.term = (SELECT name FROM terms WHERE id = $3)
+        AND EXISTS(SELECT 1 FROM result_workflow_pupils p WHERE p.class_id=$1 AND p.session_id=$2 AND p.term_id=$3 AND p.student_id=r.student_id)
+        AND EXISTS(SELECT 1 FROM result_workflow_subjects sub WHERE sub.class_id=$1 AND sub.session_id=$2 AND sub.term_id=$3 AND sub.subject=r.subject)
 		GROUP BY r.student_id
 	`
 
@@ -210,55 +212,43 @@ func validateResultCompletion(q resultQuerier, classID, sessionID, termID int) (
 		return false, 0, nil, fmt.Errorf("get term name: %w", err)
 	}
 
-	// Get all subjects for this class
-	subjectRows, err := q.Query(`
-		SELECT s.name FROM subjects s
-		JOIN class_subjects cs ON s.id = cs.subject_id
-		WHERE cs.class_id = $1
-	`, classID)
+	subjectRows, err := q.Query(`SELECT subject FROM result_workflow_subjects WHERE class_id=$1 AND session_id=$2 AND term_id=$3 ORDER BY subject`, classID, sessionID, termID)
 	if err != nil {
 		return false, 0, nil, fmt.Errorf("get subjects: %w", err)
 	}
-	defer subjectRows.Close()
-
 	var classSubjects []string
 	for subjectRows.Next() {
-		var subject string
-		if err := subjectRows.Scan(&subject); err != nil {
-			return false, 0, nil, fmt.Errorf("scan subject: %w", err)
+		var name string
+		if err = subjectRows.Scan(&name); err != nil {
+			subjectRows.Close()
+			return false, 0, nil, err
 		}
-		classSubjects = append(classSubjects, subject)
+		classSubjects = append(classSubjects, name)
 	}
-
-	if err := subjectRows.Err(); err != nil {
-		return false, 0, nil, fmt.Errorf("read subjects: %w", err)
+	err = subjectRows.Err()
+	subjectRows.Close()
+	if err != nil {
+		return false, 0, nil, err
 	}
-
 	if len(classSubjects) == 0 {
 		return false, 0, nil, ErrNoSubjectsConfigured
 	}
-
-	// For each subject, check if all students in the class have a result.
-	// Counted by status, matching the roster the scores were entered against
-	// (see GetStudentsForClassAndSubject) -- a mismatch here would make a
-	// fully-entered class look permanently incomplete.
-	studentCount := 0
-	if err := q.QueryRow("SELECT COUNT(*) FROM students WHERE class = $1 AND status = 'active'", className).Scan(&studentCount); err != nil {
-		return false, 0, nil, fmt.Errorf("count students: %w", err)
+	var studentCount int
+	if err = q.QueryRow(`SELECT COUNT(*) FROM result_workflow_pupils WHERE class_id=$1 AND session_id=$2 AND term_id=$3`, classID, sessionID, termID).Scan(&studentCount); err != nil {
+		return false, 0, nil, err
 	}
-
+	if studentCount == 0 {
+		return false, 0, nil, ErrResultsIncomplete
+	}
 	missingSubjects := []string{}
 	for _, subject := range classSubjects {
-		resultCount := 0
-		if err := q.QueryRow(`
-			SELECT COUNT(DISTINCT r.student_id) FROM results r
-			JOIN students s ON s.id = r.student_id
-			WHERE r.class = $1 AND r.session = $2 AND r.term = $3 AND r.subject = $4
-			  AND s.class = $1 AND s.status = 'active'
-		`, className, sessionName, termName, subject).Scan(&resultCount); err != nil {
-			return false, 0, nil, fmt.Errorf("count results: %w", err)
+		var resultCount int
+		if err = q.QueryRow(`SELECT COUNT(DISTINCT r.student_id) FROM results r
+ JOIN result_workflow_pupils p ON p.student_id=r.student_id AND p.class_id=$5 AND p.session_id=$6 AND p.term_id=$7
+ WHERE r.class=$1 AND r.session=$2 AND r.term=$3 AND r.subject=$4
+ AND r.ca_score BETWEEN 0 AND 30 AND r.exam_score BETWEEN 0 AND 70`, className, sessionName, termName, subject, classID, sessionID, termID).Scan(&resultCount); err != nil {
+			return false, 0, nil, err
 		}
-
 		if resultCount < studentCount {
 			missingSubjects = append(missingSubjects, subject)
 		}
@@ -353,7 +343,9 @@ func (rs *ResultService) PublishResultsInTransaction(tx *sql.Tx, classID, sessio
 		UPDATE results
 		SET is_published = TRUE, publication_id = $1, published_by = $2, published_at = NOW()
 		WHERE class = $3 AND session = $4 AND term = $5
-	`, pubID, publishedBy, className, sessionName, termName)
+        AND student_id IN (SELECT student_id FROM result_workflow_pupils WHERE class_id=$6 AND session_id=$7 AND term_id=$8)
+        AND subject IN (SELECT subject FROM result_workflow_subjects WHERE class_id=$6 AND session_id=$7 AND term_id=$8)
+	`, pubID, publishedBy, className, sessionName, termName, classID, sessionID, termID)
 	if err != nil {
 		return fmt.Errorf("update results: %w", err)
 	}
@@ -548,7 +540,7 @@ func (rs *ResultService) ClassResultOverview(classID, sessionID, termID int) ([]
 
 	expected := 0
 	if err := rs.DB.QueryRow(
-		"SELECT COUNT(*) FROM class_subjects WHERE class_id = $1", classID,
+		"SELECT COUNT(*) FROM result_workflow_subjects WHERE class_id=$1 AND session_id=$2 AND term_id=$3", classID, sessionID, termID,
 	).Scan(&expected); err != nil {
 		return nil, 0, fmt.Errorf("count expected subjects: %w", err)
 	}
@@ -567,21 +559,21 @@ func (rs *ResultService) ClassResultOverview(classID, sessionID, termID int) ([]
 	// deliberately not among the parameters -- a driver-level bind error is what
 	// an unused placeholder buys, not a harmless extra argument.
 	rows, err := rs.DB.Query(`
-		SELECT s.id, s.full_name, s.reg_number, s.avatar_path,
+		SELECT s.student_id, s.full_name, s.reg_number, s.avatar_path,
 		       COUNT(r.id)                     AS subjects_entered,
 		       COALESCE(AVG(r.total_score), 0) AS average,
 		       COALESCE(MAX(r.position), 0)    AS position,
 		       COALESCE(BOOL_OR(r.is_published), FALSE) AS published
-		FROM students s
+		FROM result_workflow_pupils s
 		LEFT JOIN results r
-		  ON r.student_id = s.id
+		  ON r.student_id = s.student_id
 		 AND r.class   = $1
 		 AND r.session = $2
 		 AND r.term    = $3
-		WHERE s.class = $1 AND s.status = 'active'
-		GROUP BY s.id
+		WHERE s.class_id=$4 AND s.session_id=$5 AND s.term_id=$6
+        GROUP BY s.student_id,s.full_name,s.reg_number,s.avatar_path
 		ORDER BY s.full_name
-	`, className, sessionName, termName)
+	`, className, sessionName, termName, classID, sessionID, termID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("class result overview: %w", err)
 	}
@@ -665,7 +657,7 @@ func (rs *ResultService) StudentTermResult(studentID, classID, sessionID, termID
 
 	var avatar sql.NullString
 	if err := rs.DB.QueryRow(
-		"SELECT full_name, reg_number, avatar_path FROM students WHERE id = $1", studentID,
+		"SELECT full_name, reg_number, avatar_path FROM result_workflow_pupils WHERE student_id=$1 AND class_id=$2 AND session_id=$3 AND term_id=$4", studentID, classID, sessionID, termID,
 	).Scan(&out.FullName, &out.RegNumber, &avatar); err != nil {
 		return out, fmt.Errorf("load student: %w", err)
 	}
@@ -680,25 +672,24 @@ func (rs *ResultService) StudentTermResult(studentID, classID, sessionID, termID
 	out.TermName = termName
 
 	rows, err := rs.DB.Query(`
-		SELECT sub.name,
+		SELECT sub.subject,
 		       COALESCE(r.ca_score, 0), COALESCE(r.exam_score, 0), COALESCE(r.total_score, 0),
 		       COALESCE(r.grade, ''), COALESCE(r.remark, ''),
 		       COALESCE(r.position, 0),
 		       COALESCE(r.is_published, FALSE),
 		       (r.id IS NOT NULL) AS entered,
 		       standing.subject_position, standing.subject_entries
-		FROM class_subjects cs
-		JOIN subjects sub ON sub.id = cs.subject_id
+		FROM result_workflow_subjects sub
 		LEFT JOIN results r
 		  ON r.student_id = $1
-		 AND r.subject    = sub.name
+		 AND r.subject    = sub.subject
 		 AND r.class      = $2
 		 AND r.session    = $3
 		 AND r.term       = $4
 	`+subjectStandingJoin+`
-		WHERE cs.class_id = $5
-		ORDER BY sub.name
-	`, studentID, className, sessionName, termName, classID)
+		WHERE sub.class_id=$5 AND sub.session_id=$6 AND sub.term_id=$7
+		ORDER BY sub.subject
+	`, studentID, className, sessionName, termName, classID, sessionID, termID)
 	if err != nil {
 		return out, fmt.Errorf("load student result rows: %w", err)
 	}
@@ -751,7 +742,7 @@ func (rs *ResultService) StudentTermResult(studentID, classID, sessionID, termID
 	// Class size for the "3rd of 24" framing. Counted with the same status
 	// filter as the roster, so it matches the list the admin is looking at.
 	if err := rs.DB.QueryRow(
-		"SELECT COUNT(*) FROM students WHERE class = $1 AND status = 'active'", className,
+		"SELECT COUNT(*) FROM result_workflow_pupils WHERE class_id=$1 AND session_id=$2 AND term_id=$3", classID, sessionID, termID,
 	).Scan(&out.ClassSize); err != nil {
 		return out, fmt.Errorf("count class size: %w", err)
 	}

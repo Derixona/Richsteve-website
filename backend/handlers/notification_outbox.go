@@ -49,7 +49,8 @@ func requireMainAdmin(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return userID, true
 }
 
-// ListForReview returns held and permanently failed messages, oldest first.
+// ListForReview also shows retrying result deliveries as soon as the first
+// provider failure is recorded, not only after retry exhaustion.
 func (h *NotificationOutboxHandler) ListForReview(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireMainAdmin(w, r); !ok {
 		return
@@ -58,6 +59,7 @@ func (h *NotificationOutboxHandler) ListForReview(w http.ResponseWriter, r *http
 		SELECT id, event_type, recipient_email, subject, status, release_state, hold_reason, attempts, last_error, created_at
 		FROM parent_email_outbox
 		WHERE (release_state = 'held' AND status = 'pending') OR (status = 'failed' AND release_state = 'released')
+          OR (result_parent_id IS NOT NULL AND status='pending' AND release_state='released' AND attempts>0 AND last_error<>'')
 		ORDER BY created_at ASC
 		LIMIT 500
 	`)
