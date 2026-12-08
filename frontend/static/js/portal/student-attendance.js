@@ -1,7 +1,7 @@
 /** A student's own attendance: summary cards and a month calendar. */
 import { el, show, svgEl } from '../core/dom.js';
 import { request } from '../core/api.js';
-import { ErrorNotice } from '../core/ui.js';
+import { ErrorNotice, Notice } from '../core/ui.js';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const stroke = width => ({ width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
@@ -16,8 +16,25 @@ const dailyLabel = status => (status === 'partial' ? 'Partial Attendance' : stat
 const sessionLabel = status => (status === 'not_recorded' ? 'Not Recorded' : status);
 
 export function mountStudentAttendance(container) {
+    mountAttendanceCalendar(container, { endpoint: '/student/my-attendance' });
+}
+
+export function mountParentChildAttendance(container, page) {
+    const children = page.Children || [];
+    const child = children.find(c => Number(c.ID) === Number(page.SelectedChildID)) || children[0];
+    if (!child) { show(container, Notice('No verified children are linked to this account.')); return; }
+    mountAttendanceCalendar(container, {
+        endpoint: `/parent/child-attendance?child_id=${encodeURIComponent(child.ID)}`,
+        title: `Attendance · ${child.FullName}`,
+        subtitle: 'Read-only attendance history for your selected child',
+        calendarSubtitle: 'Your child’s attendance calendar',
+        compact: true,
+    });
+}
+
+function mountAttendanceCalendar(container, { endpoint, title = 'My Attendance', subtitle = 'Track your programme attendance records and streaks', calendarSubtitle = 'Your attendance calendar', compact = false }) {
     let monthParam = '', data = null, loading = true, error = '', controller = null;
-    const root = el('div', { class: 'student-attendance-container' });
+    const root = el('div', { class: `student-attendance-container${compact ? ' parent-attendance-compact' : ''}` });
 
     function openDay(day) {
         const close = () => { backdrop.remove(); document.removeEventListener('keydown', onEscape); };
@@ -51,9 +68,9 @@ export function mountStudentAttendance(container) {
         const value = v => (loading ? '—' : v ?? 0);
         show(root,
             el('div', { class: 'attendance-header' },
-                el('div', { class: 'attendance-title-row' }, el('h2', { class: 'attendance-heading' }, 'My Attendance'), el('span', { class: 'info-tooltip-badge', title: 'Track your programme attendance records and streaks across morning and closing sessions.', 'aria-label': 'Attendance information' }, '?')),
-                el('p', { class: 'attendance-subheading' }, 'Track your programme attendance records and streaks')),
-            error ? ErrorNotice(error) : null,
+                el('div', { class: 'attendance-title-row' }, el('h2', { class: 'attendance-heading' }, title), el('span', { class: 'info-tooltip-badge', title: 'Track your programme attendance records and streaks across morning and closing sessions.', 'aria-label': 'Attendance information' }, '?')),
+                el('p', { class: 'attendance-subheading' }, subtitle)),
+            error ? ErrorNotice([error, el('button', { type: 'button', class: 'secondary', onClick: () => load(monthParam) }, 'Retry attendance')]) : null,
             el('div', { class: 'attendance-stats-grid', role: 'region', 'aria-label': 'Attendance statistics' },
                 stat('trend-icon', ICONS.trend, loading ? '—' : `${data?.overall_rate ?? 0}%`, 'Overall Rate'),
                 stat('present-icon', ICONS.present, value(data?.days_present), 'Days Present'),
@@ -62,10 +79,10 @@ export function mountStudentAttendance(container) {
                 stat('award-icon', ICONS.award, value(data?.best_streak), 'Best Streak')),
             el('div', { class: 'attendance-calendar-panel', role: 'region', 'aria-label': 'Attendance calendar' },
                 el('div', { class: 'calendar-panel-header' },
-                    el('div', null, el('h3', { class: 'calendar-month-heading' }, data?.month || new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })), el('p', { class: 'calendar-month-subtext' }, 'Your attendance calendar')),
+                    el('div', null, el('h3', { class: 'calendar-month-heading' }, data?.month || new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })), el('p', { class: 'calendar-month-subtext' }, calendarSubtitle)),
                     el('div', { class: 'calendar-nav-controls' },
-                        el('button', { type: 'button', class: 'cal-nav-btn prev-btn', 'aria-label': 'Previous month', title: 'Previous month', onClick: () => { if (data?.prev_month) load(data.prev_month); } }, el('span', { 'aria-hidden': 'true' }, '‹')),
-                        el('button', { type: 'button', class: 'cal-nav-btn next-btn', 'aria-label': 'Next month', title: 'Next month', onClick: () => { if (data?.next_month) load(data.next_month); } }, el('span', { 'aria-hidden': 'true' }, '›')))),
+                        el('button', { type: 'button', class: 'cal-nav-btn prev-btn', 'aria-label': 'Previous month', title: 'Previous month', disabled: loading, onClick: () => { if (data?.prev_month) load(data.prev_month); } }, el('span', { 'aria-hidden': 'true' }, '‹')),
+                        el('button', { type: 'button', class: 'cal-nav-btn next-btn', 'aria-label': 'Next month', title: 'Next month', disabled: loading, onClick: () => { if (data?.next_month) load(data.next_month); } }, el('span', { 'aria-hidden': 'true' }, '›')))),
                 el('div', { class: 'calendar-summary-bar' },
                     el('div', { class: 'summary-badges-left' },
                         el('span', { class: 'summary-badge present-badge' }, el('span', { class: 'badge-dot dot-green', 'aria-hidden': 'true' }), `${data?.month_summary?.present ?? 0} Present`),
@@ -84,7 +101,8 @@ export function mountStudentAttendance(container) {
         error = '';
         paint();
         try {
-            const result = await request(monthParam ? `/student/my-attendance?month=${monthParam}` : '/student/my-attendance', 'GET', undefined, current.signal);
+            const separator = endpoint.includes('?') ? '&' : '?';
+            const result = await request(monthParam ? `${endpoint}${separator}month=${encodeURIComponent(monthParam)}` : endpoint, 'GET', undefined, current.signal);
             if (controller !== current) return;
             data = result;
             if (!monthParam && result.month_param) monthParam = result.month_param;

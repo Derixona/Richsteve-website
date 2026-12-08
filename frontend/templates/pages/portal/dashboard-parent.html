@@ -15,6 +15,7 @@
                 <div class="actions" style="margin-top:10px">
                     {{if not $active}}<a class="button secondary" href="/parent/dashboard?child_id={{.ID}}">Switch to student</a>{{end}}
                     <a class="button" href="/parent/result?child_id={{.ID}}">View results</a>
+                    <a class="button secondary" href="/parent/dashboard?child_id={{.ID}}#child-attendance">View attendance</a>
                 </div>
             </article>
             {{end}}
@@ -22,6 +23,9 @@
         {{else}}<p>No children are linked to this account. Contact the school office.</p>{{end}}
     </section>
     {{if $d.Children}}
+    <section id="child-attendance" class="parent-attendance-widget" aria-label="Child attendance history">
+        <div data-child-attendance><p role="status">Loading attendance for {{$d.ChildName}}…</p></div>
+    </section>
     <section class="card">
         <h2>Fee summary · {{$d.ChildName}}</h2>
         <p>Viewing records for {{$d.ChildName}} ({{or $d.ChildClass "Active"}}).</p>

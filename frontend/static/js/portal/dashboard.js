@@ -57,4 +57,10 @@ export function mount(container, page) {
     $('.notice[tabindex]', container)?.focus();
     initTeacherAttendance(container, page);
     initTeacherAssignments(container);
+    const attendance = $('[data-child-attendance]', container);
+    if (attendance) {
+        import('./student-attendance.js').then(m => m.mountParentChildAttendance(attendance, page)).catch(() => {
+            show(attendance, ErrorNotice('Unable to load child attendance. Please reload the page.'));
+        });
+    }
 }

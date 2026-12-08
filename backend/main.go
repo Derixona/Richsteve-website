@@ -578,6 +578,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/student/all", middleware.RequireRole("admin", "staff")(http.HandlerFunc(studentHandler.GetAllStudents))).Methods("GET")
 	// Literal paths first: mux takes the first match, so below /student/{id} this was
 	// answered by GetStudentByID with a 403 and the attendance page could never load.
+	protected.Handle("/parent/child-attendance", middleware.RequireRole("parent")(http.HandlerFunc(studentAttendanceHandler.GetParentChildAttendance))).Methods("GET")
 	protected.Handle("/student/my-attendance", middleware.RequireRole("student")(http.HandlerFunc(studentAttendanceHandler.GetStudentMyAttendance))).Methods("GET")
 	// Phase 28: Student onboarding status & first-time login setup detection.
 	// Registered BEFORE /student/{id}: gorilla matches in registration order,

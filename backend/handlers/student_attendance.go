@@ -314,6 +314,40 @@ func (h *StudentAttendanceHandler) GetStudentMyAttendance(w http.ResponseWriter,
 		return
 	}
 
+	h.writeStudentAttendance(w, r, studentID)
+}
+
+// GetParentChildAttendance is read-only and fails closed unless this exact
+// parent/child relationship is verified. Never trust a child_id from the page.
+func (h *StudentAttendanceHandler) GetParentChildAttendance(w http.ResponseWriter, r *http.Request) {
+	role, _ := middleware.RoleFromContext(r)
+	parentID, ok := middleware.UserIDFromContext(r)
+	if !ok || parentID == "" || role != "parent" {
+		writeJSONError(w, http.StatusForbidden, "Only parents can view their child's attendance")
+		return
+	}
+	childID, err := strconv.Atoi(r.URL.Query().Get("child_id"))
+	if err != nil || childID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "A valid child ID is required")
+		return
+	}
+	var verified bool
+	err = h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM parent_children WHERE parent_id = $1 AND student_id = $2 AND verification_status = 'verified')`, parentID, childID).Scan(&verified)
+	if err != nil {
+		log.Printf("failed to verify parent-child attendance access: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify access to this child's attendance")
+		return
+	}
+	if !verified {
+		writeJSONError(w, http.StatusForbidden, "You may only view attendance for your verified linked children")
+		return
+	}
+	h.writeStudentAttendance(w, r, childID)
+}
+
+// Both the child's page and the parent's compact calendar use the same data
+// builder so month navigation, daily statuses and statistics cannot diverge.
+func (h *StudentAttendanceHandler) writeStudentAttendance(w http.ResponseWriter, r *http.Request, studentID int) {
 	// Month filter: defaults to current month
 	monthParam := strings.TrimSpace(r.URL.Query().Get("month"))
 	var targetTime time.Time

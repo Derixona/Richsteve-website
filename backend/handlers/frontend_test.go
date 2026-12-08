@@ -307,7 +307,7 @@ func TestDashboardsRenderTheServerData(t *testing.T) {
 		FullName, RegNumber, Class string
 	}
 	parent := render("/parent/dashboard", "parent", map[string]interface{}{"Title": "x", "Children": []child{{1, "First Child", "R1", "Primary 1"}, {2, "Second Child", "R2", "Primary 2"}}, "SelectedChildID": 2, "ChildName": "Second Child"})
-	if !strings.Contains(parent, "/parent/dashboard?child_id=1") || strings.Contains(parent, "/parent/dashboard?child_id=2") {
+	if !strings.Contains(parent, `/parent/dashboard?child_id=1">Switch to student`) || strings.Contains(parent, `/parent/dashboard?child_id=2">Switch to student`) {
 		t.Error("only the children not being shown should offer a switch link")
 	}
 	if !strings.Contains(parent, "/parent/result?child_id=2") {
