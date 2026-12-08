@@ -583,18 +583,34 @@ func (h *ResultHandler) AssignClassTeacher(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var teacherExists bool
-	if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM teachers WHERE id = $1 AND role = 'teacher')", req.TeacherID).Scan(&teacherExists); err != nil || !teacherExists {
-		writeJSONError(w, http.StatusBadRequest, "Invalid teacher")
+	tx, err := h.DB.Begin()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to start class teacher assignment")
 		return
 	}
-	var classExists bool
-	if err := h.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM classes WHERE id = $1)", req.ClassID).Scan(&classExists); err != nil || !classExists {
-		writeJSONError(w, http.StatusBadRequest, "Invalid class")
+	defer tx.Rollback()
+	var teacherExists bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM teachers WHERE id = $1 AND role = 'teacher' AND employee_role = 'Class Teacher')", req.TeacherID).Scan(&teacherExists); err != nil {
+		log.Printf("failed to verify class teacher %d: %v", req.TeacherID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify teacher")
+		return
+	}
+	if !teacherExists {
+		writeJSONError(w, http.StatusBadRequest, "Choose a Class Teacher. Set their employee role to Class Teacher before assigning a class to lead.")
+		return
+	}
+	var lockedClassID int
+	if err := tx.QueryRow("SELECT id FROM classes WHERE id = $1 FOR UPDATE", req.ClassID).Scan(&lockedClassID); err != nil {
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusBadRequest, "Invalid class")
+		} else {
+			log.Printf("failed to lock class %d for assignment: %v", req.ClassID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Could not verify class")
+		}
 		return
 	}
 
-	_, err := h.DB.Exec(`
+	_, err = tx.Exec(`
 		INSERT INTO class_teacher_assignments (teacher_id, class_id, created_by)
 		VALUES ($1, $2, $3)
 		ON CONFLICT (class_id) DO UPDATE SET
@@ -608,6 +624,10 @@ func (h *ResultHandler) AssignClassTeacher(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if err := tx.Commit(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Failed to commit class teacher assignment")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{

@@ -21,7 +21,8 @@ type Teacher struct {
 	// AssignedSubjects is computed (teacher_assignments -> subjects), never a
 	// column: it is what the directory shows instead of the free-text subject.
 	AssignedSubjects string `json:"assigned_subjects" db:"-"`
-	// ClassID is an onboarding/role-change input only: the class a new Class
-	// Teacher leads. It is never stored on the teachers row.
-	ClassID int `json:"class_id" db:"-"`
+	// ClassID is the class to lead on onboarding/role-change and the current
+	// leadership assignment on detail reads. It is not a teachers column.
+	ClassID   int    `json:"class_id" db:"-"`
+	ClassName string `json:"class_name,omitempty" db:"-"`
 }

@@ -52,6 +52,21 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusBadRequest, "Name and email are required")
 		return
 	}
+	canonical := map[string]string{"class teacher": "Class Teacher", "subject teacher": "Subject Teacher", "admin staff": "Admin Staff"}
+	role, validRole := canonical[strings.ToLower(teacher.EmployeeRole)]
+	if !validRole {
+		writeJSONError(w, http.StatusBadRequest, "Employee role must be Class Teacher, Subject Teacher or Admin Staff")
+		return
+	}
+	teacher.EmployeeRole = role
+	if role == "Class Teacher" && teacher.ClassID <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "Choose the class this teacher will lead as Class Teacher")
+		return
+	}
+	if role != "Class Teacher" && teacher.ClassID != 0 {
+		writeJSONError(w, http.StatusBadRequest, "Only a Class Teacher can be assigned a class to lead")
+		return
+	}
 	teacher.UserName = teacher.Email // login identity is the email; no separate username is collected
 	var count int
 	if err := h.DB.QueryRow("SELECT COUNT(*) FROM teachers WHERE email = $1", teacher.Email).Scan(&count); err != nil {
@@ -97,6 +112,35 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 	// Only a collision ON THE EMPLOYEE NUMBER is retried. A duplicate email is a
 	// real conflict that another attempt cannot resolve, so it leaves the loop
 	// immediately instead of burning the remaining attempts before failing.
+	// Lock the chosen class before creating the account. Never report a Class
+	// Teacher registration as successful while silently dropping its assignment.
+	var classTx *sql.Tx
+	if teacher.EmployeeRole == "Class Teacher" {
+		classTx, err = h.DB.Begin()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to start class teacher registration")
+			return
+		}
+		defer classTx.Rollback()
+		var classID int
+		if err := classTx.QueryRow("SELECT id FROM classes WHERE id = $1 FOR UPDATE", teacher.ClassID).Scan(&classID); err != nil {
+			if err == sql.ErrNoRows {
+				writeJSONError(w, http.StatusBadRequest, "Invalid class")
+			} else {
+				writeJSONError(w, http.StatusInternalServerError, "Could not verify class")
+			}
+			return
+		}
+		var occupied bool
+		if err := classTx.QueryRow("SELECT EXISTS(SELECT 1 FROM class_teacher_assignments WHERE class_id = $1)", teacher.ClassID).Scan(&occupied); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not verify class assignment")
+			return
+		}
+		if occupied {
+			writeJSONError(w, http.StatusConflict, "This class already has a class teacher. Use Change employee role to explicitly reassign it.")
+			return
+		}
+	}
 	const maxAttempts = 10
 	var insertErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
@@ -107,12 +151,28 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		}
 		teacher.EmployeeNumber = empNumber
 
-		_, insertErr = h.DB.Exec("INSERT INTO teachers (full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, role, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", teacher.FullName, teacher.PhoneNumber, teacher.Email, teacher.EmployeeNumber, teacher.Subject, teacher.EmployeeRole, teacher.UserName, teacher.PasswordHashed, teacher.IsFirstLogin, teacher.Role, teacher.CreatedAt)
+		if classTx != nil {
+			if _, err := classTx.Exec("SAVEPOINT teacher_registration"); err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "Failed to prepare teacher registration")
+				return
+			}
+		}
+		exec := h.DB.Exec
+		if classTx != nil {
+			exec = classTx.Exec
+		}
+		_, insertErr = exec("INSERT INTO teachers (full_name, phone_number, email, employee_number, subject, employee_role, user_name, password_hashed, is_first_login, role, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", teacher.FullName, teacher.PhoneNumber, teacher.Email, teacher.EmployeeNumber, teacher.Subject, teacher.EmployeeRole, teacher.UserName, teacher.PasswordHashed, teacher.IsFirstLogin, teacher.Role, teacher.CreatedAt)
 		if insertErr == nil {
 			break
 		}
 		if !isEmployeeNumberConflict(insertErr) {
 			break
+		}
+		if classTx != nil {
+			if _, err := classTx.Exec("ROLLBACK TO SAVEPOINT teacher_registration"); err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "Failed to retry teacher registration")
+				return
+			}
 		}
 	}
 	if insertErr != nil {
@@ -121,7 +181,15 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var teacherID int
-	if err := h.DB.QueryRow("SELECT id FROM teachers WHERE email = $1", teacher.Email).Scan(&teacherID); err != nil {
+	queryRow := h.DB.QueryRow
+	if classTx != nil {
+		queryRow = classTx.QueryRow
+	}
+	if err := queryRow("SELECT id FROM teachers WHERE email = $1", teacher.Email).Scan(&teacherID); err != nil {
+		if classTx != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Failed to complete class teacher registration")
+			return
+		}
 		log.Printf("event=activation_email_failed role=teacher stage=lookup error=%q", err)
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -131,13 +199,19 @@ func (h *TeacherHandler) RegisterTeachers(w http.ResponseWriter, r *http.Request
 		return
 	}
 	callerID, _ := middleware.UserIDFromContext(r)
-	// Class Teacher privileges come from class_teacher_assignments, not from
-	// the employee_role label alone -- without this row a teacher onboarded as
-	// "Class Teacher" could sign in but lead no class. Assign the chosen class
-	// now (one class teacher per class; an occupied class keeps its teacher).
-	if strings.EqualFold(teacher.EmployeeRole, "class teacher") && teacher.ClassID > 0 {
-		if _, err := h.DB.Exec(`INSERT INTO class_teacher_assignments (teacher_id, class_id, created_by) VALUES ($1, $2, $3) ON CONFLICT (class_id) DO NOTHING`, teacherID, teacher.ClassID, callerID); err != nil {
-			log.Printf("teacher %d registered as Class Teacher but class assignment failed: %v", teacherID, err)
+	if classTx != nil {
+		if _, err := classTx.Exec(`INSERT INTO class_teacher_assignments (teacher_id, class_id, created_by) VALUES ($1, $2, $3)`, teacherID, teacher.ClassID, callerID); err != nil {
+			log.Printf("class teacher registration assignment failed: %v", err)
+			if isUniqueViolation(err) {
+				writeJSONError(w, http.StatusConflict, "This class already has a class teacher. No account was created; refresh and try again.")
+			} else {
+				writeJSONError(w, http.StatusInternalServerError, "Could not assign this class. No account was created; please try again.")
+			}
+			return
+		}
+		if err := classTx.Commit(); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Could not complete class teacher registration")
+			return
 		}
 	}
 	// The token's role stays "teacher" (that is the table Admin Staff employees
@@ -223,6 +297,10 @@ func (h *TeacherHandler) UpdateTeacherRole(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, "Choose the class this teacher will lead as Class Teacher")
 		return
 	}
+	if role != "Class Teacher" && req.ClassID != 0 {
+		writeJSONError(w, http.StatusBadRequest, "Only a Class Teacher can be assigned a class to lead")
+		return
+	}
 	callerID, _ := middleware.UserIDFromContext(r)
 	tx, err := h.DB.Begin()
 	if err != nil {
@@ -241,9 +319,14 @@ func (h *TeacherHandler) UpdateTeacherRole(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if role == "Class Teacher" && req.ClassID > 0 {
-		var classExists bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM classes WHERE id = $1)", req.ClassID).Scan(&classExists); err != nil || !classExists {
-			writeJSONError(w, http.StatusBadRequest, "Invalid class")
+		var lockedClassID int
+		if err := tx.QueryRow("SELECT id FROM classes WHERE id = $1 FOR UPDATE", req.ClassID).Scan(&lockedClassID); err != nil {
+			if err == sql.ErrNoRows {
+				writeJSONError(w, http.StatusBadRequest, "Invalid class")
+			} else {
+				log.Printf("failed to lock class %d for role change: %v", req.ClassID, err)
+				writeJSONError(w, http.StatusInternalServerError, "Could not verify class")
+			}
 			return
 		}
 		if _, err := tx.Exec("DELETE FROM class_teacher_assignments WHERE teacher_id = $1 OR class_id = $2", teacherID, req.ClassID); err != nil {
@@ -312,8 +395,10 @@ func (h *TeacherHandler) GetTeacherByID(w http.ResponseWriter, r *http.Request) 
 	var teacher models.Teacher
 	var lastPresentAt sql.NullTime
 	if err := h.DB.QueryRow(`SELECT t.id, t.full_name, t.phone_number, t.email, t.employee_number, t.subject, t.employee_role, t.user_name, t.is_first_login, t.is_present, t.last_present_at, t.avatar_path, t.role, t.created_at,
-		COALESCE((SELECT string_agg(DISTINCT s.name, ', ' ORDER BY s.name) FROM teacher_assignments ta JOIN subjects s ON s.id = ta.subject_id WHERE ta.teacher_id = t.id), '')
-		FROM teachers t WHERE t.id = $1`, teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt, &teacher.AssignedSubjects); err != nil {
+		COALESCE((SELECT string_agg(DISTINCT s.name, ', ' ORDER BY s.name) FROM teacher_assignments ta JOIN subjects s ON s.id = ta.subject_id WHERE ta.teacher_id = t.id), ''),
+		COALESCE((SELECT cta.class_id FROM class_teacher_assignments cta WHERE cta.teacher_id = t.id ORDER BY cta.class_id LIMIT 1), 0),
+		COALESCE((SELECT c.name FROM class_teacher_assignments cta JOIN classes c ON c.id = cta.class_id WHERE cta.teacher_id = t.id ORDER BY cta.class_id LIMIT 1), '')
+		FROM teachers t WHERE t.id = $1`, teacherID).Scan(&teacher.ID, &teacher.FullName, &teacher.PhoneNumber, &teacher.Email, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.UserName, &teacher.IsFirstLogin, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath, &teacher.Role, &teacher.CreatedAt, &teacher.AssignedSubjects, &teacher.ClassID, &teacher.ClassName); err != nil {
 		writeJSONError(w, http.StatusNotFound, "Teacher not found")
 		return
 	}

@@ -214,10 +214,24 @@ func (h *StudentAttendanceHandler) GetClassAttendanceRecords(w http.ResponseWrit
 
 	// If classID is not supplied, use caller's assigned class
 	if classID <= 0 {
-		_ = h.DB.QueryRow("SELECT class_id FROM class_teacher_assignments WHERE teacher_id = $1", teacherID).Scan(&classID)
+		err := h.DB.QueryRow("SELECT class_id FROM class_teacher_assignments WHERE teacher_id = $1 ORDER BY class_id LIMIT 1", teacherID).Scan(&classID)
+		if err == sql.ErrNoRows {
+			writeJSONError(w, http.StatusForbidden, "No class is assigned to you as Class Teacher. Ask the admin to select your class under Change employee role.")
+			return
+		}
+		if err != nil {
+			log.Printf("failed to resolve class teacher assignment for teacher %d: %v", teacherID, err)
+			writeJSONError(w, http.StatusInternalServerError, "Could not load your class assignment. Please try again.")
+			return
+		}
 	}
 
-	isClassTeacher, _ := TeacherIsClassTeacher(h.DB, teacherID, classID)
+	isClassTeacher, err := TeacherIsClassTeacher(h.DB, teacherID, classID)
+	if err != nil {
+		log.Printf("failed to verify class teacher %d class %d: %v", teacherID, classID, err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not verify your class assignment. Please try again.")
+		return
+	}
 	if !isClassTeacher {
 		writeJSONError(w, http.StatusForbidden, "You are not the class teacher for this class")
 		return
@@ -497,4 +511,3 @@ func (h *StudentAttendanceHandler) GetStudentMyAttendance(w http.ResponseWriter,
 		"days": calendarDays,
 	})
 }
-

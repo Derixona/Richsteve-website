@@ -340,7 +340,7 @@ function Assignments(teacher) {
             el('div', { class: 'actions' }, el('button', { type: 'button', disabled: busy, onClick: remove }, 'Confirm removal'), el('button', { type: 'button', class: 'secondary', disabled: busy, onClick: () => { removing = null; paint(); } }, 'Cancel'))) : null);
     }
     paint();
-    return frag(el('h3', null, 'Teaching assignments'), el('p', null, 'Assignments authorize score entry for a specific class and subject.'), slot, listHost, classState, Field('Assign class', classSelect), subjectHost);
+    return frag(el('h3', null, 'Teaching assignments'), el('p', null, 'Subject teaching assignments authorize score entry only. Choose where the subject is taught; this does not make the teacher the class leader. Class leadership is managed separately under Change employee role.'), slot, listHost, classState, Field('Class where the subject is taught', classSelect), subjectHost);
 }
 
 function RoleChange(teacher, onSaved) {
@@ -352,12 +352,12 @@ function RoleChange(teacher, onSaved) {
     function paint() { classField.hidden = roleSelect.value !== 'Class Teacher'; }
     const classes = createResource('/classes', () => {
         show(classState, ResourceState(classes));
-        const chosen = classSelect.value;
+        const chosen = classSelect.value || String(teacher.class_id || '');
         classSelect.replaceChildren(el('option', { value: '' }, 'Select class'), ...(classes.data || []).map(c => el('option', { value: c.id }, c.name)));
         classSelect.value = chosen;
     });
     let busy = false;
-    const button = el('button', { type: 'submit' }, 'Change role');
+    const button = el('button', { type: 'submit' }, 'Save role and class leadership');
     const fieldset = el('fieldset', null, Field('Employee role', roleSelect), classField, classState, button);
     paint();
     const form = el('form', { onSubmit: async event => {
@@ -385,9 +385,9 @@ function RoleChange(teacher, onSaved) {
         }
         busy = false;
         fieldset.disabled = false;
-        button.textContent = 'Change role';
+        button.textContent = 'Save role and class leadership';
     } }, fieldset);
-    return frag(el('h3', null, 'Change employee role'), el('p', null, 'Reassigning between Subject Teacher, Class Teacher and Admin Staff. Class Teacher privileges follow the class chosen here, and an Admin Staff role takes effect at the next sign-in.'), slot, form);
+    return frag(el('h3', null, 'Class leadership / Change employee role'), teacher.class_name ? Notice(`Assigned class to lead: ${teacher.class_name}`) : teacher.employee_role === 'Class Teacher' ? ErrorNotice('This teacher has the Class Teacher title but no assigned class. Select the class below and save to restore class-teacher access.') : null, el('p', null, 'Reassigning between Subject Teacher, Class Teacher and Admin Staff. Class Teacher privileges follow the class chosen here, and an Admin Staff role takes effect at the next sign-in.'), slot, form);
 }
 
 function openPersonDetail(kind, person, viewerRole) {

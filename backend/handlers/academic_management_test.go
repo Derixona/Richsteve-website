@@ -25,17 +25,20 @@ func TestPhase29_ClassTeacherAssignmentAndAccess(t *testing.T) {
 	resultHandler := NewResultHandler(db)
 
 	t.Run("Admin can assign a class teacher", func(t *testing.T) {
-		mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM teachers WHERE id = \$1 AND role = 'teacher'\)`).
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM teachers WHERE id = \$1 AND role = 'teacher' AND employee_role = 'Class Teacher'\)`).
 			WithArgs(5).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-		mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM classes WHERE id = \$1\)`).
+		mock.ExpectQuery(`SELECT id FROM classes WHERE id = \$1 FOR UPDATE`).
 			WithArgs(2).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(2))
 
 		mock.ExpectExec(`INSERT INTO class_teacher_assignments`).
 			WithArgs(5, 2, "1").
 			WillReturnResult(sqlmock.NewResult(1, 1))
+
+		mock.ExpectCommit()
 
 		body, _ := json.Marshal(map[string]interface{}{"class_id": 2, "teacher_id": 5})
 		req := httptest.NewRequest(http.MethodPost, "/admin/class-teacher-assignment", bytes.NewReader(body))

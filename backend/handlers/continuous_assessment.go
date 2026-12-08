@@ -547,7 +547,7 @@ func (h *ContinuousAssessmentHandler) GetClassCAReview(w http.ResponseWriter, r 
 			SELECT s.id, s.full_name, s.reg_number,
 			       COALESCE(r.ca_score, 0), COALESCE(r.exam_score, 0),
 			       COALESCE(r.total_score, 0), COALESCE(r.grade, '—'),
-			       COALESCE(r.entered_by, 'Not entered'),
+			       COALESCE(NULLIF(BTRIM(author.full_name), ''), NULLIF(BTRIM(r.entered_by), ''), 'Not entered'),
 			       CASE 
 			           WHEN r.is_published = TRUE THEN 'published'
 			           WHEN r.id IS NOT NULL THEN 'prepared'
@@ -558,6 +558,9 @@ func (h *ContinuousAssessmentHandler) GetClassCAReview(w http.ResponseWriter, r 
 			       AND r.subject = $1 
 			       AND r.session = $2 
 			       AND r.term = $3
+			-- Keep stable teacher IDs in the audit columns; resolve names for display.
+			-- Text comparison also supports legacy name labels without unsafe casts.
+			LEFT JOIN teachers author ON author.id::text = BTRIM(r.entered_by)
 			WHERE s.class = $4 AND s.status = 'active'
 			ORDER BY s.full_name
 		`, sh.Name, sessionName, termName, className)
