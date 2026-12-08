@@ -8525,31 +8525,62 @@ form details {
    ========================================================================== */
 .gallery-page-container {
   width: 100%;
-  padding: 0 0 40px;
+  padding: 0 0 24px;
 }
 
 .coverflow-cinema-container {
-  background: radial-gradient(
-    circle at 50% 25%,
-    #082348 0%,
-    #001733 55%,
-    #000c1d 100%
-  );
-  padding: 56px 20px 72px;
-  min-height: 700px;
+  background: linear-gradient(180deg, #f8faff 0%, #ffffff 55%, #f8faff 100%);
+  padding: 52px 24px 104px;
+  min-height: 680px;
   overflow: hidden;
   position: relative;
-  color: #ffffff;
-  border-radius: 24px;
-  margin: 12px auto 32px;
+  color: #0b2d6b;
+  border-radius: 20px;
+  margin: 8px auto 24px;
   user-select: none;
   outline: none;
-  box-shadow: 0 25px 60px rgba(0, 12, 29, 0.4);
+  box-shadow: 0 18px 48px rgba(11, 45, 107, 0.08);
+  border: 1px solid rgba(11, 45, 107, 0.08);
+}
+
+.coverflow-wave {
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.coverflow-wave-top {
+  top: 0;
+  left: 0;
+  width: 340px;
+  height: 118px;
+}
+
+.coverflow-wave-bottom {
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 92px;
+}
+
+.coverflow-watermark {
+  position: absolute;
+  top: 12px;
+  right: 4%;
+  width: 420px;
+  max-width: 45vw;
+  height: auto;
+  opacity: 0.055;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
 }
 
 .coverflow-cinema-header {
+  position: relative;
+  z-index: 2;
   text-align: center;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 
 .coverflow-eyebrow-wrap {
@@ -8561,47 +8592,56 @@ form details {
 
 .coverflow-eyebrow-line {
   display: inline-block;
-  width: 32px;
+  width: 36px;
   height: 2px;
-  background: #fed65b;
+  background: #d4a024;
 }
 
 .coverflow-eyebrow-text {
   font-family: Montserrat, sans-serif;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.15em;
-  color: #fed65b;
+  letter-spacing: 0.16em;
+  color: #c28e18;
 }
 
 .coverflow-cinema-title {
   font-family: Montserrat, sans-serif;
-  font-size: clamp(2rem, 3.6vw, 2.8rem);
+  font-size: clamp(2rem, 3.6vw, 2.75rem);
   font-weight: 800;
-  color: #ffffff;
-  margin: 0 0 10px;
+  color: #0b2d6b;
+  margin: 0 0 8px;
   letter-spacing: -0.02em;
 }
 
 .coverflow-cinema-subtitle {
-  font-size: 1.05rem;
-  color: #94a3b8;
-  max-width: 600px;
+  font-size: 1rem;
+  color: #475569;
+  max-width: 620px;
   margin: 0 auto;
   line-height: 1.5;
+}
+
+.coverflow-stage-wrap {
+  position: relative;
+  z-index: 2;
+  max-width: 1240px;
+  margin: 12px auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .coverflow-stage {
   position: relative;
   width: 100%;
-  height: 460px;
-  perspective: 1200px;
-  perspective-origin: 50% 45%;
+  height: 340px;
+  perspective: 1300px;
+  perspective-origin: 50% 48%;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 20px 0 0;
   overflow: visible;
 }
 
@@ -8609,10 +8649,10 @@ form details {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 320px;
-  height: 410px;
-  margin-left: -160px;
-  margin-top: -205px;
+  width: 480px;
+  height: 300px;
+  margin-left: -240px;
+  margin-top: -150px;
   transform-style: preserve-3d;
   transition:
     transform 0.55s cubic-bezier(0.25, 1, 0.5, 1),
@@ -8633,39 +8673,39 @@ form details {
   height: 100%;
   transform-style: preserve-3d;
   transition:
-    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.4s ease;
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.38s ease;
   will-change: transform, box-shadow;
 }
 
 .coverflow-card-hover-wrapper.is-hovered {
-  transform: translateY(-16px) scale(1.04);
+  transform: translateY(-10px) scale(1.025);
 }
 
 .coverflow-card {
   width: 100%;
   height: 100%;
-  border-radius: 20px;
+  border-radius: 16px;
   overflow: hidden;
-  background: #001733;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 14px 32px rgba(11, 45, 107, 0.16);
   display: flex;
   flex-direction: column;
   position: relative;
   margin: 0;
   -webkit-box-reflect: below 8px
-    linear-gradient(to bottom, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.35) 100%);
+    linear-gradient(to bottom, rgba(0, 0, 0, 0) 72%, rgba(255, 255, 255, 0.25) 100%);
   transition:
     border-color 0.35s ease,
     box-shadow 0.35s ease;
 }
 
 .is-active-card .coverflow-card {
-  border: 3px solid #ffffff;
+  border: 2.5px solid #fed65b;
   box-shadow:
-    0 25px 60px rgba(0, 0, 0, 0.75),
-    0 0 35px rgba(254, 214, 91, 0.28);
+    0 22px 48px rgba(11, 45, 107, 0.22),
+    0 0 24px rgba(254, 214, 91, 0.38);
 }
 
 .coverflow-img-box {
@@ -8687,26 +8727,39 @@ form details {
   inset: 0;
   background: linear-gradient(
     180deg,
-    transparent 40%,
-    rgba(0, 16, 38, 0.6) 70%,
-    rgba(0, 12, 29, 0.96) 100%
+    transparent 55%,
+    rgba(11, 45, 107, 0.72) 100%
   );
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.is-active-card .coverflow-card-hover-wrapper.is-hovered .coverflow-overlay,
+.is-active-card:focus-visible .coverflow-overlay {
+  opacity: 1;
 }
 
 .coverflow-active-badge {
   position: absolute;
-  top: 16px;
-  right: 16px;
-  background: rgba(0, 32, 69, 0.85);
+  top: 14px;
+  right: 14px;
+  background: rgba(11, 45, 107, 0.88);
   backdrop-filter: blur(4px);
   color: #fed65b;
-  border: 1px solid rgba(254, 214, 91, 0.4);
+  border: 1px solid rgba(254, 214, 91, 0.5);
   padding: 5px 12px;
   border-radius: 16px;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 10px rgba(11, 45, 107, 0.25);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.is-active-card .coverflow-card-hover-wrapper.is-hovered .coverflow-active-badge,
+.is-active-card:focus-visible .coverflow-active-badge {
+  opacity: 1;
 }
 
 .coverflow-caption {
@@ -8714,91 +8767,118 @@ form details {
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 20px 22px;
+  padding: 18px 20px;
   z-index: 2;
   pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.28s ease,
+    transform 0.28s ease;
+}
+
+.is-active-card .coverflow-card-hover-wrapper.is-hovered .coverflow-caption,
+.is-active-card:focus-visible .coverflow-caption {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .coverflow-category {
   display: inline-block;
-  background: rgba(254, 214, 91, 0.2);
+  background: rgba(254, 214, 91, 0.22);
   color: #fed65b;
-  border: 1px solid rgba(254, 214, 91, 0.4);
-  padding: 4px 10px;
+  border: 1px solid rgba(254, 214, 91, 0.55);
+  padding: 3px 10px;
   border-radius: 12px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .coverflow-title {
   font-family: Montserrat, sans-serif;
-  font-size: 1.15rem;
+  font-size: 1.08rem;
   font-weight: 700;
   color: #ffffff;
   margin: 0;
   line-height: 1.25;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
 .coverflow-reflection-floor {
   position: relative;
-  width: 80%;
-  max-width: 900px;
-  height: 40px;
-  margin: 0 auto;
+  z-index: 1;
+  width: 72%;
+  max-width: 760px;
+  height: 22px;
+  margin: 2px auto 0;
   background: radial-gradient(
     ellipse at 50% 0%,
-    rgba(254, 214, 91, 0.16) 0%,
-    rgba(0, 23, 51, 0) 70%
+    rgba(11, 45, 107, 0.12) 0%,
+    rgba(248, 250, 255, 0) 72%
   );
   pointer-events: none;
 }
 
 .coverflow-nav-controls {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  margin-top: 24px;
+  margin-top: 8px;
 }
 
 .coverflow-arrow-btn {
-  width: 48px;
-  height: 48px;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 15;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  border: 2px solid #fed65b;
-  background: #001733;
-  color: #fed65b;
-  font-size: 1.3rem;
+  border: 1px solid rgba(11, 45, 107, 0.12);
+  background: #ffffff;
+  color: #0b2d6b;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.25s ease;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  transition: all 0.22s ease;
+  box-shadow: 0 6px 18px rgba(11, 45, 107, 0.14);
 }
 
-.coverflow-arrow-btn:hover {
-  background: #fed65b;
-  color: #002045;
-  transform: scale(1.08);
-  box-shadow: 0 6px 18px rgba(254, 214, 91, 0.4);
+.coverflow-arrow-btn.prev {
+  left: 12px;
+}
+
+.coverflow-arrow-btn.next {
+  right: 12px;
+}
+
+.coverflow-arrow-btn:hover,
+.coverflow-arrow-btn:focus-visible {
+  background: #0b2d6b;
+  color: #fed65b;
+  border-color: #0b2d6b;
+  transform: translateY(-50%) scale(1.06);
+  box-shadow: 0 8px 20px rgba(11, 45, 107, 0.24);
 }
 
 .coverflow-dots {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .coverflow-dot {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.3);
+  background: #0b2d6b;
+  opacity: 0.78;
   border: none;
   padding: 0;
   cursor: pointer;
@@ -8807,44 +8887,197 @@ form details {
 
 .coverflow-dot.is-active {
   background: #fed65b;
-  width: 26px;
-  border-radius: 12px;
+  opacity: 1;
+  width: 11px;
+  height: 11px;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 3.5px #0b2d6b;
 }
 
 .coverflow-dot:hover {
-  background: rgba(254, 214, 91, 0.8);
+  opacity: 1;
+  transform: scale(1.15);
+}
+
+.gallery-highlights {
+  position: relative;
+  z-index: 2;
+  max-width: 1060px;
+  margin: 34px auto 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+}
+
+.gallery-highlight-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 16px;
+  position: relative;
+}
+
+.gallery-highlight-item + .gallery-highlight-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 36px;
+  background: rgba(11, 45, 107, 0.16);
+}
+
+.gallery-highlight-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #0b2d6b;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(11, 45, 107, 0.18);
+}
+
+.gallery-highlight-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.3;
+}
+
+.gallery-highlight-text strong {
+  font-family: Montserrat, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #0b2d6b;
+}
+
+.gallery-highlight-text span {
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+/* Dark theme adaptation for Coverflow Gallery */
+[data-theme="dark"] .coverflow-cinema-container {
+  background: radial-gradient(
+    circle at 50% 25%,
+    #082348 0%,
+    #001733 55%,
+    #000c1d 100%
+  );
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .coverflow-cinema-title,
+[data-theme="dark"] .gallery-highlight-text strong {
+  color: #ffffff;
+}
+
+[data-theme="dark"] .coverflow-cinema-subtitle,
+[data-theme="dark"] .gallery-highlight-text span {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .coverflow-eyebrow-text {
+  color: #fed65b;
+}
+
+[data-theme="dark"] .coverflow-eyebrow-line {
+  background: #fed65b;
+}
+
+[data-theme="dark"] .coverflow-watermark {
+  opacity: 0.08;
+}
+
+[data-theme="dark"] .coverflow-dot {
+  background: rgba(255, 255, 255, 0.38);
+}
+
+[data-theme="dark"] .coverflow-dot.is-active {
+  background: #fed65b;
+  box-shadow:
+    0 0 0 2px #001733,
+    0 0 0 3.5px #fed65b;
+}
+
+[data-theme="dark"] .gallery-highlight-item + .gallery-highlight-item::before {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 /* Responsive adjustments for Coverflow */
 @media (max-width: 900px) {
   .coverflow-cinema-container {
-    padding: 40px 16px 56px;
-    min-height: 600px;
+    padding: 44px 16px 88px;
+    min-height: 580px;
+  }
+  .coverflow-wave-top {
+    width: 240px;
+    height: 88px;
   }
   .coverflow-stage {
-    height: 400px;
+    height: 280px;
   }
   .coverflow-card-positioner {
-    width: 280px;
-    height: 360px;
-    margin-left: -140px;
-    margin-top: -180px;
+    width: 380px;
+    height: 240px;
+    margin-left: -190px;
+    margin-top: -120px;
+  }
+  .gallery-highlights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .gallery-highlight-item {
+    justify-content: flex-start;
+  }
+  .gallery-highlight-item + .gallery-highlight-item::before {
+    display: none;
   }
 }
 
 @media (max-width: 600px) {
   .coverflow-cinema-container {
-    padding: 32px 12px 48px;
-    min-height: 540px;
+    padding: 36px 12px 76px;
+    min-height: 520px;
+    border-radius: 14px;
+  }
+  .coverflow-wave-top {
+    width: 170px;
+    height: 64px;
+  }
+  .coverflow-wave-bottom {
+    height: 58px;
   }
   .coverflow-stage {
-    height: 360px;
+    height: 220px;
   }
   .coverflow-card-positioner {
-    width: 250px;
-    height: 320px;
-    margin-left: -125px;
-    margin-top: -160px;
+    width: 276px;
+    height: 182px;
+    margin-left: -138px;
+    margin-top: -91px;
+  }
+  .coverflow-arrow-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .coverflow-arrow-btn.prev {
+    left: 4px;
+  }
+  .coverflow-arrow-btn.next {
+    right: 4px;
+  }
+  .gallery-highlights {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-top: 24px;
   }
 }
 

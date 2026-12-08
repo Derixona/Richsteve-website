@@ -1,27 +1,74 @@
 {{define "content"}}
 <div class="gallery-page-container">
-    <h1 class="sr-only">Life at Richsteve Academy</h1>
     <div class="reveal-wrap reveal-fade-up">
-        <section class="coverflow-cinema-container gallery-modern" aria-label="Richsteve Academy 3D Coverflow Gallery" tabindex="0">
-            {{/* School crest watermark -- this public gallery page only. */}}
-            <img class="gallery-watermark" src="/static/assets/img/Rcculogo.png" alt="" aria-hidden="true">
+        <section class="coverflow-cinema-container" aria-label="Richsteve Academy 3D Coverflow Gallery" tabindex="0">
+            <svg class="coverflow-wave coverflow-wave-top" viewBox="0 0 420 150" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0,0 L420,0 C280,18 140,68 0,130 Z" fill="#FED65B" />
+                <path d="M0,0 L350,0 C230,14 115,52 0,104 Z" fill="#0B2D6B" />
+            </svg>
+            <img src="/static/assets/img/Rcculogo.png" alt="" class="coverflow-watermark" aria-hidden="true" />
             <div class="coverflow-cinema-header">
-                <img class="gallery-crest" src="/static/assets/img/Rcculogo.png" alt="Richsteve Academy crest">
                 <div class="coverflow-eyebrow-wrap">
-                    <span class="coverflow-eyebrow-line" aria-hidden="true"></span><span class="coverflow-eyebrow-text">OUR SCHOOL</span><span class="coverflow-eyebrow-line" aria-hidden="true"></span>
+                    <span class="coverflow-eyebrow-line" aria-hidden="true"></span><span class="coverflow-eyebrow-text">OUR GALLERY</span><span class="coverflow-eyebrow-line" aria-hidden="true"></span>
                 </div>
-                <h1 class="coverflow-cinema-title">Life at Richsteve Academy</h1>
-                <p class="coverflow-cinema-subtitle">A glimpse into our learning, activities, and school community.</p>
+                <h1 class="coverflow-cinema-title">Memories in Pictures</h1>
+                <p class="coverflow-cinema-subtitle">A glimpse into the vibrant life, learning and achievements at Richsteve Academy.</p>
             </div>
-            <div class="coverflow-stage" role="region" aria-label="Cinematic 3D photograph gallery"></div>
+            <div class="coverflow-stage-wrap">
+                <button type="button" class="coverflow-arrow-btn prev" aria-label="Previous photograph">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                </button>
+                <div class="coverflow-stage" role="region" aria-label="Cinematic 3D photograph gallery"></div>
+                <button type="button" class="coverflow-arrow-btn next" aria-label="Next photograph">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+            </div>
             <div class="coverflow-reflection-floor" aria-hidden="true"></div>
             <div class="coverflow-nav-controls" role="group" aria-label="Gallery navigation controls">
-                <button type="button" class="coverflow-arrow-btn prev" aria-label="Previous photograph">←</button>
-                <span class="coverflow-counter" aria-live="polite">1 / 1</span>
                 <div class="coverflow-dots" role="tablist" aria-label="Photograph slides"></div>
-                <button type="button" class="coverflow-arrow-btn next" aria-label="Next photograph">→</button>
             </div>
-            <div class="coverflow-thumbs" role="tablist" aria-label="Gallery thumbnails"></div>
+            <div class="gallery-highlights" aria-label="Gallery highlights">
+                <div class="gallery-highlight-item">
+                    <span class="gallery-highlight-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                    </span>
+                    <div class="gallery-highlight-text">
+                        <strong>School Events</strong>
+                        <span>Our memorable moments</span>
+                    </div>
+                </div>
+                <div class="gallery-highlight-item">
+                    <span class="gallery-highlight-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+                    </span>
+                    <div class="gallery-highlight-text">
+                        <strong>Achievements</strong>
+                        <span>Celebrating excellence</span>
+                    </div>
+                </div>
+                <div class="gallery-highlight-item">
+                    <span class="gallery-highlight-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+                    </span>
+                    <div class="gallery-highlight-text">
+                        <strong>Our Community</strong>
+                        <span>Together in learning</span>
+                    </div>
+                </div>
+                <div class="gallery-highlight-item">
+                    <span class="gallery-highlight-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5"></path></svg>
+                    </span>
+                    <div class="gallery-highlight-text">
+                        <strong>A Bright Future</strong>
+                        <span>Building tomorrow's leaders</span>
+                    </div>
+                </div>
+            </div>
+            <svg class="coverflow-wave coverflow-wave-bottom" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0,78 C360,128 1060,115 1440,0 L1440,120 L0,120 Z" fill="#FED65B" />
+                <path d="M0,90 C380,132 1090,118 1440,22 L1440,120 L0,120 Z" fill="#0B2D6B" />
+            </svg>
         </section>
     </div>
 </div>
