@@ -3,7 +3,7 @@
     <div class="metric-grid">
         <section class="card"><p>Active students</p><strong>{{unavailable $d.TotalStudents}}</strong></section>
         <section class="card"><p>Teachers present</p><strong>{{dash $d.TeachersPresent}} / {{dash $d.TotalTeachers}}</strong></section>
-        <section class="card"><p>New registrations · last 7 days</p><strong>{{unavailable $d.NewRegistrations}}</strong></section>
+        <section class="card"><p>New student records · last 7 days</p><strong>{{unavailable $d.NewRegistrations}}</strong></section>
         <section class="card"><p>Waiting payment approval</p><strong>{{unavailable $d.PendingPayments}}</strong></section>
         <section class="card"><p>Teachers</p><strong>{{unavailable $d.TotalTeachers}}</strong></section>
         <section class="card"><p>Parents</p><strong>{{unavailable $d.TotalParents}}</strong></section>
@@ -61,9 +61,9 @@
         <div data-teacher-attendance><p>Loading…</p></div>
     </section>
     <section class="card">
-        <h2>Recent registrations</h2>
+        <h2>Recent student records</h2>
         {{if $d.RecentStudents}}
-        <div class="table-scroll" role="region" aria-label="Recent registrations" tabindex="0"><table><thead><tr><th scope="col">Student</th><th scope="col">Reg Number</th><th scope="col">Class</th><th scope="col">Registered</th></tr></thead><tbody>
+        <div class="table-scroll" role="region" aria-label="Recent student records" tabindex="0"><table><thead><tr><th scope="col">Student</th><th scope="col">Reg Number</th><th scope="col">Class</th><th scope="col">Registered</th></tr></thead><tbody>
             {{range $d.RecentStudents}}<tr><th scope="row">{{.FullName}}</th><td>{{.RegNumber}}</td><td>{{.Class}}</td><td>{{.CreatedAt}}</td></tr>
             {{end}}
         </tbody></table></div>

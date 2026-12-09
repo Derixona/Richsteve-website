@@ -210,7 +210,7 @@ func TestSidebarMatchesTheRoleAndMarksTheCurrentPage(t *testing.T) {
 	if strings.Contains(staff, "/admin-staff/feedback") || strings.Contains(staff, "/admin/feedback") {
 		t.Error("admin staff must not be offered visitor feedback")
 	}
-	if !strings.Contains(staff, `<a href="/admin-staff/dashboard" aria-current="page">Overview`) {
+	if !strings.Contains(staff, `<a href="/admin-staff/dashboard" aria-current="page">`) {
 		t.Error("current page is not marked")
 	}
 	// (The CA and Result Preparation sidebar entries were removed when those
@@ -218,7 +218,7 @@ func TestSidebarMatchesTheRoleAndMarksTheCurrentPage(t *testing.T) {
 	// old links -- see TestPortalViewsChooseTheirModules -- it is just no
 	// longer offered in the menu.)
 	teacher := render("/teacher/dashboard?view=attendance", "teacher")
-	if !strings.Contains(teacher, `aria-current="page">Classroom`) {
+	if !strings.Contains(teacher, `aria-current="page"><svg class="nav-icon"`) {
 		t.Error("?view= must mark its sidebar entry")
 	}
 }

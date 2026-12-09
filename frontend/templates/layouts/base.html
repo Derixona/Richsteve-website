@@ -19,6 +19,7 @@
 <link rel="modulepreload" href="/static/js/components/reveal.js">
 <link rel="modulepreload" href="/static/js/components/slideshow.js">
 {{else}}<link rel="modulepreload" href="/static/js/portal.js">
+{{if .ModuleAsset}}<link rel="modulepreload" href="/static/js/portal/{{.ModuleAsset}}">{{end}}
 <link rel="modulepreload" href="/static/js/core/dom.js">
 <link rel="modulepreload" href="/static/js/core/page.js">
 <link rel="modulepreload" href="/static/js/core/theme.js">

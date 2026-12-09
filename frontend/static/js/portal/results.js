@@ -62,7 +62,7 @@ export function mountResults(container, page) {
         const name = identity?.FullName || page.StudentName;
         return { selected, name, props: {
             studentName: name || 'Student', regNumber: identity?.RegNumber || page.RegNumber || '—', studentClass: identity?.Class || selected[0]?.class || page.Class || '—',
-            session: selected[0]?.session || '', term: selected[0]?.term || '', avatarUrl: identity?.AvatarPath || page.ProfileAvatar,
+            session: selected[0]?.session || '', term: selected[0]?.term || '',
             results: selected.map(r => ({ subject: r.subject, ca_score: r.ca_score, exam_score: r.exam_score, total_score: r.total_score, grade: r.grade, remark: r.remark, subject_position: r.subject_position, subject_entries: r.subject_entries })),
             position: selected[0]?.position, adminRemark: selected[0]?.admin_remark, teacherRemark: selected[0]?.teacher_remark, publishedAt: selected[0]?.published_at,
         } };

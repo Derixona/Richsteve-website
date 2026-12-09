@@ -221,6 +221,8 @@ func newRouter(db *sql.DB) *mux.Router {
 	admissionDocumentHandler := &handlers.AdmissionDocumentHandler{DB: db}
 	activationHandler := handlers.NewAccountActivationHandler(db)
 	notificationQueueHandler := handlers.NewNotificationOutboxHandler(db)
+	portalNotificationHandler := &handlers.PortalNotificationHandler{DB: db}
+	termScheduleHandler := &handlers.TermScheduleHandler{DB: db}
 	paymentHandler.PaystackService = services.NewPaystackService()
 
 	r := mux.NewRouter()
@@ -602,6 +604,12 @@ func newRouter(db *sql.DB) *mux.Router {
 	protected.Handle("/registration/{id}/document", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(admissionDocumentHandler.ServeDocument))).Methods("GET", "HEAD")
 	protected.Handle("/account/{role}/{id}/resend-activation", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(activationHandler.ResendActivation))).Methods("POST")
 	// Held and failed guardian messages. Main admin only: see handlers/notification_outbox.go.
+	protected.Handle("/api/schedules", middleware.RequireAnyRole("admin", "staff", "teacher", "parent")(http.HandlerFunc(termScheduleHandler.Get))).Methods("GET")
+	protected.Handle("/api/schedules", middleware.RequireAnyRole("admin", "staff")(http.HandlerFunc(termScheduleHandler.Change))).Methods("POST")
+	protected.HandleFunc("/api/notifications", portalNotificationHandler.List).Methods("GET")
+	protected.HandleFunc("/api/notifications/read-all", portalNotificationHandler.ReadAll).Methods("POST")
+	protected.HandleFunc("/api/notifications/{id:[0-9]+}/read", portalNotificationHandler.Read).Methods("POST")
+
 	protected.Handle("/api/notification-queue", middleware.RequireRole("admin")(http.HandlerFunc(notificationQueueHandler.ListForReview))).Methods("GET")
 	protected.Handle("/api/notification-queue/all-held/{action}", middleware.RequireRole("admin")(http.HandlerFunc(notificationQueueHandler.DecideAllHeld))).Methods("POST")
 	protected.Handle("/api/notification-queue/{id:[0-9]+}/{action}", middleware.RequireRole("admin")(http.HandlerFunc(notificationQueueHandler.Decide))).Methods("POST")

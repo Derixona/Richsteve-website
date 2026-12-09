@@ -749,6 +749,9 @@ func loadClassPopulation(db *sql.DB) []classPopulation {
 }
 
 func (h *PageHandler) AdminDashboard(w http.ResponseWriter, r *http.Request) {
+	if h.renderLightweightWorkspace(w, r, "admin") {
+		return
+	}
 	var totalStudents, totalTeachers, totalParents, teachersPresent, newRegistrations, pendingPayments, pendingApplications int
 	queries := []struct {
 		query  string
@@ -932,6 +935,9 @@ func (h *PageHandler) Onboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
+	if h.renderLightweightWorkspace(w, r, portalRoleForRequest(r)) {
+		return
+	}
 	// Graduated/inactive/transferred students have their own dedicated view
 	// (Graduated Students); the normal student directory only ever shows
 	// currently active students.
@@ -971,6 +977,9 @@ func (h *PageHandler) Students(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) Teachers(w http.ResponseWriter, r *http.Request) {
+	if h.renderLightweightWorkspace(w, r, "admin") {
+		return
+	}
 	h.render(w, r, []string{"../frontend/templates/dashboard-layout.html", "../frontend/templates/admin/teachers.html"}, "dashboard-layout", map[string]interface{}{"Title": "Teachers", "Role": "admin", "UserName": "Admin", "Teachers": h.teacherList()})
 }
 
@@ -1122,6 +1131,9 @@ func (h *PageHandler) AdminSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) AdminParents(w http.ResponseWriter, r *http.Request) {
+	if h.renderLightweightWorkspace(w, r, portalRoleForRequest(r)) {
+		return
+	}
 	type ParentRow struct {
 		ID            int
 		FullName      string
@@ -1215,6 +1227,9 @@ func (p adminPaymentRow) Rejected() bool {
 }
 
 func (h *PageHandler) Payments(w http.ResponseWriter, r *http.Request) {
+	if h.renderLightweightWorkspace(w, r, "admin") {
+		return
+	}
 	payments := make([]adminPaymentRow, 0)
 	// Ordering puts the work first: anything Paystack has verified that is still
 	// awaiting a decision, then the rest by date. The office opens this page to
@@ -1293,6 +1308,9 @@ func (h *PageHandler) FeeStructures(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PageHandler) AdminStaffDashboard(w http.ResponseWriter, r *http.Request) {
+	if h.renderLightweightWorkspace(w, r, "staff") {
+		return
+	}
 	var totalStudents, totalParents, readyResults, pendingReview int
 	// NOTE: publication status lives on result_publications (one row per
 	// class/session/term), not on the individual `results` rows -- there is
@@ -1626,6 +1644,10 @@ func (h *PageHandler) TeacherDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.renderLightweightWorkspace(w, r, "teacher") {
+		return
+	}
+
 	var teacher models.Teacher
 	var lastPresentAt sql.NullTime
 	err = h.DB.QueryRow("SELECT full_name, employee_number, subject, employee_role, is_present, last_present_at, avatar_path FROM teachers WHERE id = $1 AND role = 'teacher'", teacherID).Scan(&teacher.FullName, &teacher.EmployeeNumber, &teacher.Subject, &teacher.EmployeeRole, &teacher.IsPresent, &lastPresentAt, &teacher.AvatarPath)
@@ -1912,6 +1934,10 @@ func (h *PageHandler) renderParentDashboard(w http.ResponseWriter, r *http.Reque
 
 	if requestedChildID > 0 && !canAccessStudent(h.DB, r, strconv.Itoa(requestedChildID)) {
 		http.Error(w, "This child is not linked to your account.", http.StatusForbidden)
+		return
+	}
+
+	if h.renderLightweightWorkspace(w, r, "parent") {
 		return
 	}
 

@@ -6,14 +6,8 @@ import { ErrorNotice, Table } from '../core/ui.js';
 export async function mount(container, page) {
     const view = page.View || new URLSearchParams(location.search).get('view') || 'subjects';
     if (view === 'classroom' && page.IsClassTeacher) {
-        show(container, el('section', { class: 'card stack' }, el('p', { class: 'eyebrow' }, 'CLASSROOM'), el('h2', null, 'Your class, in one place'),
-            el('p', null, 'Manage your assigned class register, prepare results and view your personal attendance.'),
-            el('div', { class: 'actions' },
-                el('a', { class: 'button', href: '/teacher/my-class' }, 'Class register'),
-                el('a', { class: 'button secondary', href: '/teacher/attendance' }, 'Class attendance'),
-                el('a', { class: 'button secondary', href: '/teacher/score-entry' }, 'Prepare results'),
-                el('a', { class: 'button secondary', href: '/teacher/dashboard?view=own-attendance' }, 'My attendance'),
-                el('a', { class: 'button secondary', href: '/teacher/dashboard?view=subjects' }, 'Assigned subjects'))));
+        const { mountTeacherMyClass } = await import('./academic.js');
+        mountTeacherMyClass(container);
         return;
     }
     const own = view === 'own-attendance';

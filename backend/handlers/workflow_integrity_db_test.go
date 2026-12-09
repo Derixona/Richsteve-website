@@ -342,7 +342,7 @@ func TestDBCohortMigrationPreservesMovedPupilsAndLegacyHistory(t *testing.T) {
 	if integer(`SELECT COUNT(*) FROM promotion_history WHERE student_id=$1`, child) != 2 || integer(`SELECT COUNT(*) FROM promotion_operations WHERE student_id=$1`, child) != 1 {
 		t.Fatal("legacy history not preserved and deduplicated in replay ledger")
 	}
-	if integer(`SELECT COUNT(*) FROM schema_migrations`) != 42 {
+	if integer(`SELECT COUNT(*) FROM schema_migrations`) != 44 {
 		t.Fatal("migration not ledgered exactly once")
 	}
 }

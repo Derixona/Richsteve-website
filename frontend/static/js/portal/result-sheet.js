@@ -1,4 +1,5 @@
-/** The printable A4 report card. */
+/** The printable A4 report card. Passport-free for every role and output mode.
+ * Stored profile images are deliberately not accepted or requested here. */
 import { el, svgEl, asset } from '../core/dom.js';
 
 export function computeOfficialGrade(total) {
@@ -21,7 +22,7 @@ export function subjectPositionLabel(position, entries) {
 const metaItem = (label, value, valueClass = 'meta-value') => el('div', { class: 'meta-item' }, el('span', { class: 'meta-label' }, label), el('span', { class: valueClass }, value));
 const center = { textAlign: 'center' };
 
-export function OfficialResultSheet({ studentName, regNumber, studentClass, session, term, avatarUrl, gender, dateOfBirth, results, position, classSize, adminRemark, teacherRemark, publishedAt, onClose, showActions = true }) {
+export function OfficialResultSheet({ studentName, regNumber, studentClass, session, term, gender, dateOfBirth, results, position, classSize, adminRemark, teacherRemark, publishedAt, onClose, showActions = true }) {
     const totalObtained = results.reduce((sum, r) => sum + (Number(r.total_score) || 0), 0);
     const totalPossible = results.length * 100;
     const average = results.length > 0 ? totalObtained / results.length : 0;
@@ -53,11 +54,8 @@ export function OfficialResultSheet({ studentName, regNumber, studentClass, sess
                     metaItem('Academic Term:', term),
                     gender ? metaItem('Gender:', gender) : null,
                     dateOfBirth ? metaItem('Date of Birth:', dateOfBirth) : null,
-                    metaItem('Date Issued:', issued)),
-                el('div', { class: 'sheet-photo-box', 'aria-label': 'Student Profile Photograph' },
-                    avatarUrl ? el('img', { src: avatarUrl, alt: studentName, class: 'student-photo-img' }) : el('div', { class: 'student-photo-placeholder' },
-                        svgEl('svg', { width: 44, height: 44, viewBox: '0 0 24 24', fill: 'none', stroke: '#64748b', 'stroke-width': 1.5 }, svgEl('path', { d: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2' }), svgEl('circle', { cx: 12, cy: 7, r: 4 })),
-                        el('span', null, 'STUDENT PHOTO')))),
+                    metaItem('Date Issued:', issued))),
+
             el('section', { class: 'sheet-table-section' },
                 el('table', { class: 'sheet-scores-table' },
                     el('thead', null, el('tr', null,

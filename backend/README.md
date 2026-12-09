@@ -72,6 +72,42 @@ or revocation. No email can be recalled after provider acceptance. Provider succ
 followed by transaction/network failure can cause a duplicate retry: this is a
 durable **at-least-once** outbox, not a claim of exactly-once external delivery.
 
+## Role-based in-app result bell (043)
+
+`GET /api/notifications` returns the latest 30 accessible events, total visible
+unread count and snapshot cutoff. `POST /api/notifications/{id}/read` acknowledges
+one accessible event; `POST /api/notifications/read-all` accepts `through_id` from
+the last fetched snapshot. A concurrent newer event stays unread. Reads are
+persisted per authenticated role+account. Request query/body recipient IDs never
+override session identity. Counts and read actions share the same visibility rule.
+
+The transition transaction inserts office events on submit; assigned-class-teacher
+events on return, publish and unpublish; and individual verified-linked-parent
+events on publish. Failure to persist a required bell event rolls the transition
+back. Event keys deduplicate a scope/version/action/recipient. This feature does
+not call the mail/SMS outboxes and never sends result marks in notification text.
+Parents without email receive the in-app event normally. Existing result APIs
+still enforce relationship and fee rules independently.
+
+The shared header bell polls every 30 seconds while visible and refreshes on load,
+open and returning to the tab. No websocket/browser-push permission is required.
+Opening a dropdown alone does not mark anything read. A read action by one user
+cannot clear another user's count. Parent list/read access rechecks the published
+version, active parent and verified link; teacher access rechecks class assignment.
+Parent announcements are not kept visible after unpublish/revocation, nor do older
+publication versions reappear after republication. Already delivered email remains
+subject to the separate at-least-once delivery limitations above.
+
+The class teacher sees a plain read-only Principal review panel, including saved
+remarks during office review before publication. Subject-only teachers gain no
+class access. The existing Principal-write handler rejects **all** teacher requests
+before a database write. Admin and admin-staff retain editing in submitted state.
+
+Migration 043 creates only event/read-receipt tables and a recipient index; no
+historical event backfill, file deletion or existing record rewrite. Install on
+top of the audit-remediation/042 release using
+[RESULT_NOTIFICATIONS_INSTALL.md](docs/RESULT_NOTIFICATIONS_INSTALL.md).
+
 ## Tests
 
 ```bash
@@ -112,3 +148,26 @@ RCCU_CHROME_PATH=/path/to/chromium go test -run TestAuditDatabaseUserJourneys -c
 
 It additionally needs the same isolated DB opt-ins. It covers admin, admin-staff,
 teacher and parent pages at desktop/mobile widths; no student login is expected.
+
+## Term schedules and connected portal shell (044)
+
+`GET /api/schedules` is authenticated and role-scoped: admin/staff receive drafts
+and setup options; teachers receive their own published lessons or their assigned
+class-teacher class timetable; parents receive a verified linked child's current
+class timetable. Only admin/staff may `POST /api/schedules` to save/publish/withdraw.
+Every mutation checks a revision and atomically stores an audit snapshot.
+Calendar audiences are filtered on the server. Drafts never leak through query
+parameters. Student/visitor access is denied. Schedule access has no fee gate;
+existing result fee gates and result-only bell events are unchanged.
+
+Migration 044 is additive. Timetable breaks/times must be configured by the office;
+there are no invented live lessons or assumed short-break times.
+See [DASHBOARD_TIMETABLE_INSTALL.md](docs/DASHBOARD_TIMETABLE_INSTALL.md).
+
+## Portal interaction/performance follow-up
+
+After the 044 dashboard/timetable release, the separate smooth-actions patch
+adds lightweight workspace shells, allowlisted page-module preloads and client
+progress/short-slide feedback. It adds **no migration** and no response cache or
+client-side auth/router shortcut. Overview calculations are retained.
+See [SMOOTH_PORTAL_INSTALL.md](docs/SMOOTH_PORTAL_INSTALL.md).

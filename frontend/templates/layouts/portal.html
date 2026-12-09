@@ -6,7 +6,7 @@
     <button class="drawer-close secondary" type="button">Close menu</button>
     <p class="sidebar-section-label">WORKSPACE</p>
     <nav id="portal-navigation" aria-label="Portal navigation">
-        {{range .Portal.Menu}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Badge}}<span> {{.Badge}}</span>{{end}}</a>
+        {{range .Portal.Menu}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{.Icon}}"/></svg><span class="nav-label">{{.Label}}</span>{{if .Badge}}<span> {{.Badge}}</span>{{end}}</a>
         {{end}}
     </nav>
     <div class="profile-card">
@@ -19,10 +19,11 @@
 <div class="portal-main">
     <header class="portal-topbar">
         <button class="portal-menu secondary" type="button" aria-expanded="false" aria-controls="portal-navigation">Menu</button>
-        <div><strong>School management</strong><p>{{.Page.ProfileRoleLabel}} portal</p></div>
+        <div class="portal-topbar-context"><strong>Richsteve Academy</strong><p><span id="portal-term-context">{{.Page.ProfileRoleLabel}} portal</span></p></div>
         <div class="portal-topbar-actions">
+            <div id="portal-notification-bell"></div>
             <button type="button" class="appearance-toggle-btn" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode"></button>
-            {{template "avatar" .Portal.Avatar}}
+            <a class="portal-account-link" href="/{{.Portal.Prefix}}/settings" aria-label="Account and security">{{template "avatar" .Portal.Avatar}}</a>
         </div>
     </header>
     <main id="workspace" class="workspace">

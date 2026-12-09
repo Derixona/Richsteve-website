@@ -8,7 +8,7 @@ const contents = place;
 const banner = (title, text, actions) => el('div', { class: 'section-header-banner' }, el('div', null, el('h2', null, title), el('p', null, text)), actions || null);
 const today = () => new Date().toISOString().split('T')[0];
 
-export function mountTeacherMyClass(container) {
+export function mountTeacherMyClass(container, selectedClass = '') {
     let search = '', data = null;
     const rows = el('tbody');
     function paintRows() {
@@ -22,25 +22,26 @@ export function mountTeacherMyClass(container) {
                 el('td', null, s.class),
                 el('td', null, s.gender || '—'),
                 el('td', null, el('span', { class: `status-badge status-${s.status}` }, s.status)),
-                el('td', null, el('a', { href: '/teacher/score-entry', class: 'table-action-link' }, 'Prepare result')))));
+                el('td', null, el('a', { href: `/teacher/score-entry?class_id=${data.class_id}`, class: 'table-action-link' }, 'Prepare result')))));
     }
     show(container, el('p', { role: 'status' }, 'Loading your assigned class roster…'));
-    request('/teacher/my-class').then(result => {
+    request(`/teacher/my-class${selectedClass ? `?class_id=${encodeURIComponent(selectedClass)}` : ''}`).then(result => {
         data = result;
         if (!data) { show(container, Notice('You are not currently assigned as a Class Teacher.')); return; }
-        show(container, el('div', { class: 'stack' },
-            banner(`MY CLASS — ${data.class_name}`, `${data.student_count} registered active students under your care.`,
-                el('div', { class: 'header-actions' }, el('a', { href: '/teacher/attendance', class: 'secondary-action-btn' }, 'Record Attendance →'), el('a', { href: '/teacher/score-entry', class: 'secondary-action-btn' }, 'Prepare class results →'))),
+        const classChoice = (data.assigned_classes || []).length > 1 ? Field('Assigned class', el('select', { class: 'roster-class-choice', onChange: e => mountTeacherMyClass(container, e.target.value) }, data.assigned_classes.map(c => el('option', { value: c.id, selected: c.id === data.class_id }, c.name)))) : null;
+        show(container, el('div', { class: 'stack roster-workspace' }, classChoice,
+            banner(`My class · ${data.class_name}`, `${data.student_count} active student${data.student_count === 1 ? '' : 's'} in your assigned class.`,
+                el('div', { class: 'header-actions' }, el('a', { href: `/teacher/attendance?class_id=${data.class_id}`, class: 'secondary-action-btn' }, 'Record Attendance →'), el('a', { href: `/teacher/score-entry?class_id=${data.class_id}`, class: 'secondary-action-btn' }, 'Prepare class results →'))),
             el('section', { class: 'card' },
                 el('div', { class: 'search-filter-row' }, Field('Search Students', el('input', { type: 'search', placeholder: 'Filter by name or registration number…', onInput: e => { search = e.target.value; paintRows(); } }))),
                 el('div', { class: 'table-scroll' }, el('table', { class: 'roster-table', 'aria-label': `Students in ${data.class_name}` },
                     el('thead', null, el('tr', null, ['Student Name', 'Reg Number', 'Class', 'Gender', 'Status', 'Action'].map(h => el('th', null, h)))), rows)))));
         paintRows();
-    }).catch(error => show(container, ErrorNotice(error.message || 'Failed to load My Class')));
+    }).catch(error => show(container, ErrorNotice([error.message || 'Failed to load My Class', el('button', { type: 'button', class: 'secondary', onClick: () => mountTeacherMyClass(container, selectedClass) }, 'Retry')])));
 }
 
 export function mountTeacherAttendance(container) {
-    let date = today(), period = 'morning', className = '', classID = 0, students = [], statuses = {}, loading = true, saving = false, controller = null;
+    let date = today(), period = 'morning', className = '', classID = Number(new URLSearchParams(location.search).get('class_id')) || 0, students = [], statuses = {}, loading = true, saving = false, controller = null;
     const noticeHost = contents(), tableHost = contents(), headline = el('p');
     let historyMonth = date.slice(0, 7), historyOffset = 0, historyLoading = false, historyController = null;
     const historyHost = contents();
@@ -107,13 +108,13 @@ export function mountTeacherAttendance(container) {
         const current = new AbortController();
         controller = current;
         loading = true;
-        classID = 0;
+        classID = Number(new URLSearchParams(location.search).get('class_id')) || 0;
         students = [];
         statuses = {};
         setNotice();
         paintTable();
         try {
-            const result = await request(`/teacher/attendance/records?date=${date}&period=${period}`, 'GET', undefined, current.signal);
+            const result = await request(`/teacher/attendance/records?date=${date}&period=${period}${classID ? `&class_id=${classID}` : ''}`, 'GET', undefined, current.signal);
             if (controller !== current) return;
             classID = result.class_id;
             className = result.class_name;

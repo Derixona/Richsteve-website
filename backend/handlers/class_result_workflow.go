@@ -522,6 +522,10 @@ func (h *ResultHandler) TransitionWorkflow(w http.ResponseWriter, r *http.Reques
 		err = reviewAudit(tx, q.reviewScope, actor, q.Action, state.Version+1, 0, q.Note)
 	}
 	if err == nil {
+		err = services.QueueResultPortalNotifications(tx, q.ClassID, q.SessionID, q.TermID, state.Version+1, q.Action)
+	}
+
+	if err == nil {
 		err = tx.Commit()
 	}
 	if err != nil {

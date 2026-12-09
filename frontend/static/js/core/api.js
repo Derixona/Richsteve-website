@@ -80,7 +80,7 @@ export function safeReturnPath(returnTo, portal) {
     return pathname + parsed.search;
 }
 
-export async function request(path, method = 'GET', body, signal) {
+async function performRequest(path, method = 'GET', body, signal) {
     guardPath(path);
     const isForm = body instanceof FormData;
     let response;
@@ -103,4 +103,20 @@ export async function request(path, method = 'GET', body, signal) {
         throw failure;
     }
     return result;
+}
+
+// Balanced lifecycle events let portals show immediate progress without changing
+// request semantics. No retries, early success, response cache or write coalescing.
+let requestSequence = 0;
+export async function request(path, method = 'GET', body, signal) {
+    guardPath(path);
+    const id = ++requestSequence;
+    const quiet = method === 'GET' && (path.startsWith('/api/notifications') || path === '/academic/current');
+    const notify = phase => {
+        if (!quiet && typeof document !== 'undefined' && typeof CustomEvent !== 'undefined')
+            document.dispatchEvent(new CustomEvent(`rccu:request-${phase}`, { detail: { id, method } }));
+    };
+    notify('start');
+    try { return await performRequest(path, method, body, signal); }
+    finally { notify('end'); }
 }

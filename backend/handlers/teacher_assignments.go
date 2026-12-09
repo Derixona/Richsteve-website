@@ -725,22 +725,50 @@ func (h *ResultHandler) GetMyClass(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var classID int
-	var className string
-	err := h.DB.QueryRow(`
-		SELECT c.id, c.name
-		FROM class_teacher_assignments cta
-		JOIN classes c ON c.id = cta.class_id
-		WHERE cta.teacher_id = $1
-	`, teacherID).Scan(&classID, &className)
+	type assignedClass struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	}
+	assigned := []assignedClass{}
+	assignmentRows, err := h.DB.QueryContext(r.Context(), `SELECT c.id,c.name FROM class_teacher_assignments a JOIN classes c ON c.id=a.class_id WHERE a.teacher_id=$1 ORDER BY c.name,c.id`, teacherID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			writeJSONError(w, http.StatusForbidden, "You are not assigned as a class teacher for any class")
+		writeJSONError(w, 503, "Assigned classes unavailable")
+		return
+	}
+	for assignmentRows.Next() {
+		var c assignedClass
+		if err = assignmentRows.Scan(&c.ID, &c.Name); err != nil {
+			break
+		}
+		assigned = append(assigned, c)
+	}
+	if err == nil {
+		err = assignmentRows.Err()
+	}
+	assignmentRows.Close()
+	if err != nil {
+		writeJSONError(w, 503, "Assigned classes unavailable")
+		return
+	}
+	if len(assigned) == 0 {
+		writeJSONError(w, 403, "You are not assigned as a class teacher for any class")
+		return
+	}
+	classID, className := assigned[0].ID, assigned[0].Name
+	if raw := r.URL.Query().Get("class_id"); raw != "" {
+		selected, e := strconv.Atoi(raw)
+		found := false
+		for _, c := range assigned {
+			if c.ID == selected {
+				classID = c.ID
+				className = c.Name
+				found = true
+			}
+		}
+		if e != nil || !found {
+			writeJSONError(w, 403, "This class register is not assigned to you")
 			return
 		}
-		log.Printf("failed to query My Class for teacher %d: %v", teacherID, err)
-		writeJSONError(w, http.StatusInternalServerError, "Failed to load your assigned class")
-		return
 	}
 
 	// Fetch student roster strictly for this class
@@ -779,13 +807,19 @@ func (h *ResultHandler) GetMyClass(w http.ResponseWriter, r *http.Request) {
 		students = append(students, s)
 	}
 
+	if err := rows.Err(); err != nil {
+		writeJSONError(w, 503, "Class roster unavailable")
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"class_id":      classID,
-		"class_name":    className,
-		"student_count": len(students),
-		"students":      students,
+		"assigned_classes": assigned,
+		"class_id":         classID,
+		"class_name":       className,
+		"student_count":    len(students),
+		"students":         students,
 	})
 }
 

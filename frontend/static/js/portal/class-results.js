@@ -1,4 +1,5 @@
 /** Class-teacher drafts and office-only consent/publication. No legacy write endpoints. */
+import { slideIn, keepContentVisible } from './interaction-feedback.js';
 import { el, show } from '../core/dom.js';
 import { request } from '../core/api.js';
 import { ErrorNotice, Field, Notice, Modal, confirmAction } from '../core/ui.js';
@@ -64,14 +65,15 @@ export function mount(container, page) {
     termSelect.addEventListener('change', () => changeScope('term'));
     async function loadRoster(keep = false) {
         const turn = ++generation; controller?.abort(); controller = new AbortController();
-        if (!keep) resetSelection();
-        if (!scope.class_id || !scope.session_id || !scope.term_id) { roster = null; show(list); show(overview); show(actions); return; }
-        show(list, el('p', { role: 'status' }, 'Loading class register…'));
+        if (!scope.class_id || !scope.session_id || !scope.term_id) { roster = null; resetSelection(); show(list); show(overview); show(actions); return; }
+        const releaseView = roster ? keepContentVisible(keep ? list : editor.closest('.result-workflow'), 'Updating class register… The previous view remains visible and read-only.') : () => {};
+        if (!roster) show(list, el('p', { role: 'status' }, 'Loading class register…'));
         try {
             const data = await request(`/result/workflow/roster?${query()}`, 'GET', undefined, controller.signal);
             if (turn !== generation) return;
+            if (!keep) resetSelection();
             roster = data; renderOverview(); renderList(); renderActions();
-        } catch (error) { if (error.name !== 'AbortError') { roster = null; show(list, ErrorNotice([error.message, el('button', { type: 'button', class: 'secondary', onClick: () => loadRoster().catch(e => tell(e.message, true)) }, 'Retry')])); show(overview); show(actions); throw error; } }
+        } catch (error) { if (error.name !== 'AbortError') { roster = null; if (error.status === 401 || error.status === 403) resetSelection(); show(list, ErrorNotice([error.message, el('button', { type: 'button', class: 'secondary', onClick: () => loadRoster().catch(e => tell(e.message, true)) }, 'Retry')])); show(overview); show(actions); throw error; } } finally { releaseView(); }
     }
     function renderOverview() {
         const pupils = roster.students || [];
@@ -98,16 +100,18 @@ export function mount(container, page) {
     }
     async function selectStudent(id) {
         if (busy || id === selected || !await allowDiscard()) return;
-        selected = id; dirty = false; detail = null; renderList();
         const turn = ++studentGeneration;
-        show(editor, el('section', { class: 'card', role: 'status' }, 'Loading student result…'));
+        const releaseView = detail ? keepContentVisible(editor, 'Updating result… The previous student remains visible and read-only.') : () => {};
+        if (!detail) show(editor, el('section', { class: 'card', role: 'status' }, 'Loading student result…'));
+        dirty = false; busy = true; syncControls();
         try {
             const data = await request(`/result/workflow/student?${query({ student_id: id })}`);
-            if (turn !== studentGeneration || id !== selected) return;
-            // A concurrent editor changed the class. The server version, not a stale
-            // roster version, travels with each subsequent save/transition.
-            detail = data; roster.state = data.state; renderOverview(); renderActions(); renderEditor();
-        } catch (error) { if (turn === studentGeneration) show(editor, ErrorNotice([error.message, el('button', { type: 'button', class: 'secondary', onClick: () => { selected = null; selectStudent(id); } }, 'Retry')])); }
+            if (turn !== studentGeneration) return;
+            selected = id; detail = data; roster.state = data.state; busy = false;
+            renderOverview(); renderList(); renderActions(); renderEditor(); slideIn(editor);
+        } catch (error) {
+            if (turn === studentGeneration) { detail = null; selected = null; show(editor, ErrorNotice([error.message, el('button', { type: 'button', class: 'secondary', onClick: () => selectStudent(id) }, 'Retry')])); }
+        } finally { releaseView(); if (turn === studentGeneration) { busy = false; syncControls(); } }
     }
     function renderEditor() {
         const d = detail.result, canEdit = editable();
@@ -156,7 +160,11 @@ export function mount(container, page) {
     }
     function principalPanel(d) {
         const canWrite = office && roster.state.status === 'submitted';
-        if (!office && !d.admin_remark) return null;
+        if (!office) return el('section', { class: 'workflow-principal-panel workflow-principal-readonly', 'aria-label': 'Principal’s review — read-only' },
+            el('h4', null, 'Principal’s review'),
+            el('p', { class: 'workflow-review-access' }, 'Read-only · Only admin or admin staff can write or change this review. Teachers cannot edit it.'),
+            el('p', { class: 'workflow-review-label' }, 'Principal’s remark'),
+            el('p', { class: 'workflow-review-text' }, d.admin_remark || 'No Principal’s remark has been saved for this student yet. The office adds it after teacher submission.'));
         const note = el('p', { class: 'workflow-save-status', 'aria-live': 'polite' }, canWrite ? 'Add the Principal’s individual remark after reviewing this student’s marks.' : roster.state.status === 'published' ? 'Published remark is locked. The office must unpublish the class before changing it.' : 'The Principal’s remark is written by the office after teacher submission.');
         const input = el('textarea', { rows: 4, maxlength: 2000, required: true, value: d.admin_remark || '', onInput: () => { dirty = true; note.textContent = 'Unsaved Principal’s remark · save before switching students or publishing.'; } });
         const save = el('button', { type: 'submit' }, 'Save Principal’s remark');
@@ -180,7 +188,7 @@ export function mount(container, page) {
         if (dirty) { tell('Save the current student’s changes before previewing the report.', true); return; }
         const d = detail.result;
         const modal = Modal({ title: `${d.full_name} · ${roster.state.status === 'published' ? 'Published report' : 'Review preview — not published'}`, children: [] });
-        modal.node.append(OfficialResultSheet({ studentName: d.full_name, regNumber: d.reg_number, studentClass: d.class, session: d.session, term: d.term, avatarUrl: d.avatar_path, results: d.subjects, position: d.position, classSize: d.class_size, adminRemark: d.admin_remark, teacherRemark: detail.teacher_remark, onClose: modal.close }));
+        modal.node.append(OfficialResultSheet({ studentName: d.full_name, regNumber: d.reg_number, studentClass: d.class, session: d.session, term: d.term, results: d.subjects, position: d.position, classSize: d.class_size, adminRemark: d.admin_remark, teacherRemark: detail.teacher_remark, onClose: modal.close }));
     }
     function renderActions() {
         show(actions);
@@ -225,8 +233,11 @@ export function mount(container, page) {
             // Historical returned cohorts remain available to their assigned class teacher.
             show(classSelect, option('', 'Select class'), context.classes.map(c => option(c.id, c.name)));
             show(sessionSelect, option('', 'Select session'), sessions.map(s => option(s.id, s.name)));
-            classSelect.value = String(context.classes[0]?.id || ''); sessionSelect.value = String(sessions.find(s => s.status === 'active')?.id || sessions[0]?.id || '');
+            const linked = new URLSearchParams(window.location.search);
+            classSelect.value = String(context.classes.find(c => String(c.id) === linked.get('class_id'))?.id || context.classes[0]?.id || '');
+            sessionSelect.value = String(sessions.find(s => String(s.id) === linked.get('session_id'))?.id || sessions.find(s => s.status === 'active')?.id || sessions[0]?.id || '');
             if (sessionSelect.value) await loadTerms();
+            if (terms.some(t => String(t.id) === linked.get('term_id'))) termSelect.value = linked.get('term_id');
             scope = { class_id: classSelect.value, session_id: sessionSelect.value, term_id: termSelect.value }; await loadRoster();
             if (!context.classes.length) tell(office ? 'No classes are configured yet.' : 'No class-teacher assignment. Your assigned subjects and own attendance are available from the navigation.');
         } catch (error) { tell([error.message, el('button', { type: 'button', class: 'secondary', onClick: init }, 'Retry')], true); }

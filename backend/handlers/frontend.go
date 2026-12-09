@@ -45,6 +45,7 @@ type pageMeta struct {
 // portalMenuItem is one sidebar link.
 type portalMenuItem struct {
 	Label, Href string
+	Icon        string
 	Current     bool
 	Badge       interface{}
 }
@@ -64,6 +65,7 @@ type frontendView struct {
 	Meta          pageMeta
 	PageID        string
 	Module        string
+	ModuleAsset   string
 	Entry         string
 	Year          int
 	ContactMailto template.URL
@@ -121,6 +123,9 @@ var portalRoutes = map[string]string{
 // parameter the sidebar uses for pages that share /dashboard.
 func portalPageFor(path, view, role string) (file, module string) {
 	onDashboard := strings.HasSuffix(path, "/dashboard")
+	if onDashboard && view == "schedule" && (scheduleOffice(role) || role == "teacher" || role == "parent") {
+		return "workspace", "timetable"
+	}
 	if onDashboard && navigationHub(role, view) {
 		return "navigation", ""
 	}
@@ -537,7 +542,10 @@ func renderPortalPage(w http.ResponseWriter, r *http.Request, data map[string]in
 		page["View"] = view
 		isClass, _ := page["IsClassTeacher"].(bool)
 		menu = teacherWorkflowMenu(isClass, clean, view)
-		tools = nil
+		tools = teacherTeachingTools(isClass, clean, view)
+		if len(tools) > 0 {
+			groupTitle = "Teaching"
+		}
 		switch {
 		case strings.HasSuffix(clean, "/score-entry"), clean == "/teacher/result-prep", clean == "/teacher/ca", clean == "/teacher/ca-review", clean == "/teacher/publish-results", view == "assessments", view == "ca", view == "ca-review", view == "result-prep", view == "publish-results":
 			file, module = "workspace", "class-result-workflow"
@@ -550,7 +558,7 @@ func renderPortalPage(w http.ResponseWriter, r *http.Request, data map[string]in
 			case "own-attendance":
 				page["Title"] = "My attendance"
 			case "classroom":
-				page["Title"] = "Classroom"
+				page["Title"] = "My class"
 			}
 		}
 		if !isClass && (module == "class-result-workflow" || module == "teacher-my-class" || module == "teacher-attendance") {
@@ -558,6 +566,9 @@ func renderPortalPage(w http.ResponseWriter, r *http.Request, data map[string]in
 			page["View"] = "subjects"
 			page["Title"] = "Assigned subjects"
 		}
+	}
+	if module == "timetable" {
+		page["Title"] = "Timetable & calendar"
 	}
 	if module == "result-review" {
 		module = "class-result-workflow"
@@ -589,12 +600,13 @@ func renderPortalPage(w http.ResponseWriter, r *http.Request, data map[string]in
 		page["Title"] = groupTitle
 	}
 	writePage(w, "portal/"+file, frontendView{
-		Page:   page,
-		Meta:   pageMeta{Title: fmt.Sprint(page["Title"])},
-		PageID: file,
-		Module: module,
-		Entry:  "portal",
-		Portal: portalShell{Prefix: prefix, Avatar: avatar, Menu: menu, Tools: tools, GroupTitle: groupTitle, Hub: file == "navigation"},
+		Page:        page,
+		Meta:        pageMeta{Title: fmt.Sprint(page["Title"])},
+		PageID:      file,
+		Module:      module,
+		ModuleAsset: portalModuleAsset(module),
+		Entry:       "portal",
+		Portal:      portalShell{Prefix: prefix, Avatar: avatar, Menu: menu, Tools: tools, GroupTitle: groupTitle, Hub: file == "navigation"},
 	})
 	return true
 }

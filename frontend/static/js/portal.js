@@ -4,6 +4,8 @@ import { initPhotoFallbacks } from './core/page.js';
 import { getTheme, onThemeChange, toggleTheme } from './core/theme.js';
 import { request } from './core/api.js';
 import { ErrorNotice } from './core/ui.js';
+import { initInteractionFeedback } from './portal/interaction-feedback.js';
+import { mountNotificationBell } from './portal/notification-bell.js';
 
 const page = readPageData();
 
@@ -93,6 +95,7 @@ export async function logout() {
 
 // Each module exports mount(container, page). Loaded on demand, so a page downloads only what it uses.
 const modules = {
+    timetable: () => import('./portal/timetable.js'),
     dashboard: () => import('./portal/dashboard.js'),
     settings: () => import('./portal/settings.js'),
     news: () => import('./portal/news.js'),
@@ -140,7 +143,7 @@ async function mountPage() {
     if (placeholder) placeholder.replaceWith(appendChildren(document.createDocumentFragment(), [container]));
     try {
         const module = await modules[name]();
-        module.mount(container, page);
+        await module.mount(container, page);
     } catch (error) {
         console.error('Page failed to load', error);
         show(container, el('div', { class: 'container' }, el('h1', null, 'This page could not load'), el('p', null, el('button', { class: 'button', type: 'button', onClick: () => window.location.reload() }, 'Try again'))));
@@ -153,8 +156,17 @@ async function mountSetup() {
     openAccountSetup(page, { logout });
 }
 
+async function mountTermContext() {
+    try { const data = await request('/academic/current');
+        const text = [data.term?.name, data.session?.name].filter(Boolean).join(' · ');
+        if (text) $('#portal-term-context').textContent = text;
+    } catch { /* Keep the server-rendered role label when context is unavailable. */ }
+}
+initInteractionFeedback(page.Role === 'staff' ? 'admin-staff' : page.Role);
+mountTermContext();
 initPhotoFallbacks();
 initThemeToggle();
+mountNotificationBell($('#portal-notification-bell'), page.Role);
 initDrawer();
 $('#logoutBtn').addEventListener('click', logout);
 mountPage();

@@ -1,0 +1,164 @@
+package handlers
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gorilla/mux"
+	"school-backend/middleware"
+	"school-backend/services"
+)
+
+type PortalNotificationHandler struct{ DB *sql.DB }
+
+type portalNotificationItem struct {
+	ID        int64     `json:"id"`
+	Event     string    `json:"event"`
+	Title     string    `json:"title"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"created_at"`
+	Unread    bool      `json:"unread"`
+	Href      string    `json:"href"`
+}
+
+func notificationIdentity(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	role, _ := middleware.RoleFromContext(r)
+	id, _ := middleware.UserIDFromContext(r)
+	if id == "" {
+		writeJSONError(w, 401, "Sign in to view notifications")
+		return "", "", false
+	}
+	switch role {
+	case "admin", "staff", "teacher", "parent":
+		return role, id, true
+	}
+	writeJSONError(w, 403, "This account has no active notification inbox")
+	return "", "", false
+}
+
+func notificationHref(role string, classID, sessionID, termID int, student sql.NullInt64) string {
+	if role == "parent" {
+		return fmt.Sprintf("/parent/result?child_id=%d", student.Int64)
+	}
+	path := map[string]string{"admin": "/admin/results", "staff": "/admin-staff/result-entry", "teacher": "/teacher/score-entry"}[role]
+	return fmt.Sprintf("%s?class_id=%d&session_id=%d&term_id=%d", path, classID, sessionID, termID)
+}
+
+// List returns the newest 30 visible events, but the count includes ALL visible
+// unread events. One snapshot keeps count/list/cutoff consistent during new events.
+func (h *PortalNotificationHandler) List(w http.ResponseWriter, r *http.Request) {
+	role, user, ok := notificationIdentity(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	tx, err := h.DB.BeginTx(r.Context(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		writeJSONError(w, 503, "Notifications are temporarily unavailable")
+		return
+	}
+	defer tx.Rollback()
+	var unread int
+	var latest int64
+	err = tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM portal_notification_reads nr WHERE nr.notification_id=n.id AND nr.reader_role=$1 AND nr.reader_id=$2)),COALESCE(MAX(n.id),0)
+ FROM portal_notifications n WHERE `+services.PortalNotificationVisibility, role, user).Scan(&unread, &latest)
+	if err != nil {
+		writeJSONError(w, 503, "Notifications are temporarily unavailable")
+		return
+	}
+	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.event_type,n.title,n.message,n.created_at,n.class_id,n.session_id,n.term_id,n.student_id,
+ NOT EXISTS(SELECT 1 FROM portal_notification_reads nr WHERE nr.notification_id=n.id AND nr.reader_role=$1 AND nr.reader_id=$2)
+ FROM portal_notifications n WHERE `+services.PortalNotificationVisibility+` ORDER BY n.id DESC LIMIT 30`, role, user)
+	if err != nil {
+		writeJSONError(w, 503, "Notifications are temporarily unavailable")
+		return
+	}
+	items := []portalNotificationItem{}
+	for rows.Next() {
+		var item portalNotificationItem
+		var classID, sessionID, termID int
+		var student sql.NullInt64
+		if err = rows.Scan(&item.ID, &item.Event, &item.Title, &item.Message, &item.CreatedAt, &classID, &sessionID, &termID, &student, &item.Unread); err != nil {
+			rows.Close()
+			writeJSONError(w, 503, "Notifications could not be read")
+			return
+		}
+		item.Href = notificationHref(role, classID, sessionID, termID, student)
+		items = append(items, item)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		writeJSONError(w, 503, "Notifications could not be read")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeJSONError(w, 503, "Notifications could not be confirmed")
+		return
+	}
+	workflowJSON(w, map[string]any{"items": items, "unread_count": unread, "latest_id": latest})
+}
+
+// Read ignores all browser-supplied roles/recipient IDs. Inaccessible IDs and
+// nonexistent IDs get the same answer. Repeated reads are idempotent.
+func (h *PortalNotificationHandler) Read(w http.ResponseWriter, r *http.Request) {
+	role, user, ok := notificationIdentity(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(mux.Vars(r)["id"], 10, 64)
+	if err != nil || id < 1 {
+		writeJSONError(w, 400, "Invalid notification")
+		return
+	}
+	var saved int64
+	err = h.DB.QueryRowContext(r.Context(), `INSERT INTO portal_notification_reads(notification_id,reader_role,reader_id)
+ SELECT n.id,$1::text,$2::text FROM portal_notifications n WHERE `+services.PortalNotificationVisibility+` AND n.id=$3
+ ON CONFLICT(notification_id,reader_role,reader_id) DO UPDATE SET read_at=portal_notification_reads.read_at
+ RETURNING notification_id`, role, user, id).Scan(&saved)
+	if err == sql.ErrNoRows {
+		writeJSONError(w, 404, "Notification unavailable")
+		return
+	}
+	if err != nil {
+		log.Printf("portal notification read failed: %v", err)
+		writeJSONError(w, 503, "Read status was not confirmed. Please retry.")
+		return
+	}
+	workflowJSON(w, map[string]any{"message": "Notification marked read", "id": saved})
+}
+
+// ReadAll only acknowledges events in the snapshot the browser last fetched.
+// Concurrently arriving notifications above that cutoff stay unread.
+func (h *PortalNotificationHandler) ReadAll(w http.ResponseWriter, r *http.Request) {
+	role, user, ok := notificationIdentity(w, r)
+	if !ok {
+		return
+	}
+	var q struct {
+		ThroughID int64 `json:"through_id"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&q) != nil || q.ThroughID < 1 {
+		writeJSONError(w, 400, "Reload notifications before marking them read")
+		return
+	}
+	result, err := h.DB.ExecContext(r.Context(), `INSERT INTO portal_notification_reads(notification_id,reader_role,reader_id)
+ SELECT n.id,$1::text,$2::text FROM portal_notifications n WHERE `+services.PortalNotificationVisibility+` AND n.id<=$3
+ ON CONFLICT(notification_id,reader_role,reader_id) DO NOTHING`, role, user, q.ThroughID)
+	if err != nil {
+		log.Printf("portal notification read failed: %v", err)
+		writeJSONError(w, 503, "Read status was not confirmed. Please retry.")
+		return
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		writeJSONError(w, 503, "Read status was not confirmed")
+		return
+	}
+	workflowJSON(w, map[string]any{"message": "Notifications marked read", "marked_count": count})
+}

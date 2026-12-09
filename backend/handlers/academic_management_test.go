@@ -70,7 +70,7 @@ func TestPhase29_ClassTeacherAssignmentAndAccess(t *testing.T) {
 			WithArgs(5).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-		mock.ExpectQuery(`SELECT c\.id, c\.name FROM class_teacher_assignments cta JOIN classes c ON c\.id = cta\.class_id WHERE cta\.teacher_id = \$1`).
+		mock.ExpectQuery(`SELECT c\.id,c\.name FROM class_teacher_assignments a JOIN classes c ON c\.id=a\.class_id WHERE a\.teacher_id=\$1 ORDER BY c\.name,c\.id`).
 			WithArgs(5).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(2, "JSS 1"))
 
@@ -101,7 +101,7 @@ func TestPhase29_ClassTeacherAssignmentAndAccess(t *testing.T) {
 			WithArgs(9).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-		mock.ExpectQuery(`SELECT c\.id, c\.name FROM class_teacher_assignments cta JOIN classes c ON c\.id = cta\.class_id WHERE cta\.teacher_id = \$1`).
+		mock.ExpectQuery(`SELECT c\.id,c\.name FROM class_teacher_assignments a JOIN classes c ON c\.id=a\.class_id WHERE a\.teacher_id=\$1 ORDER BY c\.name,c\.id`).
 			WithArgs(9).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "name"})) // no rows
 

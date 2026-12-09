@@ -253,6 +253,16 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	marks[0]["ca_score"] = 31
 	save(400)
 	marks[0]["ca_score"] = 25
+
+	// A bell write is atomic with submission: failed notification persistence
+	// must not leave a submitted/locked class without the office notification.
+	exec(`CREATE FUNCTION reject_portal_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic inbox outage'; END $$`)
+	exec(`CREATE TRIGGER reject_portal_event BEFORE INSERT ON portal_notifications FOR EACH ROW EXECUTE FUNCTION reject_portal_event()`)
+	transition("submit", teacher, 409)
+	if version() != 1 {
+		t.Fatal("failed notification changed the class review version")
+	}
+	exec(`DROP TRIGGER reject_portal_event ON portal_notifications`)
 	transition("submit", teacher, 200)
 	save(409)
 	transition("publish", teacher, 403)
@@ -342,15 +352,26 @@ func TestAuditDatabaseUserJourneys(t *testing.T) {
 	if os.Getenv("RCCU_AUDIT_BROWSER") == "true" || os.Getenv("RCCU_REACT_BROWSER") == "true" {
 		exec("UPDATE students SET is_first_login = FALSE WHERE id=$1", studentID)
 		exec("INSERT INTO fee_structures(class_id,session_id,term_id,fee_type,amount) VALUES($1,$2,$3,$4,10000)", classID, sessionID, termID, `<img data-audit-xss src=x onerror=alert(1)>`)
+		// Scheduling fixtures are local to this disposable audit schema.
+		var scheduleSubject int
+		if err := db.QueryRow("SELECT subject_id FROM class_subjects WHERE class_id=$1 ORDER BY subject_id LIMIT 1", classID).Scan(&scheduleSubject); err != nil {
+			t.Fatal(err)
+		}
+		exec("INSERT INTO teacher_assignments(class_id,subject_id,teacher_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", classID, scheduleSubject, teacherID)
+		var subjectOnlyTeacher int
+		if err := db.QueryRow("INSERT INTO teachers(full_name,email,employee_number,user_name,password_hashed,is_first_login) VALUES('Subject Only Teacher','subjectteacher@example.invalid','AUDIT-SUBJECT','audit-subject',$1,false) RETURNING id", hash).Scan(&subjectOnlyTeacher); err != nil {
+			t.Fatal(err)
+		}
 		server := httptest.NewServer(router)
 		var promotionSessionID int
 		if err := db.QueryRow("INSERT INTO academic_sessions(name,status) VALUES('2027/2028 browser','inactive') RETURNING id").Scan(&promotionSessionID); err != nil {
 			t.Fatal(err)
 		}
 		fixture, _ := json.Marshal(map[string]any{"base": server.URL, "scope": map[string]int{"class_id": classID, "session_id": sessionID, "term_id": termID, "student_id": studentID, "destination_session_id": promotionSessionID}, "accounts": []map[string]any{
-			{"id": "audit-admin", "password": "audit-password", "role": "admin", "dashboard": "/admin/dashboard", "pages": []string{"/admin/results", "/admin/fees", "/admin/notification-queue"}},
-			{"id": "audit-staff", "password": "audit-password", "role": "staff", "dashboard": "/admin-staff/dashboard", "pages": []string{"/admin-staff/result-entry"}},
+			{"id": "audit-admin", "password": "audit-password", "role": "admin", "dashboard": "/admin/dashboard", "pages": []string{"/admin/results", "/admin/fees", "/admin/notification-queue", "/admin/students", "/admin/parents", "/admin/teachers", "/admin/payments"}},
+			{"id": "audit-staff", "password": "audit-password", "role": "staff", "dashboard": "/admin-staff/dashboard", "pages": []string{"/admin-staff/result-entry", "/admin-staff/students", "/admin-staff/parents"}},
 			{"id": "teacher@example.invalid", "password": "audit-password", "role": "teacher", "dashboard": "/teacher/dashboard", "pages": []string{"/teacher/score-entry"}},
+			{"id": "subjectteacher@example.invalid", "password": "audit-password", "role": "subject-teacher", "dashboard": "/teacher/dashboard", "pages": []string{"/teacher/score-entry"}},
 			{"id": "08031234567", "password": "AuditParent!2026Aa", "role": "parent", "dashboard": "/parent/dashboard", "pages": []string{"/parent/result", "/parent/children"}},
 		}})
 		output, err := runAuditBrowser(fixture)

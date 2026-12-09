@@ -41,6 +41,25 @@ review workflow. Promotion requires the expected source class and destination
 session; pupil class, session, replay ledger and history commit atomically.
 Repeated promotion to the same destination session cannot advance the pupil twice.
 
+### Role-based result notifications
+
+Every active portal has a header bell with a persistent unread count and a
+dropdown. Admin and admin-staff receive teacher submissions. The assigned class
+teacher receives office correction returns and publication/withdrawal updates.
+Verified linked active parents receive publication notifications, even without
+an email address. Parents still need the existing fee clearance to open results.
+Teachers see the saved Principal’s review as plain read-only text; no teacher can
+edit that review, and subject-only teachers do not gain class-result access.
+
+Read state belongs to the signed-in role **and account**, not browser storage.
+Open results marks that event read; Mark read and Mark all read are also available.
+Counts refresh on page load, opening the bell, tab focus/visibility and every
+30 seconds in a visible tab. Parent events disappear on withdrawal, version change,
+revoked links or inactive status; deassigned class teachers lose event access.
+The bell is in-app only: no new email, SMS, browser push or paid notification.
+Migration 043 is additive and does not replay old result actions into inboxes.
+See [the incremental installation guide](backend/docs/RESULT_NOTIFICATIONS_INSTALL.md).
+
 ### Student records and CSV
 
 Student details are information-only: no passport/photo, admission-document or
@@ -65,7 +84,7 @@ columns are accepted. Parent-contact information never creates a relationship li
 | Layer | Technology |
 | --- | --- |
 | Backend | Go 1.27 (gorilla/mux, pgx v5, golang-jwt v5, bcrypt) |
-| Database | PostgreSQL 17 (42 embedded migrations, applied deliberately — never automatically) |
+| Database | PostgreSQL 17 (44 embedded migrations, applied deliberately — never automatically) |
 | Frontend | Server-rendered HTML templates + vanilla CSS/JS (ES modules, no build step) |
 | Payments | Paystack (checkout + signed webhooks) |
 | Media | Cloudinary (authenticated delivery, signed URLs) |
@@ -168,3 +187,23 @@ in `frontend/tests/e2e/` and run only with `RUN_BROWSER_TESTS=1`.
 
 *Richsteve Academy — raising learners with character, curiosity and
 excellence.* For enquiries, use the **Contact** page on the website.
+
+## Connected dashboards and term schedules (044)
+
+The shared navy/gold portal shell uses connected active sidebar tabs, compact
+term context and five primary destinations. Admin/admin-staff manage termly
+lesson schedules, school-wide breaks and audience-scoped calendar events under
+Academics. Teachers and linked parents receive published, server-scoped read-only
+views; no new student access or schedule notifications are enabled.
+
+Install this incremental update **after migration 043 and its matching bell
+patch**. See [the dashboard/timetable installation guide](backend/docs/DASHBOARD_TIMETABLE_INSTALL.md)
+for backups, explicit migration 044, role checks and recovery.
+
+## Smooth portal interactions (follow-up, no new migration)
+
+A short reduced-motion-aware slide, immediate action/navigation progress and
+current-page module preloading complement lean workspace rendering. Home charts
+still load on the overview; unrelated workspace/directory pages avoid unused
+legacy queries. Server-confirmed saves, role guards and fee gates are unchanged.
+See [the incremental installation guide](backend/docs/SMOOTH_PORTAL_INSTALL.md).
