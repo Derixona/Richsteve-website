@@ -26,7 +26,7 @@ import (
 
 // These run the remediation's SQL for real: every migration, then the flows, on a
 // throwaway schema. They are skipped unless pointed at a disposable database
-// (docs/testing/SAFE_DATABASE_TESTING.md). Mail is always a local stub.
+// (internal/testdb/testdb.go). Mail is always a local stub.
 const remediationDSNVar = "RCCU_AUDIT_TEST_DATABASE_URL"
 
 func migratedDB(t *testing.T) *sql.DB { return migratedDBThrough(t, "") }

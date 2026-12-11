@@ -22,7 +22,7 @@ import (
 //
 // They now run ONLY against a database named explicitly for the purpose, and
 // each builds its own schema from the embedded migrations. See
-// docs/testing/SAFE_DATABASE_TESTING.md.
+// internal/testdb/testdb.go.
 //
 //	RCCU_MIGRATION_TEST_DATABASE_URL=postgres://u@127.0.0.1:5432/rccu_test?sslmode=disable \
 //	RCCU_ALLOW_DESTRUCTIVE_DB_TESTS=1 go test ./database/...

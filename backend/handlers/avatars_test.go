@@ -223,8 +223,8 @@ func TestAStudentCanLoadTheirOwnAvatar(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
 		t.Errorf("the avatar was served as %q, so the browser would not render it", ct)
 	}
-	if rec.Header().Get("Cache-Control") != "private" {
-		t.Errorf("Cache-Control is %q, want \"private\" -- a shared cache must not hold a "+
+	if rec.Header().Get("Cache-Control") != "private, no-store" {
+		t.Errorf("Cache-Control is %q, want \"private, no-store\" -- a shared cache must not hold a "+
 			"copy of one account's photograph", rec.Header().Get("Cache-Control"))
 	}
 }

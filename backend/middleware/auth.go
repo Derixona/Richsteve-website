@@ -279,10 +279,10 @@ func WithIdentity(r *http.Request, userID, role string) *http.Request {
 
 // AuthMiddleWare validates the bearer/cookie token against the sessions
 // table and attaches the user ID and role that were recorded for that
-// token at login time.
+// token at login time, with employee-role validity rechecked server-side.
 //
 // NOTE: the role is intentionally read from the session record created at
-// login (see helpers.GenerateToken), not re-derived by probing the
+// login (see helpers.GenerateToken), not guessed by probing the
 // students/teachers/parents tables by ID. Those tables each have their own
 // auto-incrementing primary key, so the same numeric ID can legitimately
 // exist in more than one table (e.g. student #5 and parent #5). Re-deriving
@@ -291,6 +291,11 @@ func WithIdentity(r *http.Request, userID, role string) *http.Request {
 func AuthMiddleWare(db *sql.DB) mux.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Set before any auth/role/ownership check, so successes, redirects
+			// and errors all refuse storage of private pages and API responses.
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
 			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
 			var token string
 			if strings.HasPrefix(authHeader, "Bearer ") {

@@ -1,5 +1,5 @@
 // Command integration-check exercises a REAL external account, for the staging checks a
-// mock cannot replace. See docs/production-remediation/PHASE31_34_*_CHECKLIST.md.
+// mock cannot replace. See the separately supplied integration checklist.
 //
 // It only uses synthetic content, never a student's document. It takes credentials from
 // the process environment, so what it talks to is what you exported. It refuses to run

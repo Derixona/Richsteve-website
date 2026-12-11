@@ -65,7 +65,7 @@ func Isolated(t testing.TB, envVar string) string {
 	}
 	dsn := strings.TrimSpace(os.Getenv(envVar))
 	if dsn == "" {
-		t.Skipf("set %s to a disposable PostgreSQL database to run this test (see docs/testing/SAFE_DATABASE_TESTING.md)", envVar)
+		t.Skipf("set %s to a disposable PostgreSQL database to run this test (see internal/testdb/testdb.go)", envVar)
 	}
 	if err := CheckDSN(dsn, ProductionDSNs(), os.Getenv(EnvAllowRemote) == "1", os.Getenv(EnvProductionHosts)); err != nil {
 		t.Fatalf("testdb: refusing to use %s: %v", envVar, err)

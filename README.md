@@ -58,7 +58,7 @@ Counts refresh on page load, opening the bell, tab focus/visibility and every
 revoked links or inactive status; deassigned class teachers lose event access.
 The bell is in-app only: no new email, SMS, browser push or paid notification.
 Migration 043 is additive and does not replay old result actions into inboxes.
-See [the incremental installation guide](backend/docs/RESULT_NOTIFICATIONS_INSTALL.md).
+Installation guides are distributed separately, outside this repository.
 
 ### Student records and CSV
 
@@ -75,8 +75,8 @@ full_name,reg_number,class,session
 Ada Example,RSA-2026-001,Primary 4,2026/2027
 ```
 
-Use configured class/session names and a nonempty, unique admission number. See [the field guide](backend/docs/STUDENT_CSV_AND_ROLES.md)
-for optional fields and validation. No password, activation, photo or document
+Use configured class/session names and a nonempty, unique admission number.
+The optional gender column accepts male, female or blank. No password, activation, photo or document
 columns are accepted. Parent-contact information never creates a relationship link.
 
 ## Tech stack
@@ -197,8 +197,8 @@ Academics. Teachers and linked parents receive published, server-scoped read-onl
 views; no new student access or schedule notifications are enabled.
 
 Install this incremental update **after migration 043 and its matching bell
-patch**. See [the dashboard/timetable installation guide](backend/docs/DASHBOARD_TIMETABLE_INSTALL.md)
-for backups, explicit migration 044, role checks and recovery.
+patch**. Back up first, inspect migration status, and apply migration 044
+explicitly using the runner described in backend/migrations/README.md.
 
 ## Smooth portal interactions (follow-up, no new migration)
 
@@ -206,4 +206,17 @@ A short reduced-motion-aware slide, immediate action/navigation progress and
 current-page module preloading complement lean workspace rendering. Home charts
 still load on the overview; unrelated workspace/directory pages avoid unused
 legacy queries. Server-confirmed saves, role guards and fee gates are unchanged.
-See [the incremental installation guide](backend/docs/SMOOTH_PORTAL_INSTALL.md).
+Use the separately supplied incremental installation guide.
+
+
+## Repository hygiene and security follow-up
+
+Installation/release guides are kept outside Git; `docs/` directories are ignored.
+The root, backend and frontend READMEs and migration instructions remain available.
+Ignoring/deleting a directory does not remove earlier Git history; history cleanup
+is a separate, coordinated maintenance task performed from a complete clone.
+
+Saving an employee role change revokes that employee's teacher/staff sessions in
+the same transaction. They must sign in again. Protected responses and login
+responses use `no-store`; private avatars cannot be stored either. Notification
+failures log a fixed operation stage and sanitised SQLSTATE, not raw driver errors.

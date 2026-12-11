@@ -135,6 +135,8 @@ func writeJSONError(w http.ResponseWriter, status int, message string) {
 // ignored -- see LoginRequest -- so a client cannot ask to be looked up as an
 // administrator, and cannot claim a role it was not issued.
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	// A successful response includes a session token; never store it in a cache.
+	w.Header().Set("Cache-Control", "no-store")
 	var creds LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&creds); err != nil {
 		if isBodyTooLarge(err) {

@@ -54,24 +54,22 @@ already-processed operation per pupil/destination session.
 
 Before installation, back up the database, code, private configuration and uploads;
 restore-test the database dump into an isolated recovery database. Keep a maintenance
-window for migration plus the matching application release. See
-[the backup/install/verification guide](../docs/AUDIT_REMEDIATION_INSTALL.md).
+window for migration plus the matching application release. Installation guides
+are supplied separately and kept outside the source repository.
 
 New migrations must use a new sequential number; do not change applied SQL. Prefer
 additive changes, provide real-DB fresh/upgrade/repeat tests and document recovery.
 There is no supported automatic SQL downgrade for 042.
 
 Migration 043 is additive and does not change existing mail/SMS queues, pupil
-records or files. Use the matching [043 guide](../docs/RESULT_NOTIFICATIONS_INSTALL.md)
-for this incremental release. Keep old 042 instructions as the historical first
-upgrade guide, not as the target for installing the bell update.
+records or files. Use the separately supplied 043 installation guide for that
+release; do not mistake the older 042 release for the bell-update target.
 
 ## Current incremental release: 044
 
 **044_term_schedules.sql** creates revisioned term draft/published snapshots and
 append-only application audit history. It does not seed timetables, change result
-workflows or delete school data/files. Use the matching
-[044 dashboard/timetable guide](../docs/DASHBOARD_TIMETABLE_INSTALL.md) for the
-current installation. The 042/043 guides above describe earlier releases, not the
-current migration target. Leave additive schedule tables/ledger intact on a
+workflows or delete school data/files. Use the explicit runner above and the
+separately supplied 044 installation guide. Earlier 042/043 release guides are
+not the current migration target. Leave additive schedule tables/ledger intact on a
 code-only rollback; retain schedules/history for a corrected release.

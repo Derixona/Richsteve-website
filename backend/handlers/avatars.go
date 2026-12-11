@@ -416,7 +416,7 @@ func (h *AvatarHandler) serveAvatarFile(w http.ResponseWriter, r *http.Request, 
 	// The picture belongs to one account, so no shared cache may keep a copy
 	// that could be handed to a different caller. The browser may still cache
 	// its own copy, and Last-Modified (set by ServeContent) keeps that cheap.
-	w.Header().Set("Cache-Control", "private")
+	w.Header().Set("Cache-Control", "private, no-store")
 	http.ServeContent(w, r, filepath.Base(onDisk), info.ModTime(), file)
 }
 
@@ -460,7 +460,7 @@ func (h *AvatarHandler) serveAvatarFromObjectStore(w http.ResponseWriter, r *htt
 	w.Header().Set("Content-Type", contentType)
 	// Same reasoning as the disk path: one account owns this picture, so no
 	// shared cache may hold a copy for a different caller.
-	w.Header().Set("Cache-Control", "private")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusOK)
 
 	if _, err := io.Copy(w, body); err != nil {

@@ -37,3 +37,9 @@ Figma/
 *.deb
 .vscode/
 scratch/
+
+# Installation guides are distributed outside the source repository.
+# Unanchored directory rule also excludes backend/docs and future docs folders.
+docs/
+# Protect plain .env files at the root as well as in nested directories.
+.env

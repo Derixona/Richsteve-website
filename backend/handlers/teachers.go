@@ -267,8 +267,8 @@ func isEmployeeNumberConflict(err error) bool {
 // to Class Teacher with a class also moves the class-teacher assignment, so
 // the privileges follow the role immediately; changing away from Class
 // Teacher removes the assignment. Changing to/from Admin Staff changes the
-// role issued at next sign-in (existing sessions keep their role until they
-// expire or the teacher signs in again).
+// role issued at next sign-in. Every saved role change revokes the employee's
+// teacher/staff sessions in the same transaction, including on demotion.
 func (h *TeacherHandler) UpdateTeacherRole(w http.ResponseWriter, r *http.Request) {
 	teacherID, err := strconv.Atoi(mux.Vars(r)["id"])
 	if err != nil || teacherID <= 0 {
@@ -343,13 +343,21 @@ func (h *TeacherHandler) UpdateTeacherRole(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	// A signed JWT carries the role granted at login. Revoke both kinds of
+	// employee session before committing, or a demoted office employee could
+	// keep office privileges until their old token expires. Parent accounts
+	// with the same numeric ID are separate identities and must not be revoked.
+	if _, err := tx.Exec("DELETE FROM sessions WHERE user_id = $1 AND role IN ('teacher', 'staff')", strconv.Itoa(teacherID)); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Could not revoke existing employee sessions; role was not changed")
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "Failed to update teacher role")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]interface{}{"message": "Teacher role updated.", "employee_role": role})
+	json.NewEncoder(w).Encode(map[string]interface{}{"message": "Teacher role updated. The employee must sign in again.", "employee_role": role})
 }
 
 func (h *TeacherHandler) GetAllTeachers(w http.ResponseWriter, r *http.Request) {

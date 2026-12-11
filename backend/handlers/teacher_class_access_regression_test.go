@@ -94,6 +94,7 @@ func TestExistingClassTeacherCanRepairMissingAssignment(t *testing.T) {
 	mock.ExpectQuery(`SELECT id FROM classes WHERE id = \$1 FOR UPDATE`).WithArgs(2).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(2))
 	mock.ExpectExec(`DELETE FROM class_teacher_assignments WHERE teacher_id`).WithArgs(5, 2).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`INSERT INTO class_teacher_assignments`).WithArgs(5, 2, "1").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`DELETE FROM sessions WHERE user_id`).WithArgs("5").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	req := httptest.NewRequest(http.MethodPut, "/teacher/5/role", strings.NewReader(`{"employee_role":"Class Teacher","class_id":2}`))
 	req = middleware.WithIdentity(mux.SetURLVars(req, map[string]string{"id": "5"}), "1", "admin")

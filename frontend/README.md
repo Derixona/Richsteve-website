@@ -19,7 +19,7 @@ static/
   js/portal/     one module per workspace, each exporting a mount function
   assets/img/
 tests/           node --test frontend/tests/*.test.mjs (no dependencies)
-tests/e2e/       real-browser journeys; see docs/react-migration/08_TEST_RESULTS.md
+tests/e2e/       real-browser journeys using synthetic test data
 ```
 
 Rules that keep it working:

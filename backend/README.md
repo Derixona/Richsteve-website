@@ -21,8 +21,8 @@ go run .                         # PORT setting controls the listener
 There is **no automatic startup migration** and AUTO_MIGRATE does not authorize
 schema changes. Never run a shell loop over migrations/*.sql: use the embedded,
 ledgered runner. For production migrations the explicit confirmation flag is
-required. See [migration safety](migrations/README.md) and
-[the 042 installation guide](docs/AUDIT_REMEDIATION_INSTALL.md).
+required. See [migration safety](migrations/README.md). Keep private installation
+guides outside the repository.
 
 Email uses the configured Brevo or SMTP provider. Result publication persists a
 parent-email outbox entry inside its database transaction; it does not contact a
@@ -38,7 +38,7 @@ Parents choose a password and sign in immediately; the office controls verified
 child links. Teachers use supported onboarding/activation and password recovery.
 Admin and admin-staff are school-office roles. Student login, self-registration,
 activation and document/photo uploads are inactive for all roles. Student templates
-and existing stored files remain intact. See [CSV and roles](docs/STUDENT_CSV_AND_ROLES.md).
+and existing stored files remain intact. CSV fields are described in the root README.
 
 JWT sessions are persisted with the authenticated role; every protected request
 checks the session and account status. Ownership is checked separately from role.
@@ -105,8 +105,7 @@ before a database write. Admin and admin-staff retain editing in submitted state
 
 Migration 043 creates only event/read-receipt tables and a recipient index; no
 historical event backfill, file deletion or existing record rewrite. Install on
-top of the audit-remediation/042 release using
-[RESULT_NOTIFICATIONS_INSTALL.md](docs/RESULT_NOTIFICATIONS_INSTALL.md).
+top of the audit-remediation/042 release using the separately supplied guide.
 
 ## Tests
 
@@ -162,7 +161,7 @@ existing result fee gates and result-only bell events are unchanged.
 
 Migration 044 is additive. Timetable breaks/times must be configured by the office;
 there are no invented live lessons or assumed short-break times.
-See [DASHBOARD_TIMETABLE_INSTALL.md](docs/DASHBOARD_TIMETABLE_INSTALL.md).
+See migrations/README.md for the explicit migration runner and safety rules.
 
 ## Portal interaction/performance follow-up
 
@@ -170,4 +169,19 @@ After the 044 dashboard/timetable release, the separate smooth-actions patch
 adds lightweight workspace shells, allowlisted page-module preloads and client
 progress/short-slide feedback. It adds **no migration** and no response cache or
 client-side auth/router shortcut. Overview calculations are retained.
-See [SMOOTH_PORTAL_INSTALL.md](docs/SMOOTH_PORTAL_INSTALL.md).
+Installation guides are supplied separately, outside this repository.
+
+
+## Security follow-up
+
+Every employee role save revokes that employee's `teacher` and `staff` sessions
+atomically with the role/leadership changes; the employee must sign in again.
+Private responses (including denied requests) and token-bearing login responses
+send `Cache-Control: no-store`. Avatar handlers preserve this restriction.
+
+The bell logs `event=portal_notification_failure` with a fixed `stage`, `kind`
+and sanitised five-character `sqlstate`. No raw SQL/DSN/recipient data is logged
+by this diagnostic. A `42P01` generally means a missing relation: inspect migration
+status read-only, do not blindly reapply migrations. `42703` generally means a
+missing column; `42501` means insufficient privilege. `unknown` requires further
+private investigation; a stage alone does not establish a root cause.

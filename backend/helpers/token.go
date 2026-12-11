@@ -94,6 +94,9 @@ func GenerateToken(userID, role string) (string, error) {
 // matching, unexpired row still exists in the sessions table. Both checks
 // must pass: a validly-signed-but-logged-out token, and an unexpired
 // session row for a token with a bad/expired signature, are both rejected.
+// Employee sessions must still match the current employee role. This closes a
+// concurrent-login race where an old role was read before a demotion but its
+// session row was inserted after the role-change transaction revoked sessions.
 func ValidateToken(token string) (userID string, role string, ok bool) {
 	if strings.TrimSpace(token) == "" {
 		return "", "", false
@@ -113,7 +116,18 @@ func ValidateToken(token string) (userID string, role string, ok bool) {
         AND (role <> 'student' OR EXISTS (
             SELECT 1 FROM students s WHERE s.id::text = sessions.user_id
             AND s.status NOT IN ('inactive', 'pending')
-        ))`, token).Scan(&expiresAt); err != nil {
+        ))
+        AND (
+            sessions.role NOT IN ('teacher', 'staff')
+            OR (sessions.role = 'staff' AND sessions.user_id = 'admin_staff')
+            OR EXISTS (
+                SELECT 1 FROM teachers t
+                WHERE t.id::text = sessions.user_id
+                  AND LOWER(BTRIM(t.role)) = 'teacher'
+                  AND (CASE WHEN LOWER(BTRIM(COALESCE(t.employee_role, ''))) = 'admin staff'
+                       THEN 'staff' ELSE 'teacher' END) = sessions.role
+            )
+        )`, token).Scan(&expiresAt); err != nil {
 		// No matching session row means the token was revoked (logout) or
 		// never issued by this server.
 		return "", "", false
