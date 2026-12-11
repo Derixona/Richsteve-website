@@ -4,6 +4,10 @@ Go HTTP service, PostgreSQL via pgx/database/sql, gorilla/mux, server-rendered
 HTML and static ES modules. Run commands below from `~/Richsteve-website/backend`.
 The frontend is the sibling `../frontend` directory, not a build dependency.
 
+Use **Go 1.27.5 or a newer patched compatible release**, as required by `go.mod`.
+Update the production build toolchain and rebuild before deploying; already-running
+binaries do not acquire standard-library security fixes automatically.
+
 ## Configuration and local running
 
 Copy `.env.example` to `.env` and configure a local DATABASE_URL, JWT_SECRET,
@@ -110,10 +114,12 @@ top of the audit-remediation/042 release using the separately supplied guide.
 ## Tests
 
 ```bash
+cd ~/Richsteve-website/backend
 go vet ./...
 go test -count=1 ./...
-# From repo root:
-node --test frontend/tests/*.test.mjs
+
+cd ~/Richsteve-website
+node --experimental-default-type=module --test frontend/tests/*.test.mjs
 ```
 
 The default suite uses SQL mocks and skips real-DB tests unless explicitly enabled.
@@ -121,6 +127,7 @@ CI uses disposable PostgreSQL and these **test-only** variables (never point the
 at production, staging with real data or a personal working database):
 
 ```bash
+cd ~/Richsteve-website/backend
 export RCCU_ALLOW_DESTRUCTIVE_DB_TESTS=1
 export RCCU_MIGRATION_TEST_DATABASE_URL="$TEST_DATABASE_URL"
 export RCCU_AUDIT_TEST_DATABASE_URL="$TEST_DATABASE_URL"

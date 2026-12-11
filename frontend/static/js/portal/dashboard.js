@@ -1,7 +1,8 @@
 /** The dashboards are server-rendered; these are their two live parts. */
 import { $, el, show } from '../core/dom.js';
 import { request } from '../core/api.js';
-import { ErrorNotice, Table } from '../core/ui.js';
+import { ErrorNotice } from '../core/ui.js';
+import { mountTeacherAssignments } from './teacher-assignments.js';
 
 function initTeacherAttendance(root, page) {
     const list = $('[data-teacher-attendance]', root);
@@ -34,23 +35,6 @@ function initTeacherAttendance(root, page) {
     paint();
 }
 
-function initTeacherAssignments(root) {
-    const host = $('[data-my-assignments]', root);
-    if (!host) return;
-    async function load() {
-        show(host, el('p', { role: 'status' }, 'Loading assignments…'));
-        try {
-            const data = await request('/result/my-assignments');
-            show(host, Table({
-                label: 'Teaching assignments', headers: ['Class', 'Subject'],
-                rows: (data.assignments || []).map(item => [item.class_name, item.subject_name]),
-            }));
-        } catch (error) {
-            show(host, ErrorNotice([error.message, el('button', { class: 'secondary', type: 'button', onClick: load }, 'Try again')]));
-        }
-    }
-    load();
-}
 
 export function mount(container, page) {
     // Keep bookmarks from the former all-in-one parent overview useful,
@@ -72,7 +56,12 @@ export function mount(container, page) {
     // As before, a status line at the top of the page takes focus so it is read out first.
     $('.notice[tabindex]', container)?.focus();
     initTeacherAttendance(container, page);
-    initTeacherAssignments(container);
+    const assignments = $('[data-my-assignments]', container);
+    if (assignments && page.Role === 'teacher') mountTeacherAssignments(assignments);
+    const topStudents = $('[data-top-students]', container);
+    if (topStudents && page.Role === 'teacher' && page.IsClassTeacher) {
+        import('./top-students.js').then(m => m.mountTopStudents(topStudents)).catch(() => show(topStudents, ErrorNotice('Unable to load top students. Please reload.')));
+    }
     const familyPayments = $('[data-parent-payments]', container);
     if (familyPayments && Number(page.SelectedChildID) > 0) {
         import('./payments.js').then(m => {

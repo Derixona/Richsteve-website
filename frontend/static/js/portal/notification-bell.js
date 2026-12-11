@@ -18,8 +18,16 @@ export function notificationDestination(href, role) {
     return url.pathname + url.search;
 }
 
+export function notificationInboxCopy(role, event) {
+    if (role === 'parent') return { scope: "Your children's results", empty: 'No published-result updates yet.', action: 'View results' };
+    if (role === 'teacher') return { scope: 'Your class results', empty: 'No class-result updates yet.', action: event === 'return' ? 'Make corrections' : 'View class results' };
+    return { scope: 'Result reviews', empty: 'No result-review updates yet.', action: 'Review results' };
+}
+
 export function mountNotificationBell(host, role) {
     if (!host || !['admin', 'staff', 'teacher', 'parent'].includes(role)) return;
+    let loadController = null;
+    const inboxCopy = notificationInboxCopy(role);
     let data = null, failure = '', loading = false, changing = false, stopped = true;
     const badge = el('span', { class: 'notification-count', hidden: true, 'aria-hidden': 'true' });
     const icon = svgEl('svg', { width: 21, height: 21, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
@@ -37,6 +45,7 @@ export function mountNotificationBell(host, role) {
         if (refocus) toggle.focus();
     }
     function paint() {
+        if (stopped) return;
         const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.notificationFocus : null;
         const scroll = panel.scrollTop;
         if (data) {
@@ -48,11 +57,11 @@ export function mountNotificationBell(host, role) {
         toggle.title = failure ? 'Notifications could not refresh. Open to retry.' : 'Open notifications';
         const items = data?.items || [];
         show(panel,
-            el('div', { class: 'notification-heading' }, el('div', null, el('h2', null, 'Notifications'), el('p', null, data ? `${data.unread_count} unread · Result workflow` : 'Result workflow')),
+            el('div', { class: 'notification-heading' }, el('div', null, el('h2', null, 'Notifications'), el('p', null, data ? `${data.unread_count} unread · ${inboxCopy.scope}` : inboxCopy.scope)),
                 el('button', { type: 'button', class: 'secondary', onClick: () => close(true), 'aria-label': 'Close notifications', dataset: { notificationFocus: 'close' } }, 'Close')),
             failure ? el('div', { class: 'notification-error', role: 'status' }, el('p', null, failure), el('button', { type: 'button', class: 'secondary', disabled: loading, dataset: { notificationFocus: 'retry' }, onClick: refresh }, 'Retry')) : null,
             loading && !data ? el('p', { role: 'status', class: 'notification-empty' }, 'Loading notifications…') : null,
-            data && !items.length ? el('p', { class: 'notification-empty' }, 'No result-workflow notifications yet.') : null,
+            data && !items.length ? el('p', { class: 'notification-empty' }, inboxCopy.empty) : null,
             data?.unread_count ? el('button', { type: 'button', class: 'secondary notification-read-all', disabled: changing || loading, dataset: { notificationFocus: 'all' }, onClick: () => acknowledge('/api/notifications/read-all', { through_id: data.latest_id }) }, 'Mark all read') : null,
             items.length ? el('ul', { class: 'notification-list' }, items.map(item => el('li', { class: item.unread ? 'notification-item is-unread' : 'notification-item' },
                 el('div', { class: 'notification-item-title' }, el('strong', null, item.title), item.unread ? el('span', { class: 'notification-unread-label' }, 'Unread') : null),
@@ -62,7 +71,7 @@ export function mountNotificationBell(host, role) {
                     el('button', { type: 'button', class: 'secondary', disabled: changing, dataset: { notificationFocus: `open:${item.id}` }, onClick: async () => {
                         let href; try { href = notificationDestination(item.href, role); } catch (err) { failure = err.message; paint(); return; }
                         if (await acknowledge(`/api/notifications/${item.id}/read`)) window.location.assign(href);
-                    } }, 'Open results'),
+                    } }, notificationInboxCopy(role, item.event).action),
                     item.unread ? el('button', { type: 'button', class: 'secondary', disabled: changing, dataset: { notificationFocus: `read:${item.id}` }, onClick: () => acknowledge(`/api/notifications/${item.id}/read`) }, 'Mark read') : null)
             ))) : null,
             data && items.length === 30 ? el('p', { class: 'notification-empty' }, 'Showing the latest 30 events. The unread count includes all accessible events; Mark all read also acknowledges older events in this snapshot.') : null);
@@ -75,13 +84,19 @@ export function mountNotificationBell(host, role) {
     async function refresh(afterRead = false) {
         if (loading || stopped || changing && afterRead !== true) return;
         loading = true;
+        const current = new AbortController();
+        loadController = current;
         try {
-            const response = await request('/api/notifications');
+            const response = await request('/api/notifications', 'GET', undefined, current.signal);
+            if (stopped || loadController !== current) return;
             notificationCountLabel(response.unread_count);
             if (!Array.isArray(response.items) || !Number.isSafeInteger(response.latest_id)) throw new Error('Unexpected notification response. Please retry.');
             data = response; failure = '';
-        } catch (error) { failure = `Notifications could not refresh. ${error.message}`; }
-        finally { loading = false; paint(); }
+        } catch (error) {
+            if (!stopped && loadController === current && error.name !== 'AbortError') failure = `Notifications could not refresh. ${error.message}`;
+        } finally {
+            if (loadController === current) { loadController = null; loading = false; paint(); }
+        }
     }
     async function acknowledge(path, body) {
         if (changing || loading || stopped) return false;
@@ -104,6 +119,7 @@ export function mountNotificationBell(host, role) {
     };
     window.addEventListener('pagehide', () => {
         stopped = true; window.clearInterval(timer);
+        loadController?.abort(); loadController = null; loading = false;
         document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); document.removeEventListener('visibilitychange', visible);
     });
     // Back/forward-cache restores the document without rerunning portal.js.

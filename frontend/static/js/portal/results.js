@@ -97,8 +97,9 @@ export function mountResults(container, page) {
                     el('div', { class: 'result-stat-grid', 'aria-label': 'Selected term summary' },
                         [['Term average', `${overview.average.toFixed(2)}%`, 'Across the selected subjects'], ['Total marks', `${overview.total.toFixed(1)}`, `Out of ${overview.count * 100} possible marks`], ['Subjects', String(overview.count), 'Published in this term'], ['Class position', selected[0]?.position > 0 ? String(selected[0].position) : '—', selected[0]?.position > 0 ? 'As published by the school' : 'Not ranked']]
                             .map(([label, value, detail], index) => el('section', { class: `result-stat${index === 0 ? ' result-stat-featured' : ''}` }, el('p', null, label), el('strong', null, value), el('small', null, detail)))),
-                    el('section', { class: 'card result-chart-card' }, SubjectChart(selected)),
-                    el('section', { class: 'card result-details-card' },
+                    el('section', { class: 'card result-chart-card' }, SubjectChart(selected),
+                        parent && props.adminRemark ? el('aside', { class: 'result-review-note' }, el('strong', null, 'Administrator’s remark'), el('p', null, props.adminRemark)) : null),
+                    parent ? null : el('section', { class: 'card result-details-card' },
                         el('div', { class: 'result-section-heading' }, el('div', null, el('p', { class: 'result-eyebrow' }, 'THE FULL BREAKDOWN'), el('h3', null, 'Subject results')), el('span', { class: 'result-caption' }, `${props.session} · ${props.term}`)),
                         el('div', { class: 'table-scroll', role: 'region', 'aria-label': 'Published results for the selected term', tabindex: 0 }, el('table', { class: 'result-details-table' },
                             el('thead', null, el('tr', null, ['Subject', 'CA / 30', 'Exam / 70', 'Total / 100', 'Grade', 'Subject position', 'Remark'].map(heading => el('th', { scope: 'col' }, heading)))),

@@ -480,3 +480,180 @@ html[data-theme=dark] .portal .student-link-option.is-selected { border-color:#f
   .portal .portal-view-updating { opacity:.78; }
   .portal .portal-update-note { margin:0 0 10px; padding:8px 12px; border-left:2px solid var(--ui-focus); color:var(--ui-muted); font-size:.82rem; }
 }
+
+/* Shared small-text audit. Increase secondary copy without scaling report cards
+   or charts; respect browser zoom and preserve the quiet navy/gold hierarchy. */
+@media screen {
+  .portal :is(.field small,.workflow-save-status,.student-link-count,.student-link-option small) { font-size:.875rem; line-height:1.5; }
+  .portal :is(.notification-item time,.notification-unread-label,.notification-role,.notification-eyebrow) { font-size:.8125rem; line-height:1.5; }
+  .portal .column-chart > div { font-size:.8125rem; line-height:1.5; }
+  .portal .column-chart strong { font-size:.8125rem; font-weight:600; }
+  .portal .column-chart small { font-size:.8125rem; }
+  .portal .student-register-table thead th,
+  .portal .student-register-table td::before { font-size:.8125rem; line-height:1.5; letter-spacing:.025em; }
+  .portal .notification-item-title { min-width:0; flex-wrap:wrap; }
+  .portal .notification-item-title strong { min-width:0; overflow-wrap:anywhere; }
+  .portal .notification-item :is(p,time) { overflow-wrap:anywhere; }
+  .portal :is(.form-grid,.split) > * { min-width:0; }
+  .portal .field :is(input,select,textarea) { min-width:0; }
+  .portal .notice :is(h2,h3,p,small) { color:inherit; }
+}
+/* Keep paper title ink readable even with the app's high-specificity dark rules. */
+:root[data-theme="dark"] .portal .workspace .official-payment-receipt .receipt-title-bar h2 { color:#fed65b !important; }
+@media screen {
+  .portal .business-hub { --business-muted:var(--ui-muted); }
+  /* The report preview was using 7–10px text on screen. Keep the paper layout
+     and horizontal scrolling, but make its contents readable at normal zoom.
+     A4 print sizes/pagination remain governed by the existing print rules. */
+  .portal .workspace .official-result-sheet .school-name { font-size:1.25rem; margin:0 0 6px; }
+  .portal .official-result-sheet :is(.school-subheading,.school-motto,.school-contact,.meta-label,.summary-title,.sheet-grading-key,.key-heading,.seal-caption,.signature-line) { font-size:.75rem; line-height:1.5; }
+  .portal .official-result-sheet :is(.meta-value,.highlight-name) { font-size:.875rem; line-height:1.5; }
+  .portal .official-result-sheet :is(.sheet-title-ribbon h2,.sheet-doc-badge .badge-session) { font-size:.875rem; }
+  .portal .official-result-sheet :is(.sheet-title-ribbon > span,.sheet-doc-badge .badge-tag,.grade-badge) { font-size:.75rem; }
+  .portal .official-result-sheet .sheet-scores-table thead th { font-size:.75rem; line-height:1.5; }
+  .portal .official-result-sheet .sheet-scores-table tbody :is(th,td) { font-size:.8125rem; line-height:1.5; }
+  .portal .official-result-sheet .remark-block :is(p,strong) { font-size:.8125rem; line-height:1.5; }
+  .portal .official-result-sheet .sheet-disclaimer p { font-size:.75rem; line-height:1.5; }
+  .portal .official-result-sheet .result-sheet-screen-toolbar button { font-size:.8125rem; min-height:42px; }
+}
+
+/* Compact parent layouts: reduce whitespace and oversized calendar cells,
+   not browser scale or legible text. No student/teacher attendance changes. */
+@media screen {
+  .portal .parent-family-dashboard { gap:16px; }
+  .portal .parent-family-dashboard .parent-welcome h2 { font-size:1.5rem; margin-bottom:4px; }
+  .portal .parent-family-dashboard .parent-child-card { padding:16px 18px; gap:16px; }
+  .portal .parent-family-dashboard .parent-child-monogram { width:38px; height:38px; font-size:1.15rem; }
+  .portal .parent-family-dashboard .parent-child-identity { gap:12px; }
+  .portal .parent-family-dashboard .eyebrow { font-size:.75rem; letter-spacing:.07em; margin-bottom:6px; }
+  .portal .parent-family-dashboard .parent-term-chip { padding:7px 10px; font-size:.8125rem; }
+  .portal .parent-family-dashboard .family-child-form { gap:4px; }
+  .portal .parent-family-dashboard .parent-overview-grid { gap:16px; align-items:start; }
+  .portal .parent-family-dashboard :is(.parent-detail-panel,.parent-learning-banner,.parent-fee-card) { padding:18px; border-radius:12px; }
+  .portal .parent-family-dashboard .parent-panel-heading { margin-bottom:12px; }
+  .portal .parent-family-dashboard .parent-fee-card h2 { margin:0; }
+  .portal .parent-family-dashboard .parent-balance { font-size:2rem; margin:8px 0 4px; }
+  .portal .parent-family-dashboard .parent-fee-mini { gap:12px; margin:14px 0; padding:12px 0; }
+  .portal .parent-family-dashboard .parent-fee-mini span { font-size:.8125rem; }
+  .portal .parent-family-dashboard .parent-fine-print { font-size:.8125rem; margin-top:12px; }
+  .portal .parent-family-dashboard .parent-action-row { padding:12px 0; gap:12px; }
+  .portal .parent-family-dashboard .parent-action-row small { margin-top:3px; }
+  .portal .parent-family-dashboard .parent-action-icon { width:34px; height:34px; font-size:1.1rem; }
+  .portal .parent-family-dashboard .parent-attendance-metrics > div { padding:12px 10px; gap:4px; }
+  .portal .parent-family-dashboard .parent-attendance-metrics strong { font-size:1.35rem; }
+  .portal .parent-family-dashboard .parent-help-card p:not(.eyebrow) { margin:10px 0 14px; font-size:.875rem; }
+  .portal .parent-family-dashboard .parent-learning-banner { gap:16px; }
+  .portal .parent-family-dashboard .parent-learning-banner p:not(.eyebrow) { margin-top:5px; }
+  .portal .parent-family-dashboard .parent-attendance-compact { gap:14px 20px; }
+  .portal .parent-family-dashboard .parent-attendance-compact .attendance-heading { font-size:1.125rem; }
+  .portal .parent-family-dashboard .parent-attendance-compact .attendance-calendar-panel { padding:0; }
+  .portal .parent-family-dashboard .parent-attendance-compact .calendar-panel-header { padding:14px; }
+  .portal .parent-family-dashboard .parent-attendance-compact .calendar-summary-bar { padding:10px 14px; }
+  .portal .parent-family-dashboard .parent-attendance-compact .calendar-grid-wrapper { padding:10px; }
+  .portal .parent-family-dashboard .parent-attendance-compact .calendar-days-grid { grid-auto-rows:46px; }
+  .portal .parent-family-dashboard .parent-attendance-compact .cal-day-cell { height:46px; min-height:44px; aspect-ratio:auto; }
+  .portal .parent-family-dashboard .parent-attendance-compact .stat-value { font-size:1.125rem; }
+  .portal .parent-family-dashboard .parent-attendance-compact .calendar-month-heading { font-size:1rem; }
+  @media(min-width:1100px) {
+    .portal .parent-family-dashboard .parent-child-card { flex-direction:row; align-items:center; }
+    .portal .parent-family-dashboard .parent-attendance-compact { grid-template-columns:minmax(220px,.8fr) minmax(0,1.2fr); }
+  }
+  @media(max-width:700px) {
+    .portal .parent-family-dashboard :is(.parent-child-card,.parent-detail-panel,.parent-learning-banner,.parent-fee-card) { padding:16px; }
+    .portal .parent-family-dashboard .parent-overview-grid { gap:14px; }
+    .portal .parent-family-dashboard .parent-welcome { gap:10px; }
+  }
+}
+
+/* One parent overview introduction, not a page title plus a second welcome. */
+@media screen {
+  .portal .parent-family-dashboard .parent-overview-header { align-items:flex-end; gap:12px 24px; }
+  .portal .parent-overview-header .parent-header-copy { min-width:0; flex:1; }
+  .portal .parent-overview-header .parent-header-context { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; margin-bottom:10px; }
+  .portal .parent-overview-header .parent-header-context .eyebrow { margin:0; }
+  .portal .parent-overview-header .parent-overview-label { color:var(--ui-muted); font-size:.8125rem; line-height:1.5; border-left:1px solid var(--ui-border); padding-left:14px; }
+  .portal .workspace .parent-overview-header h1 { font-size:clamp(1.4rem,2vw,1.75rem); line-height:1.3; margin:0 0 10px; overflow-wrap:anywhere; }
+  .portal .parent-overview-header .parent-glance-label { margin:0 0 4px; }
+  .portal .parent-overview-header .parent-header-description { font-size:.875rem; line-height:1.55; color:var(--ui-muted); margin:0; }
+  .portal .parent-overview-header .parent-term-chip { margin-bottom:2px; }
+  @media(max-width:700px) {
+    .portal .parent-family-dashboard .parent-overview-header { flex-direction:column; align-items:flex-start; }
+  }
+}
+
+/* Class-teacher published-term leaders. No global dashboard or photo styling. */
+@media screen {
+  .portal .teacher-top-students { min-width:0; padding:24px; }
+  .portal .top-students-heading { display:flex; align-items:start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  .portal .top-students-eyebrow { margin:0 0 6px; color:var(--ui-warning); font-size:.75rem; font-weight:700; letter-spacing:.07em; }
+  .portal .teacher-top-students h2 { margin:0 0 6px; font-size:1.35rem; }
+  .portal .top-students-context { margin:0; color:var(--ui-muted); font-size:.875rem; }
+  .portal .top-students-published { border:1px solid currentColor; border-radius:20px; color:var(--ui-success); padding:4px 10px; font-size:.8125rem; }
+  .portal .top-students-published[hidden] { display:none; }
+  .portal .top-students-filters { display:flex; flex-wrap:wrap; gap:12px; margin:18px 0; }
+  .portal .top-students-filters .field { flex:1 1 160px; max-width:260px; margin:0; font-size:.875rem; }
+  .portal .top-students-filters select { width:100%; min-height:44px; margin:0; }
+  .portal .top-students-status { color:var(--ui-muted); font-size:.875rem; margin:8px 0; }
+  .portal .top-students-status:empty { display:none; }
+  .portal .top-students-track { position:relative; display:flex; gap:16px; margin:0; padding:4px 2px 12px; list-style:none; overflow-x:auto; scroll-snap-type:x mandatory; overscroll-behavior-inline:contain; }
+  .portal .top-student-card { flex:0 0 calc((100% - 48px)/4); min-width:0; display:grid; grid-template-columns:38px minmax(0,1fr); align-content:start; gap:3px 10px; padding:12px; border:0; border-radius:0; box-shadow:none; background:var(--ui-raised); color:var(--ui-text); scroll-snap-align:start; transition:transform 100ms ease; }
+  .portal .top-student-card-top { grid-column:1; grid-row:1 / 4; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; margin:0; }
+  .portal .top-student-rank { padding:3px 10px; border-radius:20px; background:#e2eaf3; color:#263f5c; font-size:.8125rem; font-weight:700; }
+  .portal .top-student-rank-1 { background:#fff9e8; color:#17334f; }
+  .portal .top-student-rank-1 .top-student-rank { background:#fed65b; color:#002045; }
+  .portal .top-student-rank-2 .top-student-rank { background:#dbe3ed; color:#243c56; }
+  .portal .top-student-rank-3 .top-student-rank { background:#f3dfc9; color:#62401f; }
+  .portal .top-student-initials { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:#e5ecf5; font-size:.8125rem; color:#17334f; font-weight:700; }
+  .portal .top-student-card h3 { grid-column:2; min-width:0; margin:0; color:inherit; font-size:.9375rem; line-height:1.4; overflow-wrap:anywhere; }
+  .portal .top-student-card .top-student-average { grid-column:2; margin:0; font-size:1.375rem; font-weight:750; line-height:1.2; color:inherit; }
+  .portal .workspace .top-student-card .top-student-average { color:var(--ui-text) !important; }
+  .portal .workspace .top-student-rank-1 .top-student-average { color:#17334f !important; }
+  .portal .workspace .top-students-eyebrow { color:var(--ui-warning) !important; }
+  .portal .top-student-details { grid-column:2; min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 8px; }
+  .portal .top-student-card :is(.top-student-label,.top-student-subjects) { margin:0; font-size:.8125rem; color:var(--ui-muted); }
+  .portal .top-student-rank-1 :is(.top-student-label,.top-student-subjects) { color:#52647c; }
+  .portal .top-students-footer { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px 20px; margin-top:12px; }
+  .portal .top-students-footer > p { margin:0; flex:1 1 250px; font-size:.8125rem; color:var(--ui-muted); }
+  .portal .top-students-dots { display:flex; flex-wrap:wrap; gap:2px; }
+  .portal .top-students-dot { position:relative; width:32px; min-height:40px; padding:0; border:0; box-shadow:none; background:transparent; }
+  .portal .top-students-dot::after { content:''; width:8px; height:8px; border-radius:50%; background:var(--ui-muted); }
+  .portal .top-students-dot[aria-current="true"]::after { background:#b07b00; width:10px; height:10px; }
+  .portal .top-students-navigation { display:flex; align-items:center; gap:8px; }
+  .portal .top-students-range { color:var(--ui-muted); font-size:.8125rem; margin-right:4px; }
+  .portal .top-students-navigation button { width:44px; min-height:44px; padding:8px; }
+  .portal .top-students-empty { margin:0; padding:18px; background:var(--ui-raised); color:var(--ui-muted); border-radius:10px; }
+  :root[data-theme="dark"] .portal .workspace .top-student-rank-1 h3 { color:#17334f !important; }
+  :root[data-theme="dark"] .portal .top-students-dot[aria-current="true"]::after { background:#fed65b; }
+  :root[data-theme="dark"] .portal .top-student-rank-1 :is(.top-student-label,.top-student-subjects) { color:#52647c !important; }
+  @media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+    .portal .top-student-card:hover { transform:translateY(-4px); }
+  }
+  @media(prefers-reduced-motion:reduce) { .portal .top-student-card { transition:none; } }
+  @media(max-width:1200px) { .portal .top-student-card { flex-basis:calc((100% - 32px)/3); } }
+  @media(max-width:760px) { .portal .top-student-card { flex-basis:calc((100% - 16px)/2); } }
+  @media(max-width:520px) { .portal .top-student-card { flex-basis:100%; } }
+  @media(max-width:620px) { .portal .teacher-top-students { padding:18px 16px; } .portal .top-students-filters .field { max-width:none; } }
+}
+
+/* Teaching assignments: one class heading, readable subjects, no repeated rows. */
+@media screen {
+  .portal .workspace .teacher-assignments-card > p { margin:0 0 14px; color:var(--ui-muted); }
+  .portal .teacher-assignments-summary { font-size:.875rem; color:var(--ui-muted); margin:0 0 12px; }
+  .portal .teacher-assignment-groups { display:grid; gap:14px; min-width:0; }
+  .portal .teacher-assignment-group { min-width:0; border:1px solid var(--ui-border); border-radius:12px; overflow:hidden; }
+  .portal .teacher-assignment-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:12px 16px; background:var(--ui-raised); border-bottom:1px solid var(--ui-border); }
+  .portal .workspace .teacher-assignment-heading h3 { margin:0; font-size:1rem; color:var(--ui-text); overflow-wrap:anywhere; }
+  .portal .teacher-assignment-count { flex-shrink:0; font-size:.8125rem; color:var(--ui-muted); }
+  .portal .teacher-assignment-subjects { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); list-style:none; gap:8px 24px; margin:0; padding:14px 16px; }
+  .portal .workspace .teacher-assignment-subjects li { position:relative; min-width:0; padding:4px 0 4px 14px; color:var(--ui-text); font-size:.9375rem; line-height:1.5; overflow-wrap:anywhere; }
+  .portal .teacher-assignment-subjects li::before { content:''; position:absolute; left:0; top:14px; width:5px; height:5px; border-radius:50%; background:var(--ui-warning); }
+  .portal .teacher-assignments-empty { color:var(--ui-muted); padding:14px 16px; border:1px dashed var(--ui-border); border-radius:10px; }
+  @media(max-width:1100px) { .portal .teacher-assignment-subjects { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media(max-width:520px) { .portal .teacher-assignment-subjects { grid-template-columns:minmax(0,1fr); gap:4px; } }
+}
+@media print {
+  .teacher-assignment-heading { display:flex; justify-content:space-between; gap:12px; border-bottom:1px solid #aaa; break-after:avoid; }
+  .teacher-assignment-heading h3 { margin:8px 0; }
+  .teacher-assignment-subjects { columns:2; margin:10px 0; padding-left:20px; }
+  .teacher-assignment-subjects li { break-inside:avoid; }
+}

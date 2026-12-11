@@ -119,12 +119,12 @@ func TestNotificationListFailureStages(t *testing.T) {
 					if stage == "list" {
 						list.WillReturnError(failure)
 					} else {
-						rows := sqlmock.NewRows([]string{"id", "event", "title", "message", "created", "class", "session", "term", "student", "unread"})
+						rows := sqlmock.NewRows([]string{"id", "event", "class_name", "session_name", "term_name", "pupil_name", "created", "class", "session", "term", "student", "unread"})
 						if stage == "scan" {
-							rows.AddRow("not-an-id", "publish", "", "", nil, 1, 1, 1, nil, true)
+							rows.AddRow("not-an-id", "publish", "JSS 1", "2026/2027", "First Term", "Sample Child", nil, 1, 1, 1, nil, true)
 						}
 						if stage == "rows" {
-							rows.AddRow(1, "publish", "", "", nil, 1, 1, 1, nil, true)
+							rows.AddRow(1, "publish", "JSS 1", "2026/2027", "First Term", "Sample Child", nil, 1, 1, 1, nil, true)
 							rows.RowError(0, failure)
 						}
 						list.WillReturnRows(rows)

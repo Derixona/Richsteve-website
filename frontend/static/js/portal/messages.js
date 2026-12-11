@@ -30,7 +30,7 @@ function openDelivery(draft) {
             if (stopped) break;
             let status = 'Sent';
             try {
-                await request('/email/send', 'POST', { to: email, subject: draft.subject, body: draft.body });
+                await request('/email/send', 'POST', { to: email, subject: draft.subject, body: draft.body, audience: draft.audience });
             } catch (err) {
                 status = `Failed or unconfirmed: ${err.message}`;
             }
@@ -58,7 +58,7 @@ export function mountEmails(container) {
         const individual = audience.value === 'individual';
         recipientField.hidden = !individual;
         recipientField.querySelector('input').disabled = !individual;
-    } }, el('option', { value: '' }, 'Choose audience'), el('option', { value: 'student' }, 'Students'), el('option', { value: 'parent' }, 'Parents'), el('option', { value: 'teacher' }, 'Teachers'), el('option', { value: 'individual' }, 'Individual'));
+    } }, el('option', { value: '' }, 'Choose audience'), el('option', { value: 'parent' }, 'Parents'), el('option', { value: 'teacher' }, 'Teachers'), el('option', { value: 'individual' }, 'Individual'));
     const submitButton = el('button', { type: 'submit' }, 'Review message');
     const fieldset = el('fieldset', null,
         Field('Audience *', audience), recipientField,
@@ -74,12 +74,13 @@ export function mountEmails(container) {
         submitButton.textContent = 'Preparing…';
         show(slot);
         try {
+            if (!['parent', 'teacher', 'individual'].includes(audience.value)) throw new Error('Choose Parents, Teachers or Individual.');
             let recipients;
             if (audience.value === 'individual') recipients = [String(data.get('recipient') || '').trim()];
             else recipients = ((await request(`/${audience.value}/all`)) || []).map(r => r.email).filter(Boolean);
             recipients = [...new Set(recipients.map(email => email.trim()).filter(Boolean))];
             if (!recipients.length) throw new Error('No recipients were found.');
-            openDelivery({ recipients, subject: String(data.get('subject')), body: String(data.get('body')) });
+            openDelivery({ recipients, audience: audience.value, subject: String(data.get('subject')), body: String(data.get('body')) });
         } catch (err) {
             show(slot, ErrorNotice(err.message));
         }

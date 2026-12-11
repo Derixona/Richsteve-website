@@ -69,7 +69,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 // An unset fetch directive is not a restriction. It falls back to default-src,
 // which is also unset, so before Popup V2 this policy permitted XHR, fetch,
 // frames and websockets to ANY origin whatsoever. Naming 'self' and Paystack's
-// two hosts in connect-src and frame-src is strictly narrower than that. The
+// hosts in connect-src and frame-src is strictly narrower than that. The
 // historical note that used to stand here -- that the payment page ran Paystack's
 // inline checkout, so a default-src would have broken the one page a student pays
 // through -- was true of the V1 script, and the V2 script's own configuration is
@@ -115,8 +115,8 @@ func SecurityHeaders(next http.Handler) http.Handler {
 //   - frame-src https://checkout.paystack.com -- the popup renders the checkout
 //     in an iframe on that host, which is checkoutUrl above. frame-src is listed
 //     explicitly rather than left to fall back, so the iframe is confined to
-//     Paystack's checkout origin rather than to anywhere a missing directive
-//     would allow.
+//     Paystack's declared origins (plus the public Google Maps embed) rather
+//     than to anywhere a missing directive would allow.
 //   - connect-src 'self' https://api.paystack.co -- paystackApiUrl above, which
 //     the script reaches from this page. 'self' is included because every other
 //     fetch on this site is same-origin and must keep working.
@@ -152,7 +152,8 @@ const contentSecurityPolicy = "script-src 'self' '" + themeScriptHash + "' https
 	"font-src 'self' https://fonts.gstatic.com data:; " +
 	"img-src 'self' data: blob:; " +
 	"connect-src 'self' https://api.paystack.co; " +
-	"frame-src https://checkout.paystack.com https://js.paystack.co; " +
+	// Google Maps is used only by the public campus-location iframe.
+	"frame-src https://checkout.paystack.com https://js.paystack.co https://www.google.com; " +
 	"object-src 'none'; " +
 	"base-uri 'self'; " +
 	"form-action 'self'; " +

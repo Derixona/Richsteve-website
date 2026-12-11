@@ -83,7 +83,7 @@ columns are accepted. Parent-contact information never creates a relationship li
 
 | Layer | Technology |
 | --- | --- |
-| Backend | Go 1.27 (gorilla/mux, pgx v5, golang-jwt v5, bcrypt) |
+| Backend | Go 1.27.5+ (gorilla/mux, pgx v5, golang-jwt v5, bcrypt) |
 | Database | PostgreSQL 17 (44 embedded migrations, applied deliberately — never automatically) |
 | Frontend | Server-rendered HTML templates + vanilla CSS/JS (ES modules, no build step) |
 | Payments | Paystack (checkout + signed webhooks) |
@@ -107,7 +107,12 @@ render.yaml              Render service definition
 
 ## Getting started (local development)
 
-Prerequisites: **Go 1.27+**, **PostgreSQL 17**, Node 18+ (for JS tests).
+Prerequisites: **Go 1.27.5 or newer patched compatible release**, **PostgreSQL 17**, and **Node 22+** (for JS tests, matching CI).
+
+The minimum Go patch release is security-sensitive. CI reads `backend/go.mod`;
+configure the production build toolchain to meet the same minimum and rebuild
+the binary when upgrading Go. An already deployed binary is not updated by
+changing this file or the toolchain requirement alone.
 
 ```bash
 git clone https://github.com/Derixona/Richsteve-website.git
@@ -161,8 +166,14 @@ health check: `/health`). Before first production deploy:
 ## Testing
 
 ```bash
-cd backend && go vet ./... && go test -count=1 ./...
-node --test frontend/tests/*.test.mjs     # from the repo root
+cd ~/Richsteve-website/backend
+go vet ./...
+go test -count=1 ./...
+go build ./...
+go mod verify
+
+cd ~/Richsteve-website
+node --experimental-default-type=module --test frontend/tests/*.test.mjs
 ```
 
 CI (`.github/workflows/ci.yml`) runs the Go suite on PostgreSQL 17,
@@ -202,8 +213,11 @@ explicitly using the runner described in backend/migrations/README.md.
 
 ## Smooth portal interactions (follow-up, no new migration)
 
-A short reduced-motion-aware slide, immediate action/navigation progress and
-current-page module preloading complement lean workspace rendering. Home charts
+Snappy transitions use the selected **100 ms** animation preference and respect
+reduced motion. The current page stays visible while the next view loads; there
+is no replacement skeleton. Immediate action/navigation progress and
+current-page module preloading complement lean workspace rendering. These are
+UI timings, not a promise of 100 ms server responses. Home charts
 still load on the overview; unrelated workspace/directory pages avoid unused
 legacy queries. Server-confirmed saves, role guards and fee gates are unchanged.
 Use the separately supplied incremental installation guide.
@@ -220,3 +234,30 @@ Saving an employee role change revokes that employee's teacher/staff sessions in
 the same transaction. They must sign in again. Protected responses and login
 responses use `no-store`; private avatars cannot be stored either. Notification
 failures log a fixed operation stage and sanitised SQLSTATE, not raw driver errors.
+
+
+## Current reports, receipts and dashboard layout
+
+Official report cards are passport-free in every supported portal, preview,
+print and PDF path; the crest and pupil identification remain. Stored photographs
+are not deleted. Teacher photos are not a prerequisite for generating reports.
+The parent result page keeps its subject chart and Principal remark without a
+second on-screen subject table; the complete table stays in the official report.
+
+The shared print layout retains nested receipt/report containers, prints the
+active dialog rather than the dashboard behind it, and lets long tables continue
+onto later pages. Receipt approval/verification and parent fee restrictions still
+apply. A4 portrait is the default; browser headers and footers are controlled by
+the browser print dialog. Validate real printer settings separately from PDF tests.
+
+Teacher Overview groups assigned subjects by class. Class teachers also have a
+session/term-filtered Top 5 carousel limited to their current assigned classes and
+complete, published result cohorts. Ranking uses raw term averages and competition
+ranks; fifth-place ties remain included. Cards are short, sharp-corner rectangles,
+flat by default, with a reduced-motion-aware hover lift and no visible Pause
+control. Auto-sliding stops for hover/focus, hidden/off-screen pages and reduced
+motion. This is read-only; office publication and teacher editing locks are unchanged.
+
+Public navigation remains pinned at the top while scrolling, retaining its normal
+space above the content and the existing mobile menu. Dashboard navigation remains
+separate and role-scoped.

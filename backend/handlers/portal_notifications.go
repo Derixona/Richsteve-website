@@ -46,6 +46,16 @@ func notificationFailure(w http.ResponseWriter, stage, message string, err error
 	writeJSONError(w, http.StatusServiceUnavailable, message)
 }
 
+// A browser can cancel polling during navigation. Do not turn a disconnected
+// request into a fabricated 503. Active-request DB failures and real deadlines
+// still use the sanitised diagnostic path above.
+func notificationRequestFailure(w http.ResponseWriter, r *http.Request, stage, message string, err error) {
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		return
+	}
+	notificationFailure(w, stage, message, err)
+}
+
 type portalNotificationItem struct {
 	ID        int64     `json:"id"`
 	Event     string    `json:"event"`
@@ -89,7 +99,7 @@ func (h *PortalNotificationHandler) List(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-store")
 	tx, err := h.DB.BeginTx(r.Context(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		notificationFailure(w, "begin", "Notifications are temporarily unavailable", err)
+		notificationRequestFailure(w, r, "begin", "Notifications are temporarily unavailable", err)
 		return
 	}
 	defer tx.Rollback()
@@ -98,14 +108,19 @@ func (h *PortalNotificationHandler) List(w http.ResponseWriter, r *http.Request)
 	err = tx.QueryRowContext(r.Context(), `SELECT COUNT(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM portal_notification_reads nr WHERE nr.notification_id=n.id AND nr.reader_role=$1 AND nr.reader_id=$2)),COALESCE(MAX(n.id),0)
  FROM portal_notifications n WHERE `+services.PortalNotificationVisibility, role, user).Scan(&unread, &latest)
 	if err != nil {
-		notificationFailure(w, "count", "Notifications are temporarily unavailable", err)
+		notificationRequestFailure(w, r, "count", "Notifications are temporarily unavailable", err)
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.event_type,n.title,n.message,n.created_at,n.class_id,n.session_id,n.term_id,n.student_id,
+	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.event_type,c.name,a.name,t.name,COALESCE(NULLIF(pupil.full_name,''),'Your child'),n.created_at,n.class_id,n.session_id,n.term_id,n.student_id,
  NOT EXISTS(SELECT 1 FROM portal_notification_reads nr WHERE nr.notification_id=n.id AND nr.reader_role=$1 AND nr.reader_id=$2)
- FROM portal_notifications n WHERE `+services.PortalNotificationVisibility+` ORDER BY n.id DESC LIMIT 30`, role, user)
+ FROM portal_notifications n
+ JOIN classes c ON c.id=n.class_id
+ JOIN academic_sessions a ON a.id=n.session_id
+ JOIN terms t ON t.id=n.term_id AND t.session_id=n.session_id
+ LEFT JOIN result_workflow_pupils pupil ON pupil.class_id=n.class_id AND pupil.session_id=n.session_id AND pupil.term_id=n.term_id AND pupil.student_id=n.student_id
+ WHERE `+services.PortalNotificationVisibility+` ORDER BY n.id DESC LIMIT 30`, role, user)
 	if err != nil {
-		notificationFailure(w, "list", "Notifications are temporarily unavailable", err)
+		notificationRequestFailure(w, r, "list", "Notifications are temporarily unavailable", err)
 		return
 	}
 	items := []portalNotificationItem{}
@@ -113,22 +128,24 @@ func (h *PortalNotificationHandler) List(w http.ResponseWriter, r *http.Request)
 		var item portalNotificationItem
 		var classID, sessionID, termID int
 		var student sql.NullInt64
-		if err = rows.Scan(&item.ID, &item.Event, &item.Title, &item.Message, &item.CreatedAt, &classID, &sessionID, &termID, &student, &item.Unread); err != nil {
+		var className, sessionName, termName, pupilName string
+		if err = rows.Scan(&item.ID, &item.Event, &className, &sessionName, &termName, &pupilName, &item.CreatedAt, &classID, &sessionID, &termID, &student, &item.Unread); err != nil {
 			rows.Close()
-			notificationFailure(w, "scan", "Notifications could not be read", err)
+			notificationRequestFailure(w, r, "scan", "Notifications could not be read", err)
 			return
 		}
+		item.Title, item.Message = services.ResultNotificationCopy(role, item.Event, className, sessionName, termName, pupilName)
 		item.Href = notificationHref(role, classID, sessionID, termID, student)
 		items = append(items, item)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		notificationFailure(w, "rows", "Notifications could not be read", err)
+		notificationRequestFailure(w, r, "rows", "Notifications could not be read", err)
 		return
 	}
 	if err = tx.Commit(); err != nil {
-		notificationFailure(w, "commit", "Notifications could not be confirmed", err)
+		notificationRequestFailure(w, r, "commit", "Notifications could not be confirmed", err)
 		return
 	}
 	workflowJSON(w, map[string]any{"items": items, "unread_count": unread, "latest_id": latest})
@@ -156,7 +173,7 @@ func (h *PortalNotificationHandler) Read(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
-		notificationFailure(w, "read", "Read status was not confirmed. Please retry.", err)
+		notificationRequestFailure(w, r, "read", "Read status was not confirmed. Please retry.", err)
 		return
 	}
 	workflowJSON(w, map[string]any{"message": "Notification marked read", "id": saved})
@@ -180,12 +197,12 @@ func (h *PortalNotificationHandler) ReadAll(w http.ResponseWriter, r *http.Reque
  SELECT n.id,$1::text,$2::text FROM portal_notifications n WHERE `+services.PortalNotificationVisibility+` AND n.id<=$3
  ON CONFLICT(notification_id,reader_role,reader_id) DO NOTHING`, role, user, q.ThroughID)
 	if err != nil {
-		notificationFailure(w, "read_all", "Read status was not confirmed. Please retry.", err)
+		notificationRequestFailure(w, r, "read_all", "Read status was not confirmed. Please retry.", err)
 		return
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		notificationFailure(w, "read_all_count", "Read status was not confirmed", err)
+		notificationRequestFailure(w, r, "read_all_count", "Read status was not confirmed", err)
 		return
 	}
 	workflowJSON(w, map[string]any{"message": "Notifications marked read", "marked_count": count})

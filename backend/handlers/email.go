@@ -50,14 +50,25 @@ func validRecipient(s string) bool {
 
 func (h *EmailHandler) SendEmail(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		To      string `json:"to"`
-		Subject string `json:"subject"`
-		Body    string `json:"body"`
+		To       string `json:"to"`
+		Audience string `json:"audience"`
+		Subject  string `json:"subject"`
+		Body     string `json:"body"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	// Empty is the legacy individual-email contract. Never accept a student
+	// audience, even when a caller bypasses the compose form.
+	req.Audience = strings.TrimSpace(req.Audience)
+	switch req.Audience {
+	case "", "individual", "parent", "teacher":
+	default:
+		writeJSONError(w, http.StatusBadRequest, "Choose Parents, Teachers or Individual; student email audiences are not available")
+		return
+	}
+
 	req.To = strings.TrimSpace(req.To)
 	req.Subject = strings.TrimSpace(req.Subject)
 	req.Body = strings.TrimSpace(req.Body)
@@ -67,6 +78,23 @@ func (h *EmailHandler) SendEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validRecipient(req.To) {
 		writeJSONError(w, http.StatusBadRequest, "Please enter a single valid email address")
+		return
+	}
+	// Only this office compose endpoint changes. Academic records and automatic
+	// transactional mail are untouched. Shared parent/student addresses remain
+	// usable for the parent's account; outside individual contacts remain valid.
+	if h.DB == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "Recipient checking is unavailable. Please try again.")
+		return
+	}
+	var student, parent, teacher bool
+	if err := h.DB.QueryRowContext(r.Context(), composeRecipientQuery, req.To).Scan(&student, &parent, &teacher); err != nil {
+		log.Printf("office email recipient check failed: %v", err)
+		writeJSONError(w, http.StatusServiceUnavailable, "Recipients could not be checked. Please try again.")
+		return
+	}
+	if (student && !parent && !teacher) || (req.Audience == "parent" && !parent) || (req.Audience == "teacher" && !teacher) {
+		writeJSONError(w, http.StatusBadRequest, "This recipient is not eligible for the selected email audience. Use a parent or teacher contact instead of a student contact.")
 		return
 	}
 	if err := email.SendEmail(req.To, req.Subject, req.Body); err != nil {
@@ -83,3 +111,9 @@ func (h *EmailHandler) SendEmail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"message": "Email sent successfully"})
 }
+
+// All values are bound, including individual addresses supplied by the office.
+const composeRecipientQuery = `SELECT
+    EXISTS(SELECT 1 FROM students WHERE LOWER(TRIM(email)) = LOWER($1)),
+    EXISTS(SELECT 1 FROM parents WHERE LOWER(TRIM(email)) = LOWER($1)),
+    EXISTS(SELECT 1 FROM teachers WHERE LOWER(TRIM(email)) = LOWER($1))`

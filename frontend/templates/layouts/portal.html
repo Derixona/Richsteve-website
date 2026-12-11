@@ -27,8 +27,8 @@
         </div>
     </header>
     <main id="workspace" class="workspace">
-        <p class="eyebrow">{{.Page.ProfileRoleLabel}} / Workspace</p>
-        <h1>{{.Page.Title}}</h1>
+        {{if not (and (eq .PageID "dashboard-parent") (eq .Page.View "overview"))}}<p class="eyebrow">{{.Page.ProfileRoleLabel}} / Workspace</p>
+        <h1>{{.Page.Title}}</h1>{{end}}
         <div id="portal-error" hidden></div>
         {{if and .Portal.Tools (not .Portal.Hub)}}<nav class="workspace-tools" aria-label="{{.Portal.GroupTitle}} tools">{{range .Portal.Tools}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
         {{template "content" .}}

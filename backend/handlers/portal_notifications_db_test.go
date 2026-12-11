@@ -150,9 +150,18 @@ func TestDBRoleResultNotificationsVisibilityReadIsolationAndAtomicity(t *testing
 	read("teacher", otherTeacherID, teacher.Items[0].ID, 404)
 	exec(`UPDATE class_result_reviews SET status='published',version=3 WHERE class_id=$1 AND session_id=$2 AND term_id=$3`, cid, sid, term)
 	queue("publish", 3, true)
+	// A historical row may contain old role-inappropriate prose. The response
+	// must use the authenticated role and scoped child, without rewriting history.
+	exec(`UPDATE portal_notifications SET message='The Principal review is read-only; teacher editing remains locked.' WHERE recipient_role='parent'`)
 	parents := list("parent", parentID)
 	if parents.Unread != 1 || parents.Items[0].Href != fmt.Sprintf("/parent/result?child_id=%d", pupil) || list("parent", strangerID).Unread != 0 {
 		t.Fatal("publication not restricted to verified linked parent")
+	}
+	if parents.Items[0].Title != "Results available" || !strings.Contains(parents.Items[0].Message, "Fee-clearance rules apply") || strings.Contains(parents.Items[0].Message, "teacher") || strings.Contains(parents.Items[0].Message, "Principal") {
+		t.Fatalf("parent received office/teacher instructions: %+v", parents.Items[0])
+	}
+	if admin.Items[0].Title != "Results ready for review" || !strings.Contains(staff.Items[0].Message, "add Principal remarks") {
+		t.Fatal("office notification lacks review action")
 	}
 	if integer(`SELECT COUNT(*) FROM parent_email_outbox`)+integer(`SELECT COUNT(*) FROM sms_outbox`) != 0 {
 		t.Fatal("in-app bell queued external delivery")

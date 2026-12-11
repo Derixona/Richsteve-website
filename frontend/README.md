@@ -18,7 +18,7 @@ static/
   js/public/     login, registration, feedback, password recovery
   js/portal/     one module per workspace, each exporting a mount function
   assets/img/
-tests/           node --test frontend/tests/*.test.mjs (no dependencies)
+tests/           unit tests; run from the repository root (Node 22+, no dependencies)
 tests/e2e/       real-browser journeys using synthetic test data
 ```
 
@@ -31,7 +31,27 @@ Rules that keep it working:
 - A page sees only the fields in `publicPageFields` / `portalPageFields`. Add a field there
   deliberately; it reaches the browser.
 - Build DOM with `el()` from `core/dom.js`. Never put data in `innerHTML`.
-- Use `place()` for replaceable content, not a wrapper element: the stylesheet and the print
-  rules depend on direct parents such as `.workspace > .stack`.
+- Use `place()` for replaceable content when an extra wrapper is unnecessary. Shared print
+  rules preserve the ancestor path to official receipts/reports even in nested containers;
+  an active dialog takes precedence over a page copy. Test actual PDF content, not only CSS
+  visibility, whenever changing printable layouts.
 - Changing the inline script in `layouts/base.html` means updating `themeScriptHash` in
   `backend/middleware/security.go`. A test fails until you do.
+
+
+## Local tests
+
+```bash
+cd ~/Richsteve-website
+node --experimental-default-type=module --test frontend/tests/*.test.mjs
+```
+
+Playwright browser regressions are separate; each file in `tests/e2e/` documents
+its fixtures and setup. Public navigation, responsive rank cards, receipt/report
+printing and assignment layouts have dedicated synthetic regressions. Test both
+themes and reduced-motion settings. Never run browser or database test fixtures
+against live school records.
+
+Portal animations use the selected 100 ms preference and keep the current page
+visible during navigation. Server responses and writes are still awaited; an
+animation must never fabricate successful saving or publication.

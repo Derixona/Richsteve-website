@@ -5,7 +5,7 @@
         <section class="card"><p>Subjects teaching</p><strong>{{unavailable $d.SubjectsTeaching}}</strong></section>
         <section class="card"><p>Today</p><strong>{{if and $d.Teacher $d.Teacher.is_present}}Present{{else}}Not marked{{end}}</strong></section>
     </div>
-    <section class="card"><h2>My assignments</h2><p>Assigned class–subject pairs for this term.</p><div data-my-assignments><p role="status">Loading assignments…</p></div></section>
+    <section class="card teacher-assignments-card" aria-labelledby="my-assignments-title"><h2 id="my-assignments-title">My assignments</h2><p>Your teaching subjects, grouped by class.</p><div data-my-assignments><p role="status">Loading assignments…</p></div></section>
     <section class="card">
         <h2>Quick actions</h2>
         <div class="actions">{{if $d.IsClassTeacher}}<a class="button secondary" href="/teacher/score-entry">Prepare class results</a><a class="button secondary" href="/teacher/attendance">Class attendance</a>{{end}}<a class="button secondary" href="/teacher/dashboard?view=schedule">My timetable & calendar</a><a class="button secondary" href="/teacher/dashboard?view=own-attendance">My attendance</a><a class="button secondary" href="/teacher/settings">Account settings</a></div>
@@ -14,4 +14,8 @@
         <h2>Recent attendance</h2>
         {{if $d.AttendanceDates}}<ul>{{range $d.AttendanceDates}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>No attendance dates recorded.</p>{{end}}
     </section>
+    {{if $d.IsClassTeacher}}<section class="card teacher-top-students" data-top-students aria-labelledby="top-students-title">
+        <h2 id="top-students-title">Top 5 Students</h2>
+        <p role="status">Loading published term rankings…</p>
+    </section>{{end}}
 </div>{{end}}

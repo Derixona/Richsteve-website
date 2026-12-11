@@ -1078,14 +1078,6 @@ dialog form {
   }
 }
 @media print {
-  body:has(.print-result) .workspace > *,
-  body:has(.print-result) .stack > * {
-    display: none !important;
-  }
-  body:has(.print-result) .workspace > .stack,
-  body:has(.print-result) .stack > .print-result {
-    display: block !important;
-  }
   .print-result {
     font-size: 11pt;
   }
@@ -2849,28 +2841,9 @@ form details {
   .export-toolbar,
   .filter-controls-grid,
   .score-bars,
-  .table-scroll,
-  .metric-grid,
   .dialog-header button,
   dialog::backdrop {
     display: none !important;
-  }
-
-  /* Result Sheet Print Visibility */
-  body:has(.official-result-sheet) .workspace > *:not(.stack),
-  body:has(.official-result-sheet)
-    .stack
-    > *:not(.official-result-sheet):not(.print-result) {
-    display: none !important;
-  }
-
-  body:has(.official-result-sheet) .workspace,
-  body:has(.official-result-sheet) .portal-main,
-  body:has(.official-result-sheet) .stack {
-    margin: 0 !important;
-    padding: 0 !important;
-    width: 100% !important;
-    display: block !important;
   }
 
   .official-result-sheet,
@@ -2895,17 +2868,9 @@ form details {
     page-break-inside: avoid !important;
   }
 
-  /* Payment Receipt Print Visibility */
-  body:has(.official-payment-receipt) .workspace > *:not(.stack):not(dialog),
-  body:has(.official-payment-receipt) .stack > *:not(dialog) {
-    display: none !important;
-  }
-
-  body:has(.official-payment-receipt) dialog,
-  body:has(.official-payment-receipt) .official-payment-receipt,
-  body:has(.official-payment-receipt) .print-receipt {
+  .official-payment-receipt,
+  .print-receipt {
     display: block !important;
-    position: static !important;
     margin: 0 !important;
     padding: 0 !important;
     max-width: 100% !important;
@@ -7108,10 +7073,18 @@ form details {
 /* ==========================================================================
    NAVIGATION BAR RESPONSIVE SYSTEM (DESKTOP & MOBILE)
    ========================================================================== */
+/* Keep the public navigation in its original top position while scrolling.
+   Sticky positioning preserves its space in the document (no content jump). */
 .site-header {
-  position: relative !important;
+  position: sticky !important;
+  top: 0;
   z-index: 100 !important;
 }
+@media screen {
+  /* Leave room for the header when following Skip to content or section links. */
+  html:has(.site-header) { scroll-padding-top:112px; }
+}
+@media print { body .site-header { display:none !important; position:static !important; } }
 
 /* Desktop Navigation (> 900px) */
 @media (min-width: 901px) {
@@ -9219,22 +9192,6 @@ form details {
 dialog .print-result {
   display: block;
 }
-@media print {
-  /* With a report card open in a dialog, print that one rather than the page's copy. */
-  body:has(dialog[open] .official-result-sheet) .stack > dialog[open]:not(.official-result-sheet):not(.print-result) {
-    display: block !important;
-    position: static !important;
-    max-width: 100% !important;
-    width: 100% !important;
-    border: none !important;
-    padding: 0 !important;
-  }
-  body:has(dialog[open] .official-result-sheet) .stack > .print-result,
-  body:has(dialog[open] .official-result-sheet) dialog > *:not(.official-result-sheet),
-  body:has(dialog[open] .official-result-sheet) .result-sheet-screen-toolbar {
-    display: none !important;
-  }
-}
 
 /* ====================================================================
    CONTRAST PASS (2026-12-07) — text must be readable in BOTH themes.
@@ -10063,7 +10020,6 @@ dialog.result-preview-dialog { width:calc(100vw - 36px); max-width:1000px; max-h
  .result-preview-dialog .dialog-header h2 { font-size:.8rem; }
 }
 @media print {
- body:has(.official-result-sheet) .result-experience { display:none !important; }
  body:has(.official-result-sheet) .portal { display:block !important; }
  body:has(.official-result-sheet) .portal-content { padding:0 !important; margin:0 !important; }
  body:has(dialog[open] .official-result-sheet) dialog[open] { position:static !important; inset:auto !important; max-height:none !important; height:auto !important; overflow:visible !important; box-shadow:none !important; border-radius:0 !important; margin:0 !important; }
@@ -10076,7 +10032,7 @@ dialog.result-preview-dialog { width:calc(100vw - 36px); max-width:1000px; max-h
  .official-result-sheet .sheet-meta-section { margin-bottom:12px; padding:10px 12px; }
  .official-result-sheet .sheet-scores-table thead th { font-size:7pt !important; padding:7px 5px !important; text-align:center; }
  .official-result-sheet .sheet-scores-table thead th:nth-child(2),.official-result-sheet .sheet-scores-table thead th:last-child { text-align:left; }
- .official-result-sheet .sheet-scores-table tbody :is(td,th) { font-size:8pt !important; padding:6px 5px !important; border:0 !important; border-bottom:1px solid #e4eaf1 !important; }
+ .official-result-sheet .sheet-scores-table tbody :is(td,th) { font-size:8pt !important; padding:5px 5px !important; border:0 !important; border-bottom:1px solid #e4eaf1 !important; }
  .official-result-sheet .sheet-scores-table tbody td:not(:last-child) { text-align:center !important; }
  .official-result-sheet .sheet-scores-table thead { display:table-header-group; }
  .official-result-sheet .sheet-footer-section { display:flex !important; break-inside:avoid; }
@@ -10219,4 +10175,187 @@ dialog.result-preview-dialog { width:calc(100vw - 36px); max-width:1000px; max-h
  .parent-workspace .parent-attendance-compact .attendance-calendar-panel { grid-column:2; grid-row:1 / span 3; margin:0; padding:20px; }
  .parent-workspace .parent-attendance-compact .calendar-panel-header { flex-wrap:wrap; gap:12px; }
  .parent-workspace .parent-attendance-compact .calendar-summary-bar { flex-wrap:wrap; gap:8px; }
+}
+
+/* Receipt legibility: paper components must not inherit the public footer.
+   Keep natural text sizes; narrow screens scroll the fee table, not the page. */
+.official-payment-receipt {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color-scheme: light;
+  min-width: 0;
+}
+.official-payment-receipt .receipt-border-frame { padding: 24px; }
+.official-payment-receipt .receipt-brand-row { gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.official-payment-receipt .receipt-crest { flex: 0 0 64px; }
+.official-payment-receipt .receipt-institution-details { min-width: 220px; }
+.portal .workspace .official-payment-receipt .receipt-school-name {
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.015em;
+  margin: 0 0 6px;
+}
+.official-payment-receipt .receipt-school-sub,
+.official-payment-receipt .receipt-bursary-title,
+.official-payment-receipt .receipt-school-address { font-size: 0.8125rem; line-height: 1.5; margin: 0 0 4px; }
+.official-payment-receipt .receipt-status-badge-container { margin-left: auto; max-width: 100%; }
+.official-payment-receipt .receipt-status-badge { font-size: 0.75rem; letter-spacing: 0.015em; }
+.official-payment-receipt .rcp-label { font-size: 0.75rem; color: #475569; }
+.official-payment-receipt .rcp-val { font-size: 0.875rem; overflow-wrap: anywhere; }
+.official-payment-receipt .receipt-title-bar { padding: 10px 12px; }
+.official-payment-receipt .receipt-title-bar h2 { font-size: 1rem; line-height: 1.4; letter-spacing: 0.035em; }
+.official-payment-receipt .receipt-metadata-section { padding: 16px; }
+.official-payment-receipt .receipt-meta-grid { gap: 16px 24px; }
+.official-payment-receipt .meta-col { min-width: 0; }
+.official-payment-receipt .meta-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-bottom: 12px; font-size: 0.875rem; }
+.official-payment-receipt .meta-row:last-child { margin-bottom: 0; }
+.official-payment-receipt .meta-lbl { font-size: 0.8125rem; white-space: normal; }
+.official-payment-receipt .meta-val { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.official-payment-receipt .code-font { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 500; }
+.official-payment-receipt .receipt-table-section { max-width: 100%; overflow-x: auto; }
+.official-payment-receipt .receipt-items-table { min-width: 620px; font-size: 0.875rem; line-height: 1.5; }
+.official-payment-receipt .receipt-items-table thead th { font-size: 0.8125rem; letter-spacing: 0; }
+.official-payment-receipt .receipt-items-table small { font-size: 0.8125rem; }
+.official-payment-receipt .badge-approved-tag { font-size: 0.75rem; }
+.official-payment-receipt .receipt-amount-highlight-card { padding: 16px; gap: 12px 24px; }
+.official-payment-receipt .amount-figures-wrap { flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.official-payment-receipt .amount-lbl,
+.official-payment-receipt .amount-words-lbl { font-size: 0.8125rem; letter-spacing: 0; color: #334155; }
+.official-payment-receipt .amount-large { font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+.official-payment-receipt .amount-words-wrap { min-width: 0; flex-basis: 240px; }
+.official-payment-receipt .amount-words-text { font-size: 0.875rem; line-height: 1.5; font-style: normal; }
+.official-payment-receipt .receipt-footer-section {
+  background: #fff;
+  color: #263e58;
+  margin: 0;
+  padding: 16px 0 0;
+  border-radius: 0;
+  gap: 20px;
+  align-items: flex-start;
+}
+.official-payment-receipt .receipt-verification-text { min-width: 0; }
+.official-payment-receipt .notice-para { color: #334155; font-size: 0.875rem; line-height: 1.6; margin: 0 0 12px; }
+.official-payment-receipt .approval-meta { font-size: 0.8125rem; line-height: 1.6; overflow-wrap: anywhere; }
+.official-payment-receipt .approval-meta > span { display: block; }
+.official-payment-receipt .receipt-stamp-container { flex: 0 0 150px; width: 150px; }
+.official-payment-receipt .stamp-caption { font-size: 0.75rem; letter-spacing: 0.025em; }
+.official-payment-receipt .signature-line { font-size: 0.75rem; color: #475569; text-align: center; line-height: 1.5; }
+.official-payment-receipt .receipt-disclaimer-bar { font-size: 0.75rem; line-height: 1.5; color: #475569; }
+@media screen {
+  dialog:has(.official-payment-receipt) { width: calc(100% - 24px); max-width: 1000px; padding: 24px; }
+  /* Long names/subjects must wrap rather than force dashboard or public cards wide. */
+  :is(h1,h2,h3,h4,.field,dialog p,.notice,.card p) { overflow-wrap: break-word; }
+  @media (max-width: 600px) {
+    dialog:has(.official-payment-receipt) { padding: 14px; }
+    .official-payment-receipt .receipt-border-frame { padding: 18px 14px; }
+    .official-payment-receipt .receipt-brand-row { gap: 12px; }
+    .official-payment-receipt .receipt-institution-details { min-width: 0; flex-basis: calc(100% - 80px); text-align: left; }
+    .portal .workspace .official-payment-receipt .receipt-school-name { font-size: 1.125rem; }
+    .official-payment-receipt .receipt-crest img { width: 54px; height: 54px; }
+    .official-payment-receipt .receipt-status-badge-container { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .official-payment-receipt .receipt-meta-grid { grid-template-columns: minmax(0,1fr); }
+    .official-payment-receipt .receipt-footer-section { flex-direction: column; }
+    .official-payment-receipt .receipt-stamp-container { flex-basis: auto; align-self: center; }
+    .official-payment-receipt .amount-words-wrap { text-align: left; }
+    .official-payment-receipt .receipt-metadata-section { padding: 12px; }
+  }
+}
+@media print {
+  /* The generic footer hide rule must not remove the proof/approval block. */
+  .official-payment-receipt .receipt-footer-section { display: flex !important; }
+  .official-payment-receipt .receipt-table-section { overflow: visible; }
+  .official-payment-receipt .receipt-items-table { min-width: 0; }
+  .official-payment-receipt .receipt-border-frame { padding: 16px 20px !important; }
+  .official-payment-receipt :is(.receipt-brand-row,.receipt-meta-grid,.receipt-footer-section,.receipt-amount-highlight-card) { break-inside: avoid; }
+  /* A scrollable modal's viewport height must never clip a printed receipt. */
+  .official-payment-receipt .receipt-brand-row { padding-bottom:8px; }
+  .official-payment-receipt .receipt-metadata-section { padding:10px 12px; margin-bottom:12px; }
+  .official-payment-receipt .meta-row { gap:0; margin-bottom:8px; }
+  .official-payment-receipt .receipt-items-table tbody td { padding:8px; }
+  .official-payment-receipt .receipt-amount-highlight-card { padding:10px 12px; margin-bottom:12px; }
+  .official-payment-receipt .receipt-footer-section { padding-top:12px; }
+  .official-payment-receipt .notice-para { font-size:10pt; line-height:1.45; }
+}
+/* Nested navy feature cards must not inherit their outer white panel's ink. */
+.public-content-card .card.navy :is(h2,h3,h4,p,small) { color:#fff !important; }
+
+/* Public campus map: exact pin from the existing school location link.
+   Keep a working external directions link when embeds are blocked/offline. */
+.contact-location-card .campus-map-frame { width:100%; margin:16px 0 12px; border:1px solid #cbd8e9; border-radius:12px; overflow:hidden; background:#eef3f8; }
+.contact-location-card .campus-map-frame iframe { display:block; width:100%; height:280px; border:0; }
+.contact-location-card .campus-map-note { font-size:.8125rem !important; line-height:1.5; margin:0 0 14px !important; }
+@media(max-width:520px) { .contact-location-card .campus-map-frame iframe { height:240px; } }
+
+/* Dashboard printing: retain the entire ancestor path, not just a document's
+   direct .stack parent. Receipt details can be several wrappers deep. */
+@media print {
+  html,body,#root,.portal { background:#fff !important; color-scheme:light; }
+  /* Ordinary dashboard tables must also be legible with backgrounds disabled.
+     Official documents retain their own navy/gold paper styles. */
+  body:not(:has(.official-payment-receipt,.official-result-sheet)) .portal :is(.workspace,.card,.table-scroll,table,thead,tbody,tr,th,td,.teacher-assignment-heading) { background:#fff !important; color:#17334f !important; border-color:#b5c3d3 !important; box-shadow:none !important; }
+  body:not(:has(.official-payment-receipt,.official-result-sheet)) .portal .workspace :is(h1,h2,h3,h4,p,span,strong,small,li,label,dt,dd) { color:#17334f !important; }
+
+  .portal,
+  .portal :is(.portal-main,.portal-content,.workspace,.stack) {
+    display:block !important;
+    position:static !important;
+    overflow:visible !important;
+    width:100% !important;
+    max-width:none !important;
+    height:auto !important;
+    min-height:0 !important;
+    max-height:none !important;
+    margin:0 !important;
+    padding:0 !important;
+  }
+  .portal :is(.workspace-tools,.portal-menu,.drawer-close,.drawer-backdrop,.dialog-header,.receipt-screen-toolbar,.result-sheet-screen-toolbar) { display:none !important; }
+  .portal .table-scroll { display:block !important; overflow:visible !important; max-height:none !important; }
+  .portal .table-scroll table { width:100% !important; min-width:0 !important; }
+  .portal .table-scroll :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
+  .portal thead { display:table-header-group; }
+  .portal tr { break-inside:avoid; }
+  .workspace dialog[open] {
+    display:block !important;
+    position:static !important;
+    inset:auto !important;
+    width:100% !important;
+    max-width:none !important;
+    height:auto !important;
+    max-height:none !important;
+    overflow:visible !important;
+    margin:0 !important;
+    padding:0 !important;
+    border:0 !important;
+    border-radius:0 !important;
+    box-shadow:none !important;
+    background:#fff !important;
+    color:#17334f !important;
+  }
+  /* An open dialog is the print subject, not the dashboard behind it. */
+  body:has(.workspace dialog[open]) :is(.workspace,.workspace *):has(dialog[open]) > :not(dialog[open]):not(:has(dialog[open])) { display:none !important; }
+  /* Keep every wrapper containing a receipt/report. Hide only its siblings.
+     Never target descendants inside the document itself. */
+  body:has(:is(.official-payment-receipt,.official-result-sheet)) :is(.workspace,.workspace *):has(:is(.official-payment-receipt,.official-result-sheet)) > :not(.official-payment-receipt):not(.official-result-sheet):not(:has(:is(.official-payment-receipt,.official-result-sheet))) { display:none !important; }
+  .workspace :has(:is(.official-payment-receipt,.official-result-sheet)) {
+    display:block !important;
+    position:static !important;
+    inset:auto !important;
+    overflow:visible !important;
+    width:100% !important;
+    min-width:0 !important;
+    max-width:none !important;
+    height:auto !important;
+    min-height:0 !important;
+    max-height:none !important;
+    margin:0 !important;
+    padding:0 !important;
+    border:0 !important;
+    box-shadow:none !important;
+    background:#fff !important;
+  }
+  /* The report/receipt in the active dialog wins over any page copy. */
+  body:has(dialog[open]) .workspace :is(.official-payment-receipt,.official-result-sheet):not(dialog[open] *) { display:none !important; }
+  .official-payment-receipt .receipt-footer-section { display:flex !important; }
+  .official-result-sheet .sheet-footer-section { display:flex !important; }
 }

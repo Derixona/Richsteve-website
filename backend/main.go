@@ -650,6 +650,7 @@ func newRouter(db *sql.DB) *mux.Router {
 	// so the score-entry page never has to name a teacher ID at all, and so the
 	// school-wide class list is never in the response body of a request a
 	// teacher is allowed to make.
+	protected.Handle("/result/class-top-students", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.TeacherTopStudents))).Methods("GET")
 	protected.Handle("/result/my-assignments", middleware.RequireRole("teacher")(http.HandlerFunc(resultHandler.GetMyTeachingAssignments))).Methods("GET")
 
 	// Class Teacher assignments & Teacher dynamic roles

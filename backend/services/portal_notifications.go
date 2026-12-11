@@ -46,3 +46,39 @@ const PortalNotificationVisibility = `n.recipient_role=$1::text AND (n.recipient
  JOIN class_result_reviews v ON v.class_id=n.class_id AND v.session_id=n.session_id AND v.term_id=n.term_id
  WHERE p.id::text=$2::text AND p.status='active' AND p.is_active AND pc.student_id=n.student_id AND pc.verification_status='verified'
  AND v.status='published' AND v.version=n.review_version)))`
+
+// ResultNotificationCopy presents both new and historical events for the
+// authenticated recipient. Never reuse a stored teacher-facing message in a
+// parent's inbox. This changes wording only, not recipients or visibility.
+func ResultNotificationCopy(role, event, className, sessionName, termName, pupilName string) (string, string) {
+	context := className + " · " + termName + " · " + sessionName + ". "
+	if role == "parent" {
+		if pupilName == "" {
+			pupilName = "Your child"
+		}
+		return "Results available", pupilName + " · " + context + "Your child's results are ready. Open results to choose the term. Fee-clearance rules apply."
+	}
+	if role == "admin" || role == "staff" {
+		switch event {
+		case "submit":
+			return "Results ready for review", context + "The class teacher has submitted results. Review the class, add Principal remarks and publish when ready."
+		case "publish":
+			return "Results published", context + "The published results are available to verified linked parents, subject to fee clearance."
+		case "return":
+			return "Results returned for correction", context + "The class teacher can make the requested corrections and resubmit for office review."
+		case "unpublish":
+			return "Results taken offline", context + "Parents can no longer view these results. Teacher editing stays locked until the office returns them for correction."
+		}
+	}
+	if role == "teacher" {
+		switch event {
+		case "return":
+			return "Corrections requested", context + "The office has returned your class results. Read the correction note, update the results and submit again."
+		case "publish":
+			return "Your class results are published", context + "View the Principal's review and published results. Editing remains locked."
+		case "unpublish":
+			return "Your class results are offline", context + "The office has taken these results offline. Editing stays locked until the office returns them for correction."
+		}
+	}
+	return "Result update", context + "Open your results workspace for the current status."
+}

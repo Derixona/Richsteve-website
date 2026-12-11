@@ -1,6 +1,14 @@
 {{define "content"}}{{$d := .Page}}{{$selected := parentSelectedChild $d}}{{$view := printf "%v" $d.View}}
 <div class="parent-workspace parent-family-dashboard">
-  {{if and (ne $view "payments") (ne $view "learning")}}<header class="parent-welcome"><div><p class="eyebrow">YOUR FAMILY, AT A GLANCE</p><h2>Welcome, {{$d.UserName}}</h2><p>A clear view of your child’s school day, learning and fees.</p></div><span class="parent-term-chip">{{$d.CurrentSession}} · {{$d.CurrentTerm}}</span></header>{{end}}
+  {{if and (ne $view "payments") (ne $view "learning")}}<header class="parent-welcome parent-overview-header">
+    <div class="parent-header-copy">
+      <div class="parent-header-context"><p class="eyebrow">PARENT / WORKSPACE</p><span class="parent-overview-label">Overview</span></div>
+      <h1>Welcome, {{$d.UserName}}</h1>
+      <p class="eyebrow parent-glance-label">YOUR CHILDREN AT A GLANCE</p>
+      <p class="parent-header-description">A clear view of your child’s school day, learning and fees.</p>
+    </div>
+    <span class="parent-term-chip">{{$d.CurrentSession}} · {{$d.CurrentTerm}}</span>
+  </header>{{end}}
   {{if $d.Children}}
   <section class="family-child-selector parent-child-card" aria-labelledby="selected-child-title">
     <div class="parent-child-identity"><span class="parent-child-monogram" aria-hidden="true">↗</span><div><p class="eyebrow" id="selected-child-title">VIEWING CHILD</p><h2>{{$d.ChildName}}</h2><p>{{$d.ChildClass}} · Information below is for this child only</p></div></div>

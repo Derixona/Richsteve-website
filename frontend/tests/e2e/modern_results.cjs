@@ -37,7 +37,9 @@ function pages(file) {
         await page.waitForSelector('.result-subject-row');
         assert.equal(await page.locator('.result-subject-row').count(), 15);
         assert.match(await page.locator('.result-stat-featured').innerText(), /64\.40%/);
-        assert.equal(await page.locator('.result-details-table tbody tr').count(), 15);
+        assert.equal(await page.locator('.result-details-card,.result-details-table').count(), 0, 'parent page must not repeat the subject breakdown');
+        assert.equal(await page.locator('.result-chart-card .result-review-note').count(), 1, 'keep the office remark below the chart');
+        assert.match(await page.locator('.result-chart-card .result-review-note').innerText(), /Synthetic reviewer remark/);
         for (const width of [768, 390, 320]) {
             await page.setViewportSize({ width, height: 900 });
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `page overflow at ${width}px`);
@@ -60,13 +62,14 @@ function pages(file) {
         await page.emulateMedia({ media: 'screen' });
         await page.locator('.result-toolbar select').selectOption(JSON.stringify(['2025/2026', 'Third Term']));
         assert.match(await page.locator('.result-stat-featured').innerText(), /40\.00%/);
-        assert.equal(await page.locator('.result-details-table tbody tr').count(), 1);
+        assert.equal(await page.locator('.result-details-table').count(), 0);
+        assert.equal(await page.locator('.result-subject-row').count(), 1, 'chart follows selected term');
         await page.evaluate(() => import('/static/js/core/theme.js').then(module => module.setTheme('dark')));
         await page.screenshot({ path: path.join(out, 'results-dark.png'), fullPage: true });
         locked = true;
         await visit();
         await page.waitForSelector('.fee-restriction-overlay-card');
-        assert.equal(await page.locator('.result-subject-row,.official-result-sheet').count(), 0);
+        assert.equal(await page.locator('.result-subject-row,.official-result-sheet,.result-review-note').count(), 0);
         locked = false;
         rows = Array.from({ length: 35 }, (_, index) => ({ ...termRows[index % termRows.length], subject: `Long report subject ${index + 1}` }));
         await visit();
@@ -93,9 +96,11 @@ function pages(file) {
         await page.waitForSelector('.result-subject-row');
         assert.equal(await page.locator('.result-subject-row').count(), 15);
         assert.equal(await page.getByLabel('Select a child').count(), 0);
+        assert.equal(await page.locator('.result-details-table tbody tr').count(), 15, 'retain the inactive student layout');
+        assert.equal(await page.locator('.result-review-note').count(), 1, 'do not duplicate remarks');
         assert.match(await page.locator('.result-stat-featured').innerText(), /64\.40%/);
         assert.deepEqual(errors, []);
-        console.log('PASS responsive charts, selected-term totals, light/dark mode, fee lock, single-copy A4 printing and multipage long reports.');
+        console.log('PASS parent duplicate breakdown removed, office remark retained, inactive student layout preserved, responsive charts, selected-term totals, light/dark mode, fee lock, single-copy A4 printing and multipage long reports.');
         console.log(`Test output: ${out}`);
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

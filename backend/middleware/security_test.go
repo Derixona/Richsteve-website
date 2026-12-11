@@ -258,3 +258,23 @@ func TestScriptsCannotRunInline(t *testing.T) {
 		t.Fatalf("script-src allows inline or eval: %s", scriptSrc)
 	}
 }
+
+func TestSchoolMapFramePermissionIsNarrow(t *testing.T) {
+	directives := parseCSPDirectives(contentSecurityPolicy)
+	if !containsDirectiveValue(directives["frame-src"], "https://www.google.com") {
+		t.Fatal("campus map blocked by frame-src")
+	}
+	if !containsDirectiveValue(directives["frame-src"], "https://checkout.paystack.com") || !containsDirectiveValue(directives["frame-ancestors"], "'none'") {
+		t.Fatal("checkout or clickjacking protection changed")
+	}
+	for directive, values := range directives {
+		if directive == "frame-src" {
+			continue
+		}
+		for _, value := range values {
+			if value == "https://www.google.com" || value == "https://*.google.com" {
+				t.Fatal("Google iframe permission broadened into", directive)
+			}
+		}
+	}
+}
